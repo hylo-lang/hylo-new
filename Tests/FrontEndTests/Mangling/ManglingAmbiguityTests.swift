@@ -2,184 +2,330 @@ import XCTest
 
 @testable import FrontEnd
 
-/// Reproducers for mangled symbols in which the end of a declaration chain is ambiguous.
+/// Tests that demangling recovers the structure of mangled symbols.
 ///
-/// After demangling a component, `takeEntity` continues the current qualification chain if the
-/// next characters read as an entity operator (other than `R`, `M`, or `rK`). Each test below
-/// exercises one situation in which the mangler writes such characters right after the end of a
-/// declaration, without a `declarationEnd` separating them.
-///
-/// Most of these symbols demangle without any error but into the wrong structure, so the tests
-/// check the shape of the demangled symbol rather than the absence of `#!`.
+/// Getting the end of a declaration chain wrong typically produces symbols that demangle without
+/// any error but into the wrong structure. Hence, these tests compare demangled symbols with the
+/// program from which they have been mangled rather than checking for the absence of `#!`.
 final class ManglingAmbiguityTests: XCTestCase {
 
-  /// A function whose signature ends with a nominal type mangled for the first time, followed by
-  /// a component nested in that function.
-  ///
-  /// `…F f lT… sT K1 S3A P3y`: the chain of `A` (in the output type) swallows `P3y`.
-  func testDeclarationAfterFunctionReturningNominalType() async {
-    let p = await typeChecked(
-      """
-      struct A { public memberwise init }
-      struct B { fun f(y: Int) -> A { A() } }
-      """)
-    let y = findDeclaration(ParameterDeclaration.self, in: p) { $0.hasSuffix(".y") }!
-    assertInnermostComponent(of: p.mangled(y), is: .scope("y"))
-  }
-
-  /// Same as above with a reserved type: `R x` does not end a chain either.
-  ///
-  /// `…F g lT… sT R2 P3z`: the chain of `Int` (in the output type) swallows `P3z`.
-  func testDeclarationAfterFunctionReturningReservedType() async {
-    let p = await typeChecked(
-      """
-      fun g(z: Bool) -> Int { Int() }
-      """)
-    let z = findDeclaration(ParameterDeclaration.self, in: p) { $0.hasSuffix(".z") }!
-    assertInnermostComponent(of: p.mangled(z), is: .scope("z"))
-  }
-
-  /// An entity operator written immediately after a declaration.
-  ///
-  /// `mF <greet> cD …`: the chain of `greet` swallows the conformance.
-  func testImplementationName() async {
-    let p = await typeChecked(
-      """
-      struct Robot { public memberwise init }
-      trait Greeter { fun greet() }
-      given Robot is Greeter { fun greet() {} }
-      """)
-    let greet = findDeclaration(FunctionDeclaration.self, in: p) { $0 == "Greeter.greet" }!
-    let c = ConformanceDeclaration.ID(
-      uncheckedFrom: findDeclaration(ConformanceDeclaration.self, in: p) { _ in true }!.erased)
-
-    let m = p.mangled(IRFunction.Name.implementation(greet, c, TypeArguments()))
-    guard
-      case .entity(.implementation(let e, .conformanceDeclaration(_, let usings), let a)) =
-        DemangledSymbol(m)
-    else {
-      return XCTFail("expected an implementation, got: \(DemangledSymbol(m))\n(mangled: \(m))")
+  /// Tests that each declaration of `program` demangles to a qualified name whose components
+  /// describe the scopes containing that declaration.
+  func testDeclarationNames() async {
+    let (p, m0) = await typeCheckedWithMinimalStandardLibrary(.init(contents: program + labels))
+    for n in p.select(from: m0, .satisfies({ (n) in p.isDeclaration(n) })) {
+      let d = DeclarationIdentity(uncheckedFrom: n)
+      let m = p.mangled(d)
+      guard let e = entity(m) else { continue }
+      XCTAssert(
+        qualifiedName(e, describes: d, relativeTo: nil, in: p),
+        "demangling of \(p.debugName(of: d)) has the wrong structure: \(e)\n(mangled: \(m))")
     }
-    XCTAssertEqual(innermostName(of: e), "greet", "(mangled: \(m))")
-    XCTAssertEqual(usings.count, 0, "(mangled: \(m))")
-    XCTAssertEqual(a.count, 0, "(mangled: \(m))")
   }
 
-  /// A using of a conformance followed by another using starting with a lookup.
-  ///
-  /// The usings of the conformance are mangled twice in the name of an implementation: once in the
-  /// qualification of `greet` and once for the conformance itself. The second time, each using is
-  /// recorded and mangled as `K n`, so the first using swallows the second one. Note that this
-  /// symbol is also affected by `testImplementationName` and
-  /// `testDeclarationAfterLastUsing`.
-  func testUsingFollowedByLookup() async {
-    let p = await typeChecked(
-      """
-      trait P {}
-      trait Q {}
-      struct A<T, U> {}
-      trait Greeter { fun greet() }
-      given <T is P, U is Q> => A<T, U> is Greeter { fun greet() {} }
-      """)
-    let greet = findDeclaration(FunctionDeclaration.self, in: p) {
+  /// Tests that IR function names demangle to the entities they denote, for every kind of name,
+  /// wrapped at most twice, with a range of tags.
+  func testWrappedFunctionNames() async {
+    let (p, m0) = await typeCheckedWithMinimalStandardLibrary(.init(contents: program))
+    let g = p.findDeclaration(FunctionDeclaration.self, in: m0) { $0.hasPrefix("g(") }!
+    let origin = p.firstDeclaration(BindingDeclaration.self, named: "origin", in: m0)!
+    let greet = p.findDeclaration(FunctionDeclaration.self, in: m0) {
       $0.hasPrefix("$<ConformanceDeclaration") && $0.hasSuffix(".greet")
     }!
-    let c = ConformanceDeclaration.ID(
-      uncheckedFrom: findDeclaration(ConformanceDeclaration.self, in: p) { _ in true }!.erased)
+    let c = p.cast(p.parent(containing: greet).node!, to: ConformanceDeclaration.self)!
 
-    let m = p.mangled(IRFunction.Name.implementation(greet, c, TypeArguments()))
-    guard
-      case .entity(.implementation(_, .conformanceDeclaration(_, let usings), _)) =
-        DemangledSymbol(m)
-    else {
-      return XCTFail("expected an implementation, got: \(DemangledSymbol(m))\n(mangled: \(m))")
-    }
-    XCTAssertEqual(usings.count, 2, "(mangled: \(m))")
-  }
+    // The usings of `c` are mangled twice in the name of its implementation of `greet`: once in
+    // the qualification of `greet` and once for `c` itself.
+    XCTAssertEqual(p[c].contextParameters.usings.count, 2)
 
-  /// The last using of an extension followed by the next component of the enclosing chain.
-  ///
-  /// `…xD <type> 1 rK cD… 0 F f …`: the chain of the using swallows `F f`.
-  func testDeclarationAfterLastUsing() async {
-    let p = await typeChecked(
-      """
-      trait Q {}
-      extension <T is Q> T { fun f() {} }
-      """)
-    let f = findDeclaration(FunctionDeclaration.self, in: p) { $0.hasSuffix("f") }!
-    assertInnermostName(of: p.mangled(f), is: "f")
-  }
+    // Each base name, paired with a predicate on the entity it should demangle to.
+    let bases: [(IRFunction.Name, (DemangledEntity) -> Bool)] = [
+      (.lowered(g), { (e) in self.qualifiedName(e, describes: g, relativeTo: nil, in: p) }),
+      (
+        .initializer(origin),
+        { (e) in
+          guard case .initializer(let x) = e else { return false }
+          return self.qualifiedName(x, describes: .init(origin), relativeTo: nil, in: p)
+        }
+      ),
+      (
+        .synthesized(g, TypeArguments()),
+        { (e) in
+          guard case .synthesizedFunction(let x, []) = e else { return false }
+          return self.qualifiedName(x, describes: g, relativeTo: nil, in: p)
+        }
+      ),
+      (
+        .implementation(greet, c, TypeArguments()),
+        { (e) in
+          guard case .implementation(let x, let y, []) = e else { return false }
+          return self.qualifiedName(x, describes: greet, relativeTo: nil, in: p)
+            && self.component(y, describes: .node(c.erased), in: p)
+        }
+      ),
+    ]
 
-  /// An integer written after a declaration whose encoding starts with an entity operator.
-  ///
-  /// The tag of a slide is written right after the function. 36 is `A` (type alias declaration),
-  /// 46 is `K` (lookup), and 51...114 start with `P` (parameter declaration).
-  func testIntegerAfterDeclaration() async {
-    let p = await typeChecked(
-      """
-      fun g(z: Bool) -> Int { Int() }
-      """)
-    let g = findDeclaration(FunctionDeclaration.self, in: p) { $0.hasPrefix("g") }!
+    // Single-character tags (some of which read as entity operators), and tags at the boundaries
+    // of the variable-length integer encoding.
+    let tags = Array(0 ..< 64) + [114, 115, 4209, 4210, 1 << 20]
 
-    for i in [0, 10, 35, 36, 38, 41, 42, 46, 50, 51, 114, 115] {
-      let m = p.mangled(IRFunction.Name.slide(.lowered(g), i))
-      guard case .entity(.slide(let e, let j)) = DemangledSymbol(m) else {
-        XCTFail("tag \(i): expected a slide, got: \(DemangledSymbol(m))\n(mangled: \(m))")
-        continue
+    // Tags with which wrappers are nested, so that nested wrappers are distinguishable.
+    let nestedTags = [0, 9, 10, 36, 46, 51, 115]
+
+    for (b, isExpected) in bases {
+      let m = p.mangled(b)
+      guard let e = entity(m) else { continue }
+      XCTAssert(isExpected(e), "demangling of \(b) has the wrong structure: \(e)\n(mangled: \(m))")
+
+      for w in wrappers(tags: tags) {
+        assertDemangling(of: w.name(b), is: w.entity(e), in: p)
       }
-      XCTAssertEqual(j, i, "(mangled: \(m))")
-      XCTAssertEqual(innermostName(of: e), "g", "tag \(i) (mangled: \(m))")
+
+      for v in wrappers(tags: nestedTags) {
+        for w in wrappers(tags: nestedTags) where (v.tag == nil) || (v.tag != w.tag) {
+          assertDemangling(of: w.name(v.name(b)), is: w.entity(v.entity(e)), in: p)
+        }
+      }
     }
   }
 
-  /// A string written after a declaration whose length and first character read as an entity
-  /// operator.
-  ///
-  /// The label `Fabcdefgh` has length 9, encoded as `b`, so it would read as `bF` (function
-  /// bundle declaration). This case is guarded by `declarationEnd` and is expected to pass.
-  func testStringAfterDeclaration() async {
-    let p = await typeChecked(
-      """
-      struct A { public memberwise init }
-      fun k(a: A, Fabcdefgh b: Int) {}
-      """)
-    let k = findDeclaration(FunctionDeclaration.self, in: p) { $0.hasPrefix("k") }!
-    let m = p.mangled(k)
-    guard
-      case .entity(let e) = DemangledSymbol(m),
-      case .functionDeclaration(_, .arrow(_, _, _, let inputs, _), _) = components(of: e).last!
-    else {
-      return XCTFail("expected a function, got: \(DemangledSymbol(m))\n(mangled: \(m))")
+  /// A way of wrapping an IR function name, paired with the way it wraps the entity to which the
+  /// wrapped name demangles, and the tag it uses, if any.
+  private typealias Wrapper = (
+    name: (IRFunction.Name) -> IRFunction.Name,
+    entity: (DemangledEntity) -> DemangledEntity,
+    tag: Int?
+  )
+
+  /// Returns every way of wrapping an IR function name, using the tags in `tags`.
+  private func wrappers(tags: [Int]) -> [Wrapper] {
+    var result: [Wrapper] = [({ .existentialized($0) }, { .existentialized($0) }, nil)]
+    for i in tags {
+      result.append(({ .slide($0, i) }, { .slide($0, i) }, i))
+      result.append(({ .plateau($0, i) }, { .plateau($0, i) }, i))
+      result.append(({ .applied($0, i) }, { .applied($0, i) }, i))
     }
-    XCTAssertEqual(inputs.map(\.label), [nil, "Fabcdefgh"], "(mangled: \(m))")
+    return result
   }
 
-  // MARK: Helpers
+  /// A program declaring a variety of entities.
+  private var program: String {
+    """
+    // Functions returning user-defined and built-in types.
+    struct A { public memberwise init }
+    struct B { fun f(y: Int) -> A { A() } }
+    fun g(z: Bool) -> Int { Int() }
+    static fun s(x: Int) -> Bool { Bool() }
 
-  /// Returns a type checked program containing `source` in a module named `M0`.
-  private func typeChecked(_ source: SourceFile) async -> Program {
-    var p = await Program.withMinimalStandardLibrary()
-    _ = p.addUserModule(named: "M0", source: source)
-    p = await p.typeChecked()
-    if p.containsError {
-      XCTFail("Unexpected error(s) in test program: \(p.diagnostics)")
+    // Other nominal types and their members.
+    enum E<T> {
+      case one
+      case two(x: T)
     }
-    return p
+    trait W { type X }
+    given Void is W { type X = Void }
+    type Number = A
+
+    // A generic extension.
+    trait Q {}
+    extension <T is Q> T { fun h() {} }
+    extension <T> {Void, T} { fun i() {} }
+
+    // A generic conformance with several constraints.
+    trait P {}
+    struct C<T, U> {}
+    trait Greeter { fun greet() }
+    given <T is P, U is Q> => C<T, U> is Greeter { fun greet() {} }
+
+    // A function bundle.
+    public fun project(x: inout Int64) auto -> Int64 {
+      let   { (Int64(), ) }
+      inout { Int64() }
+    }
+
+    // Local declarations and anonymous scopes.
+    fun local() {
+      let x = Int()
+      _ = x
+      let f0 = fun[](a: Void) -> Void {
+        let b = Int()
+        _ = b
+      }
+      if Bool() {
+        let c = Int()
+        _ = c
+      }
+      struct U { fun hammer() {} }
+      given Number is Q {}
+    }
+
+    let origin = Int()
+
+    """
   }
 
-  /// Returns the first declaration of type `t` in `M0` whose debug name satisfies `predicate`.
-  private func findDeclaration<T: Syntax>(
-    _ t: T.Type, in p: Program, nameMatching predicate: (String) -> Bool
-  ) -> DeclarationIdentity? {
-    let m = p.modules.values.first(where: { (m) in m.name.description == "M0" })!.identity
-    for s in p[m].syntax where p.tag(of: s) == SyntaxTag(t) && p.isDeclaration(s) {
-      let d = DeclarationIdentity(uncheckedFrom: s)
-      if predicate(p.debugName(of: d)) { return d }
+  /// Declarations of functions with a parameter labeled so that the mangled length of the label,
+  /// possibly followed by its first characters, reads as an operator continuing a declaration
+  /// chain, right after the mangling of the struct `A` declared in `program`.
+  private var labels: String {
+    var source = ""
+    var seen = Set<[String]>()
+    for n in 1 ... 120 {
+      // Strings are mangled with their length plus two.
+      let d = "\(Base64VarUInt(n + 2))"
+      for o in ManglingOperator.entityOperators where !o.endsDeclarationChain {
+        let prefix: String
+        if o.rawValue.hasPrefix(d) {
+          prefix = String(o.rawValue.dropFirst(d.count))
+        } else if d.hasPrefix(o.rawValue) {
+          prefix = ""
+        } else {
+          continue
+        }
+
+        if (prefix.count > n) || !seen.insert([o.rawValue, prefix, "\(d.count)"]).inserted {
+          continue
+        }
+        let l = prefix + String(repeating: "x", count: n - prefix.count)
+        source += "fun k\(n)\(o)(a: A, \(l) b: A) {}\n"
+      }
     }
-    return nil
+    return source
   }
 
-  /// Returns the components of the qualification chain `e`, from outermost to innermost.
+  /// Returns `true` iff `e` is a qualified name whose components describe `d` and the scopes
+  /// containing it, assuming that a relative reference designates `r`.
+  private func qualifiedName(
+    _ e: DemangledEntity, describes d: DeclarationIdentity, relativeTo r: ScopeIdentity?,
+    in p: Program
+  ) -> Bool {
+    var expected: [Component] = [.node(d.erased)]
+    for s in p.scopes(from: p.parent(containing: d)) {
+      expected.append(s.node.map(Component.node) ?? .file(s.file))
+    }
+    expected.append(.module(p.parent(containing: d).module))
+    expected.reverse()
+
+    var actual = components(of: e)
+    if actual.first == .relative {
+      guard let i = r.flatMap({ (s) in expected.firstIndex(of: .node(s.node!)) }) else {
+        return false
+      }
+      expected.removeFirst(i + 1)
+      actual.removeFirst()
+    }
+
+    return (actual.count == expected.count)
+      && zip(actual, expected).allSatisfy({ (a, x) in component(a, describes: x, in: p) })
+  }
+
+  /// A component of a qualified name.
+  private enum Component: Equatable {
+
+    /// A module.
+    case module(Module.ID)
+
+    /// A source file.
+    case file(SourceFile.ID)
+
+    /// A scope or declaration.
+    case node(AnySyntaxIdentity)
+
+  }
+
+  /// Returns `true` iff `a` describes `x`.
+  private func component(_ a: DemangledEntity, describes x: Component, in p: Program) -> Bool {
+    switch x {
+    case .module(let m):
+      return a == .module(p[m].name.description)
+
+    case .file(let f):
+      switch p[f].source.name {
+      case .local(let u):
+        return a == .sourceFile(u.deletingPathExtension().lastPathComponent)
+      case .virtual(let u):
+        return a == .virtualSourceFile(u.absoluteString)
+      }
+
+    case .node(let n):
+      return component(a, describes: n, in: p)
+    }
+  }
+
+  /// Returns `true` iff `a` describes `n`, which is a scope or a declaration.
+  private func component(
+    _ a: DemangledEntity, describes n: AnySyntaxIdentity, in p: Program
+  ) -> Bool {
+    switch p.tag(of: n) {
+    case Block.self, If.self:
+      return a == .anonymousScope(UInt64(n.bits))
+
+    case BindingDeclaration.self:
+      let b = BindingDeclaration.ID(uncheckedFrom: n)
+      guard case .binding(let names) = a else { return false }
+      return names.map(\.identifier) == p.names(introducedBy: b).map(\.identifier)
+
+    case ConformanceDeclaration.self:
+      guard case .conformanceDeclaration(_, let usings) = a else { return false }
+      let c = ConformanceDeclaration.ID(uncheckedFrom: n)
+      return self.usings(usings, describe: p[c].contextParameters.usings, of: n, in: p)
+
+    case ExtensionDeclaration.self:
+      guard case .extensionDeclaration(_, let usings) = a else { return false }
+      let x = ExtensionDeclaration.ID(uncheckedFrom: n)
+      return self.usings(usings, describe: p[x].contextParameters.usings, of: n, in: p)
+
+    case FunctionDeclaration.self:
+      let f = FunctionDeclaration.ID(uncheckedFrom: n)
+      guard let expected = p.name(of: f) else { return a == .anonymousScope(UInt64(n.bits)) }
+      guard
+        case .functionDeclaration(let name, let t, let isStatic) = a,
+        let inputs = arrowInputs(t)
+      else { return false }
+      let labels = p[f].parameters.map({ (x) in p[x].label?.value })
+      return (name.identifier == expected.identifier) && (name.notation == expected.notation)
+        && (isStatic == p.isStatic(f)) && (inputs.suffix(labels.count).map(\.label) == labels)
+
+    case FunctionBundleDeclaration.self:
+      let f = FunctionBundleDeclaration.ID(uncheckedFrom: n)
+      guard case .functionBundleDeclaration(let name, _) = a else { return false }
+      return name.identifier == p.name(of: f).identifier
+
+    case VariantDeclaration.self:
+      return a == .variant(p[VariantDeclaration.ID(uncheckedFrom: n)].effect.value)
+
+    default:
+      let d = DeclarationIdentity(uncheckedFrom: n)
+      return p.name(of: d).map({ (x) in a == .scope(x.identifier) }) ?? false
+    }
+  }
+
+  /// Returns `true` iff `usings` describe `expected`, which are the usings of `n`.
+  private func usings(
+    _ usings: [DemangledEntity], describe expected: [DeclarationIdentity],
+    of n: AnySyntaxIdentity, in p: Program
+  ) -> Bool {
+    let s = ScopeIdentity(uncheckedFrom: n)
+    return (usings.count == expected.count)
+      && zip(usings, expected).allSatisfy({ (u, d) in
+        qualifiedName(u, describes: d, relativeTo: s, in: p)
+      })
+  }
+
+  /// Returns the parameters of `t` if it is an arrow, possibly under universal quantification
+  /// and implication.
+  private func arrowInputs(_ t: DemangledType) -> [DemangledType.Parameter]? {
+    switch t {
+    case .arrow(_, _, _, let inputs, _):
+      return inputs
+    case .universalType(_, let h), .implication(_, let h):
+      return arrowInputs(h)
+    default:
+      return nil
+    }
+  }
+
+  /// Returns the components of the qualified name `e`, from outermost to innermost.
   private func components(of e: DemangledEntity) -> [DemangledEntity] {
     if case .qualified(let h, let q) = e {
       return components(of: q) + [h]
@@ -188,38 +334,30 @@ final class ManglingAmbiguityTests: XCTestCase {
     }
   }
 
-  /// Returns the name of the innermost component of `e` if it is a function declaration.
-  private func innermostName(of e: DemangledEntity) -> String? {
-    if case .functionDeclaration(let n, _, _) = components(of: e).last! {
-      return n.identifier
-    } else {
-      return nil
-    }
-  }
-
-  /// Asserts that `m` demangles to an entity whose innermost component is `expected`.
-  private func assertInnermostComponent(
-    of m: String, is expected: DemangledEntity,
+  /// Asserts that `n` demangles to `expected`.
+  private func assertDemangling(
+    of n: IRFunction.Name, is expected: DemangledEntity, in p: Program,
     file: StaticString = #filePath, line: UInt = #line
   ) {
-    guard case .entity(let e) = DemangledSymbol(m) else {
-      return XCTFail(
-        "expected an entity, got: \(DemangledSymbol(m))\n(mangled: \(m))", file: file, line: line)
-    }
+    let m = p.mangled(n)
+    guard let e = entity(m, file: file, line: line) else { return }
     XCTAssertEqual(
-      components(of: e).last, expected, "demangled: \(e)\n(mangled: \(m))", file: file, line: line)
+      e, expected, "demangling of \(n) is incorrect\n(mangled: \(m))", file: file, line: line)
   }
 
-  /// Asserts that `m` demangles to an entity whose innermost component is a function named `n`.
-  private func assertInnermostName(
-    of m: String, is n: String, file: StaticString = #filePath, line: UInt = #line
-  ) {
-    guard case .entity(let e) = DemangledSymbol(m) else {
-      return XCTFail(
+  /// Returns the entity demangled from `m`, failing the current test if `m` does not demangle to
+  /// an entity without error.
+  private func entity(
+    _ m: String, file: StaticString = #filePath, line: UInt = #line
+  ) -> DemangledEntity? {
+    assertDemanglingIsOk(mangled: m, file: file, line: line)
+    if case .entity(let e) = DemangledSymbol(m) {
+      return e
+    } else {
+      XCTFail(
         "expected an entity, got: \(DemangledSymbol(m))\n(mangled: \(m))", file: file, line: line)
+      return nil
     }
-    XCTAssertEqual(
-      innermostName(of: e), n, "demangled: \(e)\n(mangled: \(m))", file: file, line: line)
   }
 
 }
