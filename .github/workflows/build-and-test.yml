@@ -108,18 +108,17 @@ jobs:
       - name: Set up wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1.1.3
 
-      - name: Build the front-end for wasm32
-        run: swift build --swift-sdk swift-6.3.2-RELEASE_wasm --target FrontEnd
-
-      - name: Build the smoke test for wasm32
-        run: swift build --swift-sdk swift-6.3.2-RELEASE_wasm --product frontend-smoke-test
-
-      - name: Build the standard library's resource bundle
-        run: swift build --swift-sdk swift-6.3.2-RELEASE_wasm --target StandardLibrary
+      - name: Build the front-end and smoke test for wasm32 (FoundationEssentials only)
+        # The toolset stops imports from autolinking the rest of Foundation, so that using it is a
+        # link error.
+        run: |
+          FLAGS="--swift-sdk swift-6.3.2-RELEASE_wasm --toolset foundation-essentials.toolset.json"
+          swift build $FLAGS --product frontend-smoke-test
+          swift build $FLAGS --target StandardLibrary
 
       - name: Run the smoke test
         # The smoke test reads the standard library's sources from the directory it is given, which
         # is mapped into the wasm guest at the same path.
         run: |
-          BIN=$(swift build --swift-sdk swift-6.3.2-RELEASE_wasm --show-bin-path)
+          BIN=$(swift build --swift-sdk swift-6.3.2-RELEASE_wasm --toolset foundation-essentials.toolset.json --show-bin-path)
           wasmtime run --dir "$BIN::$BIN" "$BIN/frontend-smoke-test.wasm" "$BIN"/Hylo_StandardLibrary.*
