@@ -28,7 +28,8 @@ final class DiagnosticTests: XCTestCase {
 
   func testRenderWithTabsAndSpaces() {
     let f: SourceFile = "\t\t   \tHello."
-    let s = SourceSpan(f.index(f.startIndex, offsetBy: 6) ..< f.index(f.startIndex, offsetBy: 11), in: f)
+    let s = SourceSpan(
+      f.index(f.startIndex, offsetBy: 6)..<f.index(f.startIndex, offsetBy: 11), in: f)
     let e = Diagnostic(.error, "bang", at: s)
 
     var rendered = ""
