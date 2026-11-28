@@ -1125,9 +1125,11 @@ public struct Parser {
   private mutating func parseVariant(
     introducedBy head: FunctionDeclaration.Introducer, in file: inout Module.SourceContainer
   ) throws -> VariantDeclaration.ID {
+    let a = try parseAnnotations(in: &file)
     let k = try parseOptionalAccessEffect() ?? expected("access effect")
     let b = try parseOptionalCallableBody(introducedBy: head, in: &file)
-    return file.insert(VariantDeclaration(effect: k, body: b, site: span(from: k.site.start)))
+    return file.insert(
+      VariantDeclaration(effect: k, body: b, annotations: a, site: span(from: k.site.start)))
   }
 
   /// Parses a struct declaration.
