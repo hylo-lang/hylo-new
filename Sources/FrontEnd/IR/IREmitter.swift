@@ -45,8 +45,9 @@ internal struct IREmitter {
       switch d {
       case program.standardLibraryDeclaration(.deinitializableDeinit):
         implementSynthesizedDeinitializer(f, for: a)
-      case _ where program.parent(containing: d).node
-          == program.standardLibraryDeclaration(.movableTakeValue).erased:
+      case program.standardLibraryDeclaration(.movableTakeValueSet):
+        implementSynthesizedTakeValue(f, for: a)
+      case program.standardLibraryDeclaration(.movableTakeValueInout):
         implementSynthesizedTakeValue(f, for: a)
       default:
         continue // TODO
@@ -56,53 +57,54 @@ internal struct IREmitter {
 
   /// Generates the body of `f` to move the value of its `%p2` to its `%p1`.
   ///
-  /// - Requires: `f` is a function with the following signature:
+  /// `f` is a function with the following signature:
   ///     fun take_value(
-  ///       let %p0: Movable<Self>, // witness of `Movable` 
+  ///       let %p0: Movable<Self>, // witness of `Movable`
   ///       {set|inout} %p1: Self,  // destination
   ///       sink %p2: Self,         // source
   ///       set %p3: Void
   ///     )
   private mutating func implementSynthesizedTakeValue(_ f: IRFunction.ID, for a: TypeArguments) {
-    assert(program[module].ir[f].signature.termParameters.count == 4)
-    assert(program[module].ir[f].signature.termParameters[1].type
-      == program[module].ir[f].signature.termParameters[2].type,
-      "source and destination types must equal")
+    let ps = program[module].ir[f].signature.termParameters
+    assert(ps.count == 4)
+    assert(ps[1].type == ps[2].type, "source and destination types must equal")
+
+    /// The destination parameter.
+    let d = ps[1]
+    let t = program.types.substitute(a, in: d.type)
 
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
 
     // Otherwise, generate the implementation.
     defining(f, at: program[module].ir[f].anchor) { (me) in
-      let abstractDestination = me.currentFunction.signature.termParameters[1].type
-      let concreteDestination = me.program.types.substitute(a, in: abstractDestination)
+      // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
+      // type so their stored properties can be accessed.
+      let source = me._place_cast(.parameter(2), as: .sink, t)
+      let destination = me._place_cast(.parameter(1), as: d.access, t)
 
-      // Is the receiver an instance of a struct or enum?
-      if let d = me.program.declaration(whereStructOrEnum: concreteDestination) {
-        // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
-        // type so their stored properties can be accessed.
-        let k = me.currentFunction.signature.termParameters[1].access
-        let source = me._place_cast(.parameter(2), as: .sink, concreteDestination)
-        let destination = me._place_cast(.parameter(1), as: k, concreteDestination)
-        me._emitTakeValueMemberwise(source: source, destination: destination,
-          instanceOf: d, instantiatedWith: a)
-      }
-      else if let d = me.program.types.cast(concreteDestination, to: Tuple.self) {
-        // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
-        // type so their stored properties can be accessed.
-        let k = me.currentFunction.signature.termParameters[1].access
-        let source = me._place_cast(.parameter(2), as: .sink, concreteDestination)
-        let destination = me._place_cast(.parameter(1), as: k, concreteDestination)
-        me._emitTakeValueMemberwise(source: source, destination: destination, 
-          instanceOf: d, instantiatedWith: a)
-      }
-      // Give up if it's none of the above.
-      else {
+      // Look through type applications and aliases to get the declaration of the conformer.
+      // Its stored properties are typed by its own generic parameters (e.g., `T` in `Pair<T>`),
+      // which are bound by the arguments of the application.
+      let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
+      switch me.program.types.tag(of: base) {
+      case Struct.self:
+        let r = me.program.types[me.program.types.castUnchecked(base, to: Struct.self)].declaration
+        me._emitTakeValueMemberwise(
+          source: source, destination: destination, instanceOf: r, 
+          instantiatedWith: arguments, access: d.access)
+      case Enum.self:
+        let r = me.program.types[me.program.types.castUnchecked(base, to: Enum.self)].declaration
+        me._emitTakeValueMemberwise(
+          source: source, destination: destination, instanceOf: r,
+          instantiatedWith: arguments, access: d.access)
+      case Tuple.self:
+        let u = me.program.types.castUnchecked(base, to: Tuple.self)
+        me._emitTakeValueMemberwise(
+          source: source, destination: destination, instanceOf: u, access: d.access)
+      default:
         unimplemented(
-          """
-          synthetic implementation of 'Movable.take_value(:)' for \
-          '\(me.program.show(concreteDestination))'
-          """)
+          "synthetic implementation of 'Movable.take_value(:)' for '\(me.program.show(t))'")
       }
 
       me._assume_state(me.currentFunction.returnRegister!, initialized: true)
@@ -110,65 +112,27 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the body of `f` to move the value of `%p2` to `%p1` member-wise.
-  ///
-  /// - Requires:
-  ///   - `f` is a function with the following signature:
-  ///       fun take_value(
-  ///         let %p0: Movable<Self>, // witness of `Movable` 
-  ///         {set|inout} %p1: Self,  // destination
-  ///         sink %p2: Self,         // source
-  ///         set %p3: Void
-  ///       )
-  ///   - `%1` and `%2` are instances of the same concrete type.
+  /// Generates the IR to move the tuple at `source` to `destination` member-wise.
   private mutating func _emitTakeValueMemberwise(
-    source: IRValue, destination: IRValue, 
-    instanceOf d: DeclarationIdentity,
-    instantiatedWith a: TypeArguments
+    source: IRValue, destination: IRValue, instanceOf d: Tuple.ID, access: AccessEffect
   ) {
-    switch program.tag(of: d) {
-    case StructDeclaration.self:
-      _emitTakeValueMemberwise(
-        source: source, destination: destination, 
-        instanceOf: program.castUnchecked(d, to: StructDeclaration.self), instantiatedWith: a)
-
-    case EnumDeclaration.self:
-      _emitTakeValueMemberwise(
-        source: source, destination: destination, 
-        instanceOf: program.castUnchecked(d, to: EnumDeclaration.self), instantiatedWith: a)
-
-    default:
-      program.unexpected(d)
-    }
-  }
-
-  /// Generates the body of `f` to move the value of `%p2` to `%p1` member-wise.
-  private mutating func _emitTakeValueMemberwise(
-    source: IRValue, destination: IRValue, 
-    instanceOf d: Tuple.ID,
-    instantiatedWith a: TypeArguments
-  ) {
-    // Moving an empty tuple only transfers the initialization state.
     if program.types[d] == .empty {
-      if currentFunction.signature.termParameters[1].access == .set {
-        _assume_state(.parameter(1), initialized: true)
-      } else {
-        // `%p1` is already initialized (it's an `inout` parameter).
-      }
-      _assume_state(.parameter(2), initialized: false)
+      _emitTakeValueOfEmptyInstance(access: access)
     } else {
       // We can probably express this in the standard library, but we may want to special case it to
       // speed up compilation of buffers.
-      unimplemented("synthetic implementation of 'Movable.take_value(:)' for '\(program.show(d))'")
+      _report(.error,
+        "no synthetic implementation of 'Movable.take_value(:)' for '\(program.show(d))'")
+      _emitTrap()
     }
   }
 
-  /// Generates the body of `f` to move the value of `%p2` to `%p1` member-wise.
+  /// Generates the IR to move the struct instance at `source` to `destination` member-wise.
   ///
-  /// - Requires: `source` and `destination` are instances of the same concrete struct.
+  /// - Requires: `source` and `destination` are instances of the same struct.
   private mutating func _emitTakeValueMemberwise(
     source: IRValue, destination: IRValue, instanceOf d: StructDeclaration.ID,
-    instantiatedWith a: TypeArguments
+    instantiatedWith a: TypeArguments, access: AccessEffect
   ) {
     var isEmpty = true
     program.forEachStoredProperty(of: d) { (m, _) in
@@ -181,19 +145,25 @@ internal struct IREmitter {
     }
 
     if isEmpty {
-      if currentFunction.signature.termParameters[1].access == .set {
-        _assume_state(.parameter(1), initialized: true)
-      } else {
-        // `%p1` is already initialized (it's an `inout` parameter).
-      }
-      _assume_state(.parameter(2), initialized: false)
+      _emitTakeValueOfEmptyInstance(access: access)
     }
   }
 
-  /// Generates the body of `f` to move the value of `%p2` to `%p1` member-wise.
+  /// Generates the IR to move an instance without any stored part from `%p2` to `%p1`, which is
+  /// passed with `access`.
+  private mutating func _emitTakeValueOfEmptyInstance(access: AccessEffect) {
+    if access == .set {
+      _assume_state(.parameter(1), initialized: true)
+    } else {
+      // `%p1` is already initialized (it's an `inout` parameter).
+    }
+    _assume_state(.parameter(2), initialized: false)
+  }
+
+  /// Generates the body of `f` to move the enum at `source` to `destination` member-wise.
   private mutating func _emitTakeValueMemberwise(
     source: IRValue, destination: IRValue, instanceOf d: EnumDeclaration.ID,
-    instantiatedWith a: TypeArguments
+    instantiatedWith a: TypeArguments, access: AccessEffect
   ) {
     unimplemented("synthesized memberwise movable conformance for enums")
   }
@@ -3355,13 +3325,12 @@ internal struct IREmitter {
       return
     }
 
-    let bundle = program.standardLibraryDeclaration(.movableTakeValue)
-    let requirement = program.variant(k, of: bundle)!
+    let requirement = program.movableTakeValue(access: k)
     let table = _emit(witness: w)
     let interface = program.types.demand(
       Arrow((.let, w.type), (k, typeOfSource), (.sink, typeOfSource), to: .void))
 
-    let x0 = _implementation(.init(requirement), in: table, as: interface.erased)
+    let x0 = _implementation(requirement, in: table, as: interface.erased)
     let x1 = _access([.let], from: x0)
     let x2 = _alloca(.void)
     _apply(x1, [table, target, source], into: x2, argumentAccesses: .formAndClose)
