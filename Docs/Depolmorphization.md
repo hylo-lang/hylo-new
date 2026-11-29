@@ -4,7 +4,7 @@ A function (or type) is polymorphic iff it accepts type parameters and monomorph
 A polymorphic function cannot be lowered directly to LLVM or machine code.
 First, it must be **depolymorphized**, transforming it into functions with the same essential structure as the original function, but no type parameters.  The two methods of depolymorphization are called *monomorphization* and *existentialization*.
 
-**Monomorphization** creates a new function for each set of type arguments passed to the polymorphic function, substituting those arguments for the corresponding parameters.  It is simple and efficient, but is not applicable to all generic code and is incompatible with resilience, since the each new function must be compiled into the module of its caller.
+**Monomorphization** creates a new function for each set of type arguments passed to the polymorphic function, substituting those arguments for the corresponding parameters.  It is simple and efficient, but is not applicable to all generic code and is incompatible with resilience, since each new function must be compiled into the module of its caller.
 
 **Existentialization** replaces each type parameter with one or more term parameters representing type and conformance witnesses.  These ordinary function parameters allow the transformed function to be compiled into the module of the callee, with polymorphism supplied by dynamic witness values.
 
@@ -97,7 +97,7 @@ Because `%p0` is a witness of `T` (i.e., `?0` in the existentialized signature) 
 ```hylo
 %r3 = access [let] %p0
 %r2 = type_witness (<T> T[2])(%r3)
-%r1 = access [let] %r0
+%r1 = access [let] %r2
 %r0 = alloca %r1 as ?0, #preferred
 ```
 
@@ -153,7 +153,7 @@ The resulting IR will be as follows:
 
 `%r2` is assigned to a value witnessing the properties of the type `Int`, which is used as a type constructor of arity 0.
 This value is passed to the first parameter of the call in the last line, applies the existentialized form of `swap(_:_:)` rather than its type application.
-The casts whose results are assigned to `%r4`, `%r5`, and `%r6` only serve to appease the type system so that the arguments' types match the parameters'.
+The casts whose results are assigned to `%r4`, `%r5`, and `%r6` only serve to please the type system so that the arguments' types match the parameters'.
 
 No other change is necessary.
 When the existentialized form of `swap(_:_:)` is eventually compiled to LLVM, the code generator will conclude that its parameters should be taken by reference since the size of a skolem is unknown at compile-time.
@@ -175,7 +175,7 @@ struct Pair<A, B> {
 }
 
 fun swap<T is Movable>(elements_of pair: Pair<T, T>) {
-  swap(&p.first, &p.second)
+  swap(&pair.first, &pair.second)
 }
 ```
 
@@ -198,7 +198,7 @@ Specifically, the property access will be modified to include a run-time witness
 %r0 = property "first" of (%pair : %r4) as ?0
 ```
 
-`%p0` and `%p1` are both accesses to the place containing the witness of `?0`, which are passed to a type constructor to form a witness of `Pair<?0, ?0>`.
+`%r1` and `%r2` are both accesses to the place containing the witness of `?0`, which are passed to a type constructor to form a witness of `Pair<?0, ?0>`.
 At run-time, this type witness will be used to determine the byte offset of the pair's `first` property.
 
 Accesses to members of a tuple or buffer are transformed similarly, only for another instruction.
@@ -271,7 +271,7 @@ For instance, the implementation interface `$implementation[P.foo for Self: Bool
 At call site, using a method inherited by conformance involves two steps.
 The first is to obtain a witness table, either by applying a conformance declaration or reading a parameter.
 The second is to obtain the implementation contained in that table.
-For example, `true.foo[]` would be lowered as follows:
+For example, `true.foo()` would be lowered as follows:
 
 ```hylo
 %r0 = project w[]
