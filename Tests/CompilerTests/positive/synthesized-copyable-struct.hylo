@@ -1,0 +1,30 @@
+public struct S is Movable & Copyable & Deinitializable {
+  public var x: Int
+  public var y: Int
+
+  public init(x: sink Int, y: sink Int) {
+    &self.x = x
+    &self.y = y
+  }
+}
+
+public struct Empty is Movable & Copyable {
+  public memberwise init
+}
+
+@inline(never)
+public fun copy<T is Copyable>(k: T) -> T {
+  return k.copy()
+}
+
+public fun main() {
+  let s = S(1, 2)
+  var m = copy(s)
+
+  precondition(m.x == 1)
+  precondition(m.y == 2)
+}
+
+// TODO remove these after we link the standard library
+public given Int is Movable {}
+public given Int is Copyable {}
