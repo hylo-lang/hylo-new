@@ -74,17 +74,17 @@ internal struct IREmitter {
     assert(ps.count == 4)
     assert(ps[1].type == ps[2].type, "source and destination types must equal")
 
-    /// The destination parameter.
-    let d = ps[1]
-    let t = program.types.substitute(a, in: d.type)
-
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
 
-    // Otherwise, generate the implementation.
+
     defining(f, at: program[module].ir[f].anchor) { (me) in
+      /// The destination parameter.
+      let d = ps[1]
+
       // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
       // type so their stored properties can be accessed.
+      let t = me.program.types.substitute(a, in: d.type)
       let source = me._place_cast(.parameter(2), as: .sink, t)
       let destination = me._place_cast(.parameter(1), as: d.access, t)
 
@@ -124,8 +124,7 @@ internal struct IREmitter {
     if program.types[d] == .empty {
       _emitTakeValueOfEmptyInstance(access: access)
     } else {
-      // We can probably express this in the standard library, but we may want to special case it to
-      // speed up compilation of buffers.
+      // This is expressed in the standard library.
       _report(.error,
         "no synthetic implementation of 'Movable.take_value(:)' for '\(program.show(d))'")
       _emitTrap()
@@ -3385,7 +3384,7 @@ internal struct IREmitter {
     let requirement = program.movableTakeValue(access: k)
     let table = _emit(witness: w)
     let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: .init(requirement))
+      tp.typeOfInterface(presenting: requirement)
     }
 
     let x0 = _implementation(requirement, in: table, as: interface.erased)
