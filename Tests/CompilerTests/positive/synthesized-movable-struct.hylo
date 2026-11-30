@@ -32,8 +32,7 @@ fun test_empty() {
   var o = e
 }
 
-// Small struct. Passed in register
-
+// Small struct. Passed in a register.
 struct Small is Deinitializable & Movable {
   var x: Int16
   memberwise init

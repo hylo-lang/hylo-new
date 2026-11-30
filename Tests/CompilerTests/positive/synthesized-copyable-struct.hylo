@@ -1,28 +1,79 @@
-public struct S is Movable & Copyable & Deinitializable {
-  public var x: Int
-  public var y: Int
-
-  public init(x: sink Int, y: sink Int) {
-    &self.x = x
-    &self.y = y
-  }
-}
-
-public struct Empty is Movable & Copyable {
-  public memberwise init
-}
-
 @inline(never)
 public fun copy<T is Copyable>(k: T) -> T {
   return k.copy()
 }
 
-public fun main() {
-  let s = S(1, 2)
-  var m = copy(s)
+// Large struct. Not passed in register.
+struct Large is Movable & Copyable & Deinitializable {
+  var x: Int
+  var y: Int
 
-  precondition(m.x == 1)
-  precondition(m.y == 2)
+  init(x: sink Int, y: sink Int) {
+    &self.x = x
+    &self.y = y
+  }
+}
+
+fun test_large() {
+  var s = Large(1, 2)
+  var c = copy(s)
+
+  precondition(c.x == 1)
+  precondition(c.y == 2)
+  precondition(s.x == 1)
+  precondition(s.y == 2)
+}
+
+// Empty struct. No members are copied.
+public struct Empty is Deinitializable & Movable & Copyable {
+  public memberwise init
+}
+
+fun test_empty() {
+  let e = Empty()
+  var o = e.copy()
+}
+
+// Small struct. Passed in a register.
+struct Small is Deinitializable & Movable & Copyable {
+  var x: Int16
+  memberwise init
+
+  fun take_value(from source: sink Self) auto {
+    set { &self.x = source.x }
+    inout { &self.x = source.x }
+  }
+
+  fun copy() -> Small {
+    .new(x: self.x.copy())
+  }
+}
+
+fun test_small() {
+  let s = Small(x: 1 as Int16)
+  var m = copy(s)
+  precondition(s.x == (1 as Int16))
+  precondition(m.x == (1 as Int16))
+}
+
+// Small struct with not transitively synthesized members.
+struct SmallWrapper is Deinitializable & Movable & Copyable {
+  var x: Small
+  memberwise init
+}
+
+fun test_small_wrapper() {
+  let s = SmallWrapper(x: Small(x: 1 as Int16))
+  var m = copy(s)
+  precondition(s.x.x == (1 as Int16))
+  precondition(m.x.x == (1 as Int16))
+}
+
+public fun main() {
+  test_empty()
+  test_large()
+  test_small()
+  test_small_wrapper()
 }
 
 // TODO remove these after we link the standard library
