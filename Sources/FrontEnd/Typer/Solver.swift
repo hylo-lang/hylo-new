@@ -529,8 +529,9 @@ internal struct Solver {
       return postpone(g)
     }
 
-    // Is the parent container a tuple?
-    else if let p = program.types.cast(k.parent, to: Tuple.self) {
+    // Is the parent container a tuple, possibly through an alias?
+    let parent = program.types.dealiased(k.parent)
+    if let p = program.types.cast(parent, to: Tuple.self) {
       if let t = program.types.member(k.member.value, of: p) {
         let e = EqualityConstraint(lhs: t, rhs: k.type, site: k.site)
         let s = schedule(e)
