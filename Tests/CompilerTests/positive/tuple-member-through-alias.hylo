@@ -1,0 +1,41 @@
+//! stage:typing
+
+fun test_concrete_alias() {
+  type Vector2 = {Float64, Float64}
+
+  fun scale(v: Vector2, by factor: Vector2) -> Vector2 {
+    (v.0 * factor.0, v.1 * factor.1)
+  }
+
+  let a: Vector2 = (4.0, 7.0)
+  let b: Vector2 = (0.5, 0.5)
+  let c = scale(a, by: b)
+  precondition(c.0 == 2.0)
+  precondition(c.1 == 3.5)
+}
+
+fun test_generic_alias_directly() {
+  type Pair<T, U> = {T, U}
+  
+  let p: Pair<Int, Float64> = (1, 2.0)
+  precondition(p.0 == 1)
+  precondition(p.1 == 2.0)
+}
+
+fun test_generic_alias_generically() {
+  type Pair<T, U> = {T, U}
+
+  fun swapped<T is Movable, U is Movable>(p: sink Pair<T, U>) -> Pair<U, T> {
+    (p.1, p.0)
+  }
+
+  let q = swapped((1, 2.0))
+  precondition(q.0 == 2.0)
+  precondition(q.1 == 1)
+}
+
+public fun main() {
+  test_concrete_alias()
+  test_generic_alias_directly()
+  test_generic_alias_generically()
+}
