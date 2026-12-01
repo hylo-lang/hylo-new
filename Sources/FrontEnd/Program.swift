@@ -1030,6 +1030,18 @@ public struct Program: Sendable {
       return parent(containing: n, as: ExtensionDeclaration.self)
     }
   }
+  
+  /// Returns the conformance declaration containing `d`, if any.
+  /// 
+  /// Note: for variant declarations, this returns the grandparent conformance, if any.
+  public func conformanceContaining<T: SyntaxIdentity>(_ n: T) -> ConformanceDeclaration.ID? {
+    switch tag(of: n) {
+    case VariantDeclaration.self:
+      return parent(containing: (parent(containing: n).node!), as: ConformanceDeclaration.self)
+    default:
+      return parent(containing: n, as: ConformanceDeclaration.self)
+    }
+  }
 
   /// Returns the innermost member declaration containing `s` that does not contain any type scope
   /// containing `s`, or `nil` if no such declaration exists.
