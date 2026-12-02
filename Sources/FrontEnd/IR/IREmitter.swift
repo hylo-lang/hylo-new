@@ -3183,9 +3183,10 @@ internal struct IREmitter {
     for i in successors.indices {
       insertionContext.point = .end(of: successors[i])
       let t = program.withTyper(typing: module, { (tp) in tp.underlyingType(of: cases[i]) })
+      let u = program.types.substitute(a, in: t)
       let x = _case(cases[i], of: s)
-      let y = _place_cast(x, as: .sink, t)
-      _ = _emitDeinitialize(.init(y, instanceOf: t))
+      let y = _place_cast(x, as: .sink, u)
+      _ = _emitDeinitialize(.init(y, instanceOf: u))
       _br(end)
     }
 
