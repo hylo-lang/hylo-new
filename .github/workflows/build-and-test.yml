@@ -48,16 +48,34 @@ jobs:
           swift-version: ${{ matrix.swift }}
 
       # Swift on Windows uses MSVC 14.44 and Windows SDK 10.0.22621.0.
-      - name: Install Windows SDK 10.0.22621.0
+      # 'gha-setup-vsdevenv' only selects them (via '-vcvars_ver' and '-winsdk'), so install
+      # whichever is missing into the instance it picks: 'vswhere -latest -products *'.
+      - name: Install MSVC 14.44 and Windows SDK 10.0.22621.0
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.22621.0\ucrt") { exit 0 }
           $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-          $vs = & "$installer\vswhere.exe" -latest -products * -property installationPath
+          $vs = & "$installer\vswhere.exe" -nologo -latest -products * -property installationPath
+          if (-not $vs) { Write-Host "::error::No Visual Studio installation found"; exit 1 }
+          Write-Host "Visual Studio: $vs"
+
+          $hasMSVC = { [bool](Get-ChildItem "$vs\VC\Tools\MSVC" -Directory -Filter '14.44.*' -ErrorAction SilentlyContinue) }
+          $hasSDK  = { Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.22621.0\ucrt" }
+
+          $components = @()
+          if (-not (& $hasMSVC)) { $components += 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64' }
+          if (-not (& $hasSDK))  { $components += 'Microsoft.VisualStudio.Component.Windows11SDK.22621' }
+          if (-not $components) { Write-Host "MSVC 14.44 and Windows SDK 10.0.22621.0 already installed"; exit 0 }
+
+          Write-Host "Installing: $($components -join ', ')"
+          $add = ($components | ForEach-Object { "--add $_" }) -join ' '
           $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList `
-            "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.Windows11SDK.22621 --quiet --norestart --nocache"
-          exit $p.ExitCode
+            "modify --installPath `"$vs`" $add --quiet --norestart --nocache"
+          # 3010 means success, but a reboot is required.
+          if ($p.ExitCode -notin 0, 3010) { Write-Host "::error::Visual Studio Installer failed with exit code $($p.ExitCode)"; exit 1 }
+
+          if (-not (& $hasMSVC)) { Write-Host "::error::MSVC 14.44 is still missing after installation"; exit 1 }
+          if (-not (& $hasSDK))  { Write-Host "::error::Windows SDK 10.0.22621.0 is still missing after installation"; exit 1 }
 
       - name: Set up MSVC 14.44 with Windows SDK 10.0.22621.0
         uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
