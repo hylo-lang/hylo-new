@@ -47,10 +47,13 @@ jobs:
         with:
           swift-version: ${{ matrix.swift }}
 
-      # Swift on Windows uses MSVC 14.44 and Windows SDK 10.0.22621.0.
+      # Swift 6.3.2 on Windows needs MSVC 14.44 and Windows SDK 10.0.26100.0:
+      # - MSVC 14.52+ (VS 2026's default) requires Clang 22, but Swift 6.3.2 ships Clang 21 (STL1000).
+      # - Swift's ucrt.modulemap targets SDK 10.0.26100.0; with 10.0.22621.0, manifests fail with
+      #   "missing required modules: '_complex', 'ucrt'".
       # 'gha-setup-vsdevenv' only selects them (via '-vcvars_ver' and '-winsdk'), so install
       # whichever is missing into the instance it picks: 'vswhere -latest -products *'.
-      - name: Install MSVC 14.44 and Windows SDK 10.0.22621.0
+      - name: Install MSVC 14.44 and Windows SDK 10.0.26100.0
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -60,12 +63,12 @@ jobs:
           Write-Host "Visual Studio: $vs"
 
           $hasMSVC = { [bool](Get-ChildItem "$vs\VC\Tools\MSVC" -Directory -Filter '14.44.*' -ErrorAction SilentlyContinue) }
-          $hasSDK  = { Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.22621.0\ucrt" }
+          $hasSDK  = { Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0\ucrt" }
 
           $components = @()
           if (-not (& $hasMSVC)) { $components += 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64' }
-          if (-not (& $hasSDK))  { $components += 'Microsoft.VisualStudio.Component.Windows11SDK.22621' }
-          if (-not $components) { Write-Host "MSVC 14.44 and Windows SDK 10.0.22621.0 already installed"; exit 0 }
+          if (-not (& $hasSDK))  { $components += 'Microsoft.VisualStudio.Component.Windows11SDK.26100' }
+          if (-not $components) { Write-Host "MSVC 14.44 and Windows SDK 10.0.26100.0 already installed"; exit 0 }
 
           Write-Host "Installing: $($components -join ', ')"
           $add = ($components | ForEach-Object { "--add $_" }) -join ' '
@@ -75,13 +78,13 @@ jobs:
           if ($p.ExitCode -notin 0, 3010) { Write-Host "::error::Visual Studio Installer failed with exit code $($p.ExitCode)"; exit 1 }
 
           if (-not (& $hasMSVC)) { Write-Host "::error::MSVC 14.44 is still missing after installation"; exit 1 }
-          if (-not (& $hasSDK))  { Write-Host "::error::Windows SDK 10.0.22621.0 is still missing after installation"; exit 1 }
+          if (-not (& $hasSDK))  { Write-Host "::error::Windows SDK 10.0.26100.0 is still missing after installation"; exit 1 }
 
-      - name: Set up MSVC 14.44 with Windows SDK 10.0.22621.0
+      - name: Set up MSVC 14.44 with Windows SDK 10.0.26100.0
         uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
         if: runner.os == 'Windows'
         with:
-          winsdk: "10.0.22621.0"
+          winsdk: "10.0.26100.0"
           toolset_version: "14.44"
 
       - name: Verify Windows toolchain matches the package triple
@@ -94,8 +97,8 @@ jobs:
           Write-Host "MSVC $msvc, Windows SDK $sdk, UCRT $ucrt"
 
           $problems = @()
-          if ($sdk -ne '10.0.22621.0')  { $problems += "WindowsSDKVersion is $sdk, expected 10.0.22621.0" }
-          if ($ucrt -ne '10.0.22621.0') { $problems += "UCRTVersion is $ucrt, expected 10.0.22621.0" }
+          if ($sdk -ne '10.0.26100.0')  { $problems += "WindowsSDKVersion is $sdk, expected 10.0.26100.0" }
+          if ($ucrt -ne '10.0.26100.0') { $problems += "UCRTVersion is $ucrt, expected 10.0.26100.0" }
           if ($msvc -notlike '14.44.*') { $problems += "MSVC toolset is $msvc, expected 14.44.x (VS 2022)" }
 
           if ($problems) {
@@ -112,7 +115,7 @@ jobs:
         id: get-llvm
         with:
           llvmVersion: "23.1.0"
-          llvmBuildRelease: "20260905-220739"
+          llvmBuildRelease: "llvm-23.1.0-1"
           llvmBuildConfig: ${{ matrix.llvm-build-type }}
           addToPkgConfigPath: true
           addToPath: true
