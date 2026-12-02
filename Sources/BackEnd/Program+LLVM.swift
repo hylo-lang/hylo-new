@@ -151,7 +151,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: AnyInstructionIdentity, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -219,7 +219,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -229,7 +229,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAlloca.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -257,7 +257,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApply.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -282,7 +282,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApplyBuiltin.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -549,7 +549,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -559,7 +559,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRCase.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -575,7 +575,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IREnumTag.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -604,7 +604,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRConditionalBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -616,7 +616,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRGlobalAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -626,7 +626,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRImplementation.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -652,7 +652,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRLoad.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -664,7 +664,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRMemoryCopy.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -681,7 +681,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPlaceCast.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -691,7 +691,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPointerToPlace.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -701,7 +701,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
   /// Code dominated by `i` is compiled into a different function that is passed as a callback to
   /// the subscript. The call to this subscript returns the identifier of the basic block to which
@@ -772,7 +772,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRProperty.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -782,7 +782,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
   /// If the return value of the function being built is passed by output parameter, this method
   /// assumes that this value has already been stored in the memory referred to that parameter it
@@ -795,7 +795,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRStore.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -807,7 +807,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSubfield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -815,7 +815,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSwitch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -836,7 +836,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRTypeWitness.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -868,7 +868,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRUnreachable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -876,7 +876,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRWitnessTable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -929,7 +929,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRWitnessTableCapture.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -958,7 +958,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRYield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -988,7 +988,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which projects a part of a whole, applying
+  /// Generates the LLVM IR corresponding to `i`, which projects a part of a whole, applying
   /// `memberIndex` to compute the logical index of the part being accessed.
   private mutating func incorporate<T: IRPart>(
     _ i: T.ID, in ctx: inout FunctionGenerationContext,
@@ -1586,7 +1586,7 @@ extension Program {
     return result.v
   }
 
-  /// Generates the LLVM IR code for applying `callee`, which is the name of a function in the
+  /// Generates the LLVM IR for applying `callee`, which is the name of a function in the
   /// family of `llvm.x.with.overflow`, to `xs`.
   ///
   /// - Requires: `xs` is a list of pointers to the actual operands.
@@ -1652,7 +1652,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code for returning from the function being compiled.
+  /// Generates the LLVM IR for returning from the function being compiled.
   private func insertReturn(in ctx: inout FunctionGenerationContext) {
     let p = ctx.module.functionMetadata[ctx.ir.name]!.prototype.mapping.output!
 
