@@ -17,114 +17,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Note: all combinations of the following will be run independently
         os: [macos-26, ubuntu-24.04, windows-2025]
-        swift: ["6.3.2"]
         config: [release, debug]
-
         include:
-          # Disable exporting code coverage by default.
-          - export-coverage: false
-
-          # Enable exporting code coverage in a single configuration.
-          - os: "ubuntu-24.04"
+          - config: release
+            llvm-build-type: MinSizeRel
+          - config: debug
+            llvm-build-type: Debug
+          - os: ubuntu-24.04
             config: debug
             export-coverage: true
 
-          - config: release
-            llvm-build-type: MinSizeRel
-
-          - config: debug
-            llvm-build-type: Debug
+    runs-on: ${{ matrix.os }}
+    env:
+      BUILD_FLAGS: -c ${{ matrix.config }} -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
 
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - name: Set up Swift ${{ matrix.swift }} on ${{ matrix.os }}
-        uses: SwiftyLab/setup-swift@latest
+      - uses: ./.github/actions/setup-swift-and-llvm
         with:
-          swift-version: ${{ matrix.swift }}
+          llvm-build-config: ${{ matrix.llvm-build-type }}
 
-      # Swift 6.3.2 on Windows needs MSVC 14.44 and Windows SDK 10.0.26100.0:
-      # - MSVC 14.52+ (VS 2026's default) requires Clang 22, but Swift 6.3.2 ships Clang 21 (STL1000).
-      # - Swift's ucrt.modulemap targets SDK 10.0.26100.0; with 10.0.22621.0, manifests fail with
-      #   "missing required modules: '_complex', 'ucrt'".
-      # 'gha-setup-vsdevenv' only selects them (via '-vcvars_ver' and '-winsdk'), so install
-      # whichever is missing into the instance it picks: 'vswhere -latest -products *'.
-      - name: Install MSVC 14.44 and Windows SDK 10.0.26100.0
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-          $vs = & "$installer\vswhere.exe" -nologo -latest -products * -property installationPath
-          if (-not $vs) { Write-Host "::error::No Visual Studio installation found"; exit 1 }
-          Write-Host "Visual Studio: $vs"
-
-          $hasMSVC = { [bool](Get-ChildItem "$vs\VC\Tools\MSVC" -Directory -Filter '14.44.*' -ErrorAction SilentlyContinue) }
-          $hasSDK  = { Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.26100.0\ucrt" }
-
-          $components = @()
-          if (-not (& $hasMSVC)) { $components += 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64' }
-          if (-not (& $hasSDK))  { $components += 'Microsoft.VisualStudio.Component.Windows11SDK.26100' }
-          if (-not $components) { Write-Host "MSVC 14.44 and Windows SDK 10.0.26100.0 already installed"; exit 0 }
-
-          Write-Host "Installing: $($components -join ', ')"
-          $add = ($components | ForEach-Object { "--add $_" }) -join ' '
-          $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList `
-            "modify --installPath `"$vs`" $add --quiet --norestart --nocache"
-          # 3010 means success, but a reboot is required.
-          if ($p.ExitCode -notin 0, 3010) { Write-Host "::error::Visual Studio Installer failed with exit code $($p.ExitCode)"; exit 1 }
-
-          if (-not (& $hasMSVC)) { Write-Host "::error::MSVC 14.44 is still missing after installation"; exit 1 }
-          if (-not (& $hasSDK))  { Write-Host "::error::Windows SDK 10.0.26100.0 is still missing after installation"; exit 1 }
-
-      - name: Set up MSVC 14.44 with Windows SDK 10.0.26100.0
-        uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
-        if: runner.os == 'Windows'
-        with:
-          winsdk: "10.0.26100.0"
-          toolset_version: "14.44"
-
-      - name: Verify Windows toolchain matches the package triple
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $sdk  = $env:WindowsSDKVersion.TrimEnd('\')
-          $ucrt = $env:UCRTVersion
-          $msvc = Split-Path -Leaf $env:VCToolsInstallDir.TrimEnd('\')
-          Write-Host "MSVC $msvc, Windows SDK $sdk, UCRT $ucrt"
-
-          $problems = @()
-          if ($sdk -ne '10.0.26100.0')  { $problems += "WindowsSDKVersion is $sdk, expected 10.0.26100.0" }
-          if ($ucrt -ne '10.0.26100.0') { $problems += "UCRTVersion is $ucrt, expected 10.0.26100.0" }
-          if ($msvc -notlike '14.44.*') { $problems += "MSVC toolset is $msvc, expected 14.44.x (VS 2022)" }
-
-          if ($problems) {
-            $problems | ForEach-Object { Write-Host "::error::$_" }
-            exit 1
-          }
-
-      - name: Verify Swift version
-        run: swift --version && swift --version | grep -q ${{ matrix.swift }}
-        shell: bash
-
-      - name: Set up LLVM
-        uses: hylo-lang/get-llvm@6a49368ad6b8b735b444d4b9840b0bc466e7875a # v0.4.0
-        id: get-llvm
-        with:
-          llvmVersion: "23.1.0"
-          llvmBuildRelease: "llvm-23.1.0-1"
-          llvmBuildConfig: ${{ matrix.llvm-build-type }}
-          addToPkgConfigPath: true
-          addToPath: true
-
-      - name: Build Swift project
-        run: swift build --build-tests -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+      - name: Build
+        run: swift build --build-tests --verbose ${{ env.BUILD_FLAGS }}
 
       - name: Run tests
-        run: swift test --skip-build -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+        run: swift test --skip-build --verbose ${{ env.BUILD_FLAGS }}
 
       - name: Set aside the coverage data of the native run
         if: ${{ matrix.export-coverage }}
@@ -134,19 +55,16 @@ jobs:
           BIN_PATH=$(swift build --show-bin-path)
           mv $BIN_PATH/codecov $BIN_PATH/codecov-native
 
-      - name: Install qemu and the cross toolchains
-        if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf
-
       - name: Cross-compile and run the compiler tests under qemu
         if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
         env:
           HYLO_TEST_TARGET: armv7-unknown-linux-gnueabihf
           HYLO_TEST_RUNNER: qemu-arm
           QEMU_LD_PREFIX: /usr/arm-linux-gnueabihf
-        run: swift test --skip-build -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} ${{ matrix.export-coverage && '--enable-code-coverage' || '' }} --filter 'CompilerTests\.CompilerTests/'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf
+          swift test --skip-build ${{ env.BUILD_FLAGS }} --filter 'CompilerTests\.CompilerTests/'
 
       - name: Export code coverage
         if: ${{ matrix.export-coverage }}
@@ -165,8 +83,6 @@ jobs:
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-
-    runs-on: ${{ matrix.os }}
 
   test-wasm:
     name: "Front-end on WebAssembly"
