@@ -47,14 +47,43 @@ jobs:
         with:
           swift-version: ${{ matrix.swift }}
 
-      - name: Download Recent Visual Studio and Windows SDK
-        uses: compnerd/gha-setup-vsdevenv@main
+      # Swift on Windows uses MSVC 14.44 and Windows SDK 10.0.22621.0.
+      - name: Install Windows SDK 10.0.22621.0
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.22621.0\ucrt") { exit 0 }
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -products * -property installationPath
+          $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList `
+            "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.Windows11SDK.22621 --quiet --norestart --nocache"
+          exit $p.ExitCode
+
+      - name: Set up MSVC 14.44 with Windows SDK 10.0.22621.0
+        uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
+        if: runner.os == 'Windows'
         with:
-          winsdk: "10.0.26100.0"
-          # Note: The GitHub windows-2025 runner has only a very old version of the Windows SDK available by default.
-          #       Swift is said to require version 10.0.22621.0: https://forums.swift.org/t/swiftpm-plugin-doesnt-work-with-the-latest-visual-studio-version/78183/14
-          #       That no longer works, so we had to upgrade to 10.0.26100.0.
-          #       See also: https://github.com/swiftlang/swift/issues/88237
+          winsdk: "10.0.22621.0"
+          toolset_version: "14.44"
+
+      - name: Verify Windows toolchain matches the package triple
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sdk  = $env:WindowsSDKVersion.TrimEnd('\')
+          $ucrt = $env:UCRTVersion
+          $msvc = Split-Path -Leaf $env:VCToolsInstallDir.TrimEnd('\')
+          Write-Host "MSVC $msvc, Windows SDK $sdk, UCRT $ucrt"
+
+          $problems = @()
+          if ($sdk -ne '10.0.22621.0')  { $problems += "WindowsSDKVersion is $sdk, expected 10.0.22621.0" }
+          if ($ucrt -ne '10.0.22621.0') { $problems += "UCRTVersion is $ucrt, expected 10.0.22621.0" }
+          if ($msvc -notlike '14.44.*') { $problems += "MSVC toolset is $msvc, expected 14.44.x (VS 2022)" }
+
+          if ($problems) {
+            $problems | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
 
       - name: Verify Swift version
         run: swift --version && swift --version | grep -q ${{ matrix.swift }}
