@@ -83,6 +83,17 @@ internal struct Solver {
 
   /// Returns a solution discharging the goals in `self` with a score better than or equal to
   /// `best` using `typer` for querying type relations and resolve names.
+  ///
+  /// A goal is discharged either by concluding that it is implied by the assumptions made in the
+  /// solution under construction, or by adding new assumptions to this solution. This logic is
+  /// implemented by the `solve(xxx:)` methods. Each of these methods succeeds if it can satisfy
+  /// the goal, fails if it can show that the goal is unsatisfiable, or postpones the discharge if
+  /// the solution under construction does not provide enough information to conclude either way.
+  ///
+  /// Every time a goal is processed, it is first updated with all the assumption already made in
+  /// the solution being constructed and the types that it constrains are dealiased. For instance,
+  /// if `A` is an alias for `Int`, then an equality constraint `%0 =:= A` processed in a solution
+  /// that has already assigned `%0` to `Int` is discharged as though it was spelled `Int =:= Int`.
   private mutating func solution(
     betterThanOrEqualTo best: SolutionScore, using typer: inout Typer
   ) -> Solution? {
