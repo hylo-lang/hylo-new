@@ -91,7 +91,8 @@ internal struct Solver {
 
     while let g = fresh.popLast() {
       goals[g].update { (t) in
-        self.typer.program.types.reify(t, applying: substitutions, withVariables: .kept)
+        let u = self.typer.program.types.reify(t, applying: substitutions, withVariables: .kept)
+        return self.typer.program.types.dealiased(u)
       }
       log("- solve: " + self.typer.program.show(goals[g]))
 
