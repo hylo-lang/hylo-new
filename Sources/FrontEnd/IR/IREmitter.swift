@@ -3006,8 +3006,8 @@ internal struct IREmitter {
         let f = loweredCallee(referringTo: i, boundTo: nil, appliedBy: nil, writingResultTo: o)
 
         // If the implementation is in the conformance declaration, then it should be applied with
-        // the same arguments that those passed to the witness. Otherwise, its type arguments are
-        // defined by the expression of the conforming type.
+        // the same arguments passed to the witness. Otherwise, its type arguments are defined by
+        // the expression of the conforming type.
         let ts: TypeArguments
         let xs: [IRValue]
         if program.isContained(i, in: .init(node: conformance)) {
@@ -3102,22 +3102,24 @@ internal struct IREmitter {
     return true
   }
 
-  /// Generates IR deinitializing each individual part of `s`, which is an instance of `t` applied
-  /// to `a`.
+  /// Generates IR deinitializing each individual part of `s`, which is instance of a type that has
+  /// been instantiated with `a`.
   ///
-  /// This method and its overloads generate the definition of a synthetic deinitializer. `t` is
-  /// either a structural type, or a struct/enum whose definition is visible from the module
-  /// being lowered (i.e., not behind a resilience boundary).
+  /// This method and its overloads generate the definition of a memberwise deinitializer. `s` is
+  /// the value being deinitialized, which is instance of a structural type or a struct/enum whose
+  /// definition is visible from the module being lowered (i.e., not behind a resilience boundary).
+  /// `a` contains the type arguments passed to the parameters of the deinitializer being defined.
   private mutating func _emitDeinitializeMemberwise(
     _ s: IRValue, instantiatedWith a: TypeArguments
   ) {
     let t = currentFunction.result(of: s)!.type
     let u = program.types.substitute(a, in: t)
+
     if case .trivial = witnessOfDeinitializable(for: u) {
       _assume_state(s, initialized: false)
     } else if let d = program.declaration(whereStructOrEnum: u) {
       let receiver = _place_cast(s, as: .sink, u)
-      _emitDeinitializeMemberwise(receiver, instanceOf: d, instantiatedWith: a)
+      _emitDeinitializeMemberwise(receiver, instanceOf: d)
     } else {
       unimplemented(
         "synthetic implementation of 'Deinitializable.deinit(:)' for '\(program.show(u))'")
@@ -3127,18 +3129,23 @@ internal struct IREmitter {
   }
 
   /// Generates IR deinitializing each individual part of `s`, which is an instance of the type
-  /// declared by `d` whose type parameters are assigned in `a`.
+  /// declared by `d`.
   private mutating func _emitDeinitializeMemberwise(
-    _ s: IRValue, instanceOf d: DeclarationIdentity, instantiatedWith a: TypeArguments
+    _ s: IRValue, instanceOf d: DeclarationIdentity
   ) {
+    let t = currentFunction.result(of: s)!.type
+    let (_, a) = program.types.seenAsBaseTypeApplication(t)
+
     switch program.tag(of: d) {
     case StructDeclaration.self:
       _emitDeinitializeMemberwise(
-        s, instanceOf: program.castUnchecked(d, to: StructDeclaration.self), instantiatedWith: a)
+        s, instanceOf: program.castUnchecked(d, to: StructDeclaration.self),
+        instantiatedWith: a)
 
     case EnumDeclaration.self:
       _emitDeinitializeMemberwise(
-        s, instanceOf: program.castUnchecked(d, to: EnumDeclaration.self), instantiatedWith: a)
+        s, instanceOf: program.castUnchecked(d, to: EnumDeclaration.self),
+        instantiatedWith: a)
 
     default:
       program.unexpected(d)
