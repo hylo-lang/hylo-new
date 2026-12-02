@@ -1,0 +1,21 @@
+// This test exercises the synthesis of `Deinitializable` for an instance of a generic struct whose
+// stored properties are typed by its generic parameter.
+
+public struct R {
+  public memberwise init
+}
+
+public given R is Deinitializable {
+  public fun deinit() sink {}
+}
+
+public struct Box<T> {
+  public var x: T
+  public memberwise init
+}
+
+public given Box<R> is Deinitializable {}
+
+public fun main() {
+  _ = Box<R>(x: R())
+}
