@@ -151,7 +151,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: AnyInstructionIdentity, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -219,7 +219,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -229,7 +229,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAlloca.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -257,7 +257,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApply.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -282,7 +282,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApplyBuiltin.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -322,12 +322,15 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertAdd(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedAdditionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.sadd.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedAdditionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.uadd.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fadd(let f, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFAdd(xs[0], xs[1], at: ctx.insertionPoint!)
@@ -338,12 +341,15 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSub(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedSubtractionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.ssub.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedSubtractionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.usub.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fsub(let f, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFSub(xs[0], xs[1], at: ctx.insertionPoint!)
@@ -354,12 +360,15 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertMul(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedMultiplicationWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.smul.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedMultiplicationWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.umul.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fmul(let f, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFMul(xs[0], xs[1], at: ctx.insertionPoint!)
@@ -370,10 +379,12 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedDiv(
         exact: e, xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .sdiv(let e, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignedDiv(
         exact: e, xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .fdiv(let f, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFDiv(xs[0], xs[1], at: ctx.insertionPoint!)
@@ -383,9 +394,11 @@ extension Program {
     case .urem(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .srem(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .frem(let f, let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFRem(xs[0], xs[1], at: ctx.insertionPoint!)
@@ -401,18 +414,23 @@ extension Program {
     case .shl(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertShl(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .ashr(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertAShr(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .lshr(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertLShr(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .and(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseAnd(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .or(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseOr(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .xor(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseXor(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
@@ -428,14 +446,17 @@ extension Program {
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPTrunc(
         xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fpext(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPExtend(
         xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fptoui(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToUI(
         xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fptosi(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToSI(
@@ -528,7 +549,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -538,7 +559,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRCase.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -554,7 +575,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IREnumTag.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -583,7 +604,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRConditionalBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -595,7 +616,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRGlobalAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -605,7 +626,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRImplementation.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -631,7 +652,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRLoad.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -643,7 +664,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRMemoryCopy.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -660,7 +681,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPlaceCast.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -670,7 +691,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPointerToPlace.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -680,7 +701,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
   /// Code dominated by `i` is compiled into a different function that is passed as a callback to
   /// the subscript. The call to this subscript returns the identifier of the basic block to which
@@ -751,7 +772,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRProperty.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -761,7 +782,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
   /// If the return value of the function being built is passed by output parameter, this method
   /// assumes that this value has already been stored in the memory referred to that parameter it
@@ -774,7 +795,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRStore.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -786,7 +807,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSubfield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -794,7 +815,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSwitch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -815,7 +836,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRTypeWitness.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -847,7 +868,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRUnreachable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -855,7 +876,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRWitnessTable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -908,7 +929,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRWitnessTableCapture.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -937,7 +958,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRYield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -967,7 +988,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which projects a part of a whole, applying
+  /// Generates the LLVM IR corresponding to `i`, which projects a part of a whole, applying
   /// `memberIndex` to compute the logical index of the part being accessed.
   private mutating func incorporate<T: IRPart>(
     _ i: T.ID, in ctx: inout FunctionGenerationContext,
@@ -1565,7 +1586,7 @@ extension Program {
     return result.v
   }
 
-  /// Generates the LLVM IR code for applying `callee`, which is the name of a function in the
+  /// Generates the LLVM IR for applying `callee`, which is the name of a function in the
   /// family of `llvm.x.with.overflow`, to `xs`.
   ///
   /// - Requires: `xs` is a list of pointers to the actual operands.
@@ -1631,7 +1652,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code for returning from the function being compiled.
+  /// Generates the LLVM IR for returning from the function being compiled.
   private func insertReturn(in ctx: inout FunctionGenerationContext) {
     let p = ctx.module.functionMetadata[ctx.ir.name]!.prototype.mapping.output!
 

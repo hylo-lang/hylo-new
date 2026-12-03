@@ -783,7 +783,7 @@ internal struct IREmitter {
     return .next
   }
 
-  /// Generates the IR for storing the value of `e` to `target`.
+  /// Generates IR for storing the value of `e` to `target`.
   ///
   /// `target` is an uninitialized place capable of holding the value denoted by `e` without any
   /// conversion (e.g., the result of an `alloca`). A `set` access is formed on that place before
@@ -872,7 +872,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for initializing `target` in place with the arguments of `e`, which is the
+  /// Generates IR for initializing `target` in place with the arguments of `e`, which is the
   /// application of a memberwise initializer.
   private mutating func lower(memberwiseInitialization e: Call.ID, of target: IRValue) {
     // Memberwise initializers are for structs.
@@ -938,8 +938,8 @@ internal struct IREmitter {
     insertionContext.point = .end(of: tail)
   }
 
-  /// Generates the IR for using `n` as a condition of a test jumping to `onFailure` if the
-  /// condition does not hold or the return value if it does.
+  /// Generates IR for using `n` as a condition of a test jumping to `onFailure` if the condition
+  /// does not hold or the return value if it does.
   private mutating func lowerCondition(
     _ n: ConditionIdentity, onFailure: IRBlock.ID
   ) -> IRBlock.ID {
@@ -1122,7 +1122,7 @@ internal struct IREmitter {
 
   }
 
-  /// Generates the IR for using `e` as the callee of `c` or a synthesized call.
+  /// Generates IR for using `e` as the callee of `c` or a synthesized call.
   ///
   /// Let `f` be the result of this method. `f.value` is the IR function implementing the callee
   /// expressed by `e`. This function may be partially applied if `e` is a bound member and/or if
@@ -1163,7 +1163,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for using `e` as the callee of `c` or a synthesized call.
+  /// Generates IR for using `e` as the callee of `c` or a synthesized call.
   private mutating func loweredCallee(
     _ e: NameExpression.ID, appliedBy c: Call.ID?, writingResultTo r: IRValue
   ) -> LoweredCallee {
@@ -1175,7 +1175,7 @@ internal struct IREmitter {
       at: program.anchorForDiagnostics(about: e))
   }
 
-  /// Generates the IR using `d` as a callee, possibly qualified by `qualification`, and occurring
+  /// Generates IR for using `d` as a callee, possibly qualified by `qualification`, and occurring
   /// as the function applied by `c` or a synthesized call.
   ///
   /// This method implements the logic of `loweredCallee(_:appliedBy:writingResultTo:)` handling
@@ -1260,7 +1260,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR using `d` as a callee, possibly bound to `receiver`, and occurring as the
+  /// Generates IR using `d` as a callee, possibly bound to `receiver`, and occurring as the
   /// function applied by `c` or a synthesized call.
   ///
   /// This method implements the logic of `loweredCallee(_:appliedBy:writingResultTo:)` handling
@@ -1290,7 +1290,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for using `f` as a callee that is optionally bound to `receiver`.
+  /// Generates IR for using `f` as a callee that is optionally bound to `receiver`.
   ///
   /// This method implements the logic of `loweredCallee(_:appliedBy:writingResultTo:)` handling
   /// uses of `f` expressed explicitly in sources or synthesized during compilation.
@@ -1302,7 +1302,7 @@ internal struct IREmitter {
     LoweredCallee(functionReference(to: f), boundTo: receiver, writingResultTo: r)
   }
 
-  /// Generates the IR for using `f` as a callee that is optionally bound to `receiver`.
+  /// Generates IR for using `f` as a callee that is optionally bound to `receiver`.
   ///
   /// This method implements the logic of `loweredCallee(_:appliedBy:writingResultTo:)` handling
   /// uses of `f` expressed explicitly in sources or synthesized during compilation.
@@ -1331,7 +1331,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for using `e` as the callee of `c` or a synthesized call.
+  /// Generates IR for using `e` as the callee of `c` or a synthesized call.
   private mutating func loweredCallee(
     _ e: New.ID, appliedBy c: Call.ID?, writingResultTo r: IRValue
   ) -> LoweredCallee {
@@ -1347,7 +1347,7 @@ internal struct IREmitter {
       appliedTo: Array(f.usings), boundTo: f.result, writingResultTo: x)
   }
 
-  /// Generates the IR for using `e` as the callee of `c` or a synthesized call.
+  /// Generates IR for using `e` as the callee of `c` or a synthesized call.
   private mutating func loweredCallee(
     _ e: StaticCall.ID, appliedBy c: Call.ID?, writingResultTo r: IRValue
   ) -> LoweredCallee {
@@ -1371,7 +1371,7 @@ internal struct IREmitter {
     return mono
   }
 
-  /// Generates the IR for using `e` as the callee of `c` or a synthesized call.
+  /// Generates IR for using `e` as the callee of `c` or a synthesized call.
   private mutating func loweredCallee(
     _ e: SyntheticExpression.ID, writingResultTo r: IRValue
   ) -> LoweredCallee {
@@ -1382,7 +1382,7 @@ internal struct IREmitter {
       in: program.parent(containing: e))
   }
 
-  /// Generates the IR for using `e` as a callee, anchoring new instructions at `site` and `scope`.
+  /// Generates IR for using `e` as a callee, anchoring new instructions at `site` and `scope`.
   ///
   /// This method implements the logic of `loweredCallee(_:appliedBy:writingResultTo:)` handling
   /// uses of a witness expression.
@@ -1407,7 +1407,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for lowering the given function or subscript call.
+  /// Generates IR for lowering the given function or subscript call.
   ///
   /// The callee of `e` is the expression of a function or subscript other than a built-in function
   /// or scalar conversion. If `e` is an ordinary function call, `target` is the place in which the
@@ -1447,7 +1447,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for computing the place of the value denoted by `e`.
+  /// Generates IR for computing the place of the value denoted by `e`.
   ///
   /// The return value is a place holding the value of `e`. If `e` computes a rvalue, this value is
   /// moved into a new stack allocation.
@@ -1470,7 +1470,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for storing the value of `e` in a new place allocated on the stack.
+  /// Generates IR for storing the value of `e` in a new place allocated on the stack.
   private mutating func loweredAsTemporary(_ e: ExpressionIdentity) -> IRValue {
     let t = program.type(assignedTo: e)
     let s = lowering(e) { $0._alloca(t) }
@@ -2625,7 +2625,7 @@ internal struct IREmitter {
     return x2
   }
 
-  /// Generates the IR for referring directly to `d`.
+  /// Generates IR for referring directly to `d`.
   ///
   /// If `applyNullary` is `true` and `d` refers to a nullary conformance declaration, the result
   /// is an application of corresponding lowered function.
@@ -2669,7 +2669,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for referring directly to `d`.
+  /// Generates IR for referring directly to `d`.
   ///
   /// If `applyNullary` is `true` and `d` refers to a nullary conformance declaration, the result
   /// is an application of corresponding lowered function.
@@ -2686,7 +2686,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for referring to the global binding `d`.
+  /// Generates IR for referring to the global binding `d`.
   private mutating func _emit(
     referenceToGlobal d: VariableDeclaration.ID
   ) -> IRValue {
@@ -2747,7 +2747,7 @@ internal struct IREmitter {
     _return()
   }
 
-  /// Generates the IR for computing the lvalue referred to by `w`.
+  /// Generates IR for computing the lvalue referred to by `w`.
   private mutating func _emit(witness w: WitnessExpression) -> IRValue {
     let (abstraction, types, terms) = _emit(decompose: w)
 
@@ -2881,14 +2881,14 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for storing `source` into `target`.
+  /// Generates IR for storing `source` into `target`.
   internal mutating func _emitInitialize(_ target: IRValue, with source: IRValue) {
     let x0 = _access([.set], from: target)
     _store(source, to: x0)
     _end(IRAccess.self, openedBy: x0)
   }
 
-  /// Generates the IR initializing `target` with an instance of the enum case declared by `d`.
+  /// Generates IR initializing `target` with an instance of the enum case declared by `d`.
   private mutating func _emitInitialize(
     _ target: IRValue, withConstantCase d: EnumCaseDeclaration.ID
   ) {
@@ -3193,7 +3193,7 @@ internal struct IREmitter {
     insertionContext.point = .end(of: end)
   }
 
-  /// Generates the IR for move-initializing or move-assigning `target` with `source`.
+  /// Generates IR for move-initializing or move-assigning `target` with `source`.
   ///
   /// `source` computes the address of some value and `target` computes the address of some storage
   /// capable of holding that value without any conversion.
@@ -3219,7 +3219,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR for move-initializing or move-assigning `target` with `source`.
+  /// Generates IR for move-initializing or move-assigning `target` with `source`.
   ///
   /// `source` computes the address of some value instance and `target` computes the address of
   /// some storage capable of holding that value without any conversion.
