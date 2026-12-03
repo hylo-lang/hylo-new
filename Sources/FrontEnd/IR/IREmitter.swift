@@ -64,12 +64,12 @@ internal struct IREmitter {
   }
 
 
-  /// Generates the body of `f` to copy the value of self at `%p1` to `%p2`.
+  /// Generates the body of `f` to copy the value at `%p1` to `%p2`.
   ///
   /// `f` is a function with the following signature:
   ///     fun $synthesized[Copyable.copy for Self: X](
   ///       let %p0: Copy<Self>, // `Copyable` witness, containing a captured Movable<Self>.
-  ///       let %p1: Self,       // self, the value to copy
+  ///       let %p1: Self,       // source
   ///       set %p2: Self        // destination
   ///     )
   /// - Note: `Self` is an abstract type, so that the signature conforms to the interface.
@@ -131,7 +131,6 @@ internal struct IREmitter {
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
 
-
     defining(f, at: program[module].ir[f].anchor) { (me) in
       /// The destination parameter.
       let d = ps[1]
@@ -175,7 +174,7 @@ internal struct IREmitter {
     if program.types[d] == .empty {
       _emitCopyOfEmptyInstance()
     } else {
-      // This is expressed in the standard library.
+      // Non-empty tuple Copyable conformances are expressed in the standard library.
       _report(.error, "no synthetic implementation of 'Copyable.copy(:)' for '\(program.show(d))'")
       _emitTrap()
     }
@@ -203,7 +202,7 @@ internal struct IREmitter {
         return
       }
 
-      // Does the conformance have any operational semantics?
+      // Is the source trivially copyable?
       if program.isTransitivelySyntheticConformance(w) {
         let x0 = _access([.let], from: s)
         let x1 = _access([.set], from: d)
