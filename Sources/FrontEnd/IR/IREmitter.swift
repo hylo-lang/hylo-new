@@ -97,10 +97,10 @@ internal struct IREmitter {
           source: source, destination: destination, instanceOf: r,
           instantiatedWith: arguments, access: d.access)
       case Enum.self:
-        let r = me.program.types[me.program.types.castUnchecked(base, to: Enum.self)].declaration
-        me._emitTakeValueMemberwise(
-          source: source, destination: destination, instanceOf: r,
-          instantiatedWith: arguments, access: d.access)
+        // TODO
+        me.report(me.program.noSyntheticImplementationYet(
+          of: "Movable.take_value(:)", for: t, at: me.program.span(me.currentAnchor)))
+        me._emitTrap()
       case Tuple.self:
         let u = me.program.types.castUnchecked(base, to: Tuple.self)
         me._emitTakeValueMemberwise(
@@ -122,8 +122,9 @@ internal struct IREmitter {
     if program.types[d] == .empty {
       _emitTakeValueOfEmptyInstance(access: access)
     } else {
-      _report(.error,
-        "no synthetic implementation of 'Movable.take_value(:)' for '\(program.show(d))'")
+      // TODO
+      report(program.noSyntheticImplementationYet(
+        of: "Movable.take_value(:)", for: d, at: program.span(currentAnchor)))
       _emitTrap()
     }
   }
@@ -159,14 +160,6 @@ internal struct IREmitter {
       // `%p1` is already initialized (it's an `inout` parameter).
     }
     _assume_state(.parameter(2), initialized: false)
-  }
-
-  /// Generates the body of `f` to move the enum at `source` to `destination` member-wise.
-  private mutating func _emitTakeValueMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: EnumDeclaration.ID,
-    instantiatedWith a: TypeArguments, access: AccessEffect
-  ) {
-    unimplemented("synthesized memberwise movable conformance for enums")
   }
 
   /// Generates the body of `f`, which is a synthetic implementation of `Deinitializable.deinit`
