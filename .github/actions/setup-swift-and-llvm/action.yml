@@ -1,5 +1,5 @@
 name: Set up Swift and LLVM
-description: Installs Swift 6.3.2 and LLVM 23.1.0. On Windows, also selects MSVC 14.44 and Windows SDK 10.0.26100.0, which Swift 6.3.2 needs.
+description: Installs Swift and LLVM. On Windows, also installs a suitable MSVC and Windows SDK, if not already present.
 inputs:
   llvm-build-config:
     description: The configuration of the LLVM build (MinSizeRel or Debug).
@@ -16,9 +16,8 @@ runs:
     # - MSVC 14.52+ (VS 2026's default) requires Clang 22, but Swift 6.3.2 ships Clang 21 (STL1000).
     # - Swift's ucrt.modulemap targets SDK 10.0.26100.0; with 10.0.22621.0, manifests fail with
     #   "missing required modules: '_complex', 'ucrt'".
-    # 'gha-setup-vsdevenv' only selects them, so install whichever is missing into the instance it
-    # picks: 'vswhere -latest -products *'.
-    - name: Install MSVC 14.44 and Windows SDK 10.0.26100.0
+
+    - name: Install MSVC 14.44 and Windows SDK 10.0.26100.0 # whichever is missing.
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
@@ -38,10 +37,12 @@ runs:
         $add = ($components | ForEach-Object { "--add $_" }) -join ' '
         $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList `
           "modify --installPath `"$vs`" $add --quiet --norestart --nocache"
-        # 3010 means success, but a reboot is required.
+        
+        # Allow exit code 0 and 3010 (reboot required) to pass. We check if the toolchain can be selected below anyway.
         if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed with exit code $($p.ExitCode)" }
 
-    - uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
+    - name: Select MSVC and Windows SDK versions
+      uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
       if: runner.os == 'Windows'
       with:
         winsdk: "10.0.26100.0"
