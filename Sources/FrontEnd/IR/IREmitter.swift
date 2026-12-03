@@ -72,7 +72,7 @@ internal struct IREmitter {
   ///       let %p1: Self,       // source
   ///       set %p2: Self        // destination
   ///     )
-  /// - Note: `Self` is an abstract type, so that the signature conforms to the interface.
+  /// - Requires: `Self` is an abstract type, as prescribed by the requirement's interface.
   private mutating func implementSynthesizedCopy(_ f: IRFunction.ID, for a: TypeArguments) {
     let ps = program[module].ir[f].signature.termParameters
     assert(ps.count == 3)
@@ -80,17 +80,14 @@ internal struct IREmitter {
 
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
-    
+
     defining(f, at: program[module].ir[f].anchor) { (me) in
-      // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
-      // type so their stored properties can be accessed.
+      // `%p1` and `%p2` are typed by `Self`; cast them to the more specific type `t`, which
+      // instructions emitted below expect as the type of their operands.
       let t = me.program.types.substitute(a, in: ps[1].type)
       let source = me._place_cast(.parameter(1), as: .let, t)
       let destination = me._place_cast(.parameter(2), as: .set, t)
 
-      // Look through type applications and aliases to get the declaration of the conformer.
-      // Its stored properties are typed by its own generic parameters (e.g., `T` in `Pair<T>`),
-      // which are bound by the arguments of the application.
       let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
       switch me.program.types.tag(of: base) {
       case Struct.self:
@@ -167,20 +164,20 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates the IR to copy the tuple at `source` to `destination` member-wise.
+  /// Generates the IR to copy the tuple at `source` to `destination` memberwise.
   private mutating func _emitCopyMemberwise(
     source: IRValue, destination: IRValue, instanceOf d: Tuple.ID
   ) {
     if program.types[d] == .empty {
-      _emitCopyOfEmptyInstance()
+      _emitCopyEmptyInstance()
     } else {
-      // Non-empty tuple Copyable conformances are expressed in the standard library.
       _report(.error, "no synthetic implementation of 'Copyable.copy(:)' for '\(program.show(d))'")
       _emitTrap()
     }
   }
 
-  /// Generates the IR to copy the struct instance at `source` to `destination` member-wise.
+  /// Generates IR to copy each member of the struct at `source` to its corresponding place in
+  /// `destination`.
   ///
   /// - Requires: `source` and `destination` are instances of the same struct.
   private mutating func _emitCopyMemberwise(
@@ -190,17 +187,17 @@ internal struct IREmitter {
     var isEmpty = true
     program.forEachStoredProperty(of: d) { (member, _) in
       isEmpty = false
-
       let t = program.dealiasedType(assignedTo: member, assuming: RemoteType.self)
       let u = program.types.substitute(a, in: program.types[t].projectee)
-      let s = _property(DeclarationIdentity(member), of: source, as: u)
-      let d = _property(DeclarationIdentity(member), of: destination, as: u)
-      
+
       // Require a conformance to `Hylo.Copyable`.
       guard let w = conformanceWitness(of: u, is: .copyable) else {
         _emitTrap()
         return
       }
+
+      let s = _property(.init(member), of: source, as: u)
+      let d = _property(.init(member), of: destination, as: u)
 
       // Is the source trivially copyable?
       if program.isTransitivelySyntheticConformance(w) {
@@ -211,11 +208,10 @@ internal struct IREmitter {
         _end(IRAccess.self, openedBy: x0)
         return
       }
-      
+
       let requirement = program.standardLibraryDeclaration(.copyableCopy)
       let table = _emit(witness: w)
-
-      let interface = program.withTyper(typing: module, { (tp) in 
+      let interface = program.withTyper(typing: module, { (tp) in
         tp.typeOfInterface(presenting: requirement)
       })
 
@@ -226,13 +222,8 @@ internal struct IREmitter {
     }
 
     if isEmpty {
-      _emitCopyOfEmptyInstance()
+      _emitCopyEmptyInstance()
     }
-  }
-
-  /// Generates the IR to copy an instance without any stored part from `%p1` to `%p2`.
-  private mutating func _emitCopyOfEmptyInstance() {
-    _assume_state(.parameter(2), initialized: true)
   }
 
   /// Generates the body of `f` to copy the enum at `source` to `destination` member-wise.
@@ -243,6 +234,10 @@ internal struct IREmitter {
     unimplemented("synthesized memberwise movable conformance for enums")
   }
 
+  /// Generates the IR to copy an instance without any stored part from `%p1` to `%p2`.
+  private mutating func _emitCopyEmptyInstance() {
+    _assume_state(.parameter(2), initialized: true)
+  }
 
   /// Generates the IR to move the tuple at `source` to `destination` member-wise.
   private mutating func _emitTakeValueMemberwise(
