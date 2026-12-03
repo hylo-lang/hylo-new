@@ -69,6 +69,7 @@ internal struct IREmitter {
   ///       sink %p2: Self,         // source
   ///       set %p3: Void
   ///     )
+  /// - Requires: `Self` is an abstract type, as prescribed by the requirement's interface.
   private mutating func implementSynthesizedTakeValue(_ f: IRFunction.ID, for a: TypeArguments) {
     let ps = program[module].ir[f].signature.termParameters
     assert(ps.count == 4)
@@ -82,21 +83,18 @@ internal struct IREmitter {
       /// The destination parameter.
       let d = ps[1]
 
-      // `%p1` and `%p2` are typed by `Self`, whose layout is opaque; cast them to the concrete
-      // type so their stored properties can be accessed.
+      // `%p1` and `%p2` are typed by `Self`; cast them to the more specific type `t`, which
+      // instructions emitted below expect as the type of their operands.
       let t = me.program.types.substitute(a, in: d.type)
       let source = me._place_cast(.parameter(2), as: .sink, t)
       let destination = me._place_cast(.parameter(1), as: d.access, t)
 
-      // Look through type applications and aliases to get the declaration of the conformer.
-      // Its stored properties are typed by its own generic parameters (e.g., `T` in `Pair<T>`),
-      // which are bound by the arguments of the application.
       let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
       switch me.program.types.tag(of: base) {
       case Struct.self:
         let r = me.program.types[me.program.types.castUnchecked(base, to: Struct.self)].declaration
         me._emitTakeValueMemberwise(
-          source: source, destination: destination, instanceOf: r, 
+          source: source, destination: destination, instanceOf: r,
           instantiatedWith: arguments, access: d.access)
       case Enum.self:
         let r = me.program.types[me.program.types.castUnchecked(base, to: Enum.self)].declaration
@@ -124,7 +122,6 @@ internal struct IREmitter {
     if program.types[d] == .empty {
       _emitTakeValueOfEmptyInstance(access: access)
     } else {
-      // This is expressed in the standard library.
       _report(.error,
         "no synthetic implementation of 'Movable.take_value(:)' for '\(program.show(d))'")
       _emitTrap()

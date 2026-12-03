@@ -68,3 +68,11 @@ public fun main() {
   test_small()
   test_small_wrapper()
 }
+
+struct Aliasee {
+  var x: Int
+}
+
+type MyAlias = Aliasee
+given MyAlias is Movable {
+}
