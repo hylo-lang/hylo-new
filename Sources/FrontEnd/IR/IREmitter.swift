@@ -217,7 +217,7 @@ internal struct IREmitter {
       let table = _emit(witness: w)
 
       let interface = program.withTyper(typing: module, { (tp) in 
-        tp.typeOfInterface(for: requirement)
+        tp.typeOfInterface(presenting: requirement)
       })
 
       let f = _implementation(requirement, in: table, as: interface)
