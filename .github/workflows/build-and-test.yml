@@ -17,64 +17,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Note: all combinations of the following will be run independently
         os: [macos-26, ubuntu-24.04, windows-2025]
-        swift: ["6.3.2"]
         config: [release, debug]
-
         include:
-          # Disable exporting code coverage by default.
-          - export-coverage: false
-
-          # Enable exporting code coverage in a single configuration.
-          - os: "ubuntu-24.04"
+          - config: release
+            llvm-build-type: MinSizeRel
+          - config: debug
+            llvm-build-type: Debug
+          - os: ubuntu-24.04
             config: debug
             export-coverage: true
 
-          - config: release
-            llvm-build-type: MinSizeRel
-
-          - config: debug
-            llvm-build-type: Debug
+    runs-on: ${{ matrix.os }}
+    env:
+      BUILD_FLAGS: -c ${{ matrix.config }} -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
 
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - name: Set up Swift ${{ matrix.swift }} on ${{ matrix.os }}
-        uses: SwiftyLab/setup-swift@latest
+      - uses: ./.github/actions/setup-swift-and-llvm
         with:
-          swift-version: ${{ matrix.swift }}
+          llvm-build-config: ${{ matrix.llvm-build-type }}
 
-      - name: Download Recent Visual Studio and Windows SDK
-        uses: compnerd/gha-setup-vsdevenv@main
-        with:
-          winsdk: "10.0.26100.0"
-          # Note: The GitHub windows-2025 runner has only a very old version of the Windows SDK available by default.
-          #       Swift is said to require version 10.0.22621.0: https://forums.swift.org/t/swiftpm-plugin-doesnt-work-with-the-latest-visual-studio-version/78183/14
-          #       That no longer works, so we had to upgrade to 10.0.26100.0.
-          #       See also: https://github.com/swiftlang/swift/issues/88237
-
-      - name: Verify Swift version
-        run: swift --version && swift --version | grep -q ${{ matrix.swift }}
-        shell: bash
-
-      - name: Set up LLVM
-        uses: hylo-lang/get-llvm@6a49368ad6b8b735b444d4b9840b0bc466e7875a # v0.4.0
-        id: get-llvm
-        with:
-          llvmVersion: "23.1.0"
-          llvmBuildRelease: "20260905-220739"
-          llvmBuildConfig: ${{ matrix.llvm-build-type }}
-          addToPkgConfigPath: true
-          addToPath: true
-
-      - name: Build Swift project
-        run: swift build --build-tests -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+      - name: Build
+        run: swift build --build-tests --verbose ${{ env.BUILD_FLAGS }}
 
       - name: Run tests
-        run: swift test --skip-build -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+        run: swift test --skip-build --verbose ${{ env.BUILD_FLAGS }}
 
       - name: Set aside the coverage data of the native run
         if: ${{ matrix.export-coverage }}
@@ -84,19 +55,16 @@ jobs:
           BIN_PATH=$(swift build --show-bin-path)
           mv $BIN_PATH/codecov $BIN_PATH/codecov-native
 
-      - name: Install qemu and the cross toolchains
-        if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf
-
       - name: Cross-compile and run the compiler tests under qemu
         if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
         env:
           HYLO_TEST_TARGET: armv7-unknown-linux-gnueabihf
           HYLO_TEST_RUNNER: qemu-arm
           QEMU_LD_PREFIX: /usr/arm-linux-gnueabihf
-        run: swift test --skip-build -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -c ${{ matrix.config }} ${{ matrix.export-coverage && '--enable-code-coverage' || '' }} --filter 'CompilerTests\.CompilerTests/'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf
+          swift test --skip-build ${{ env.BUILD_FLAGS }} --filter 'CompilerTests\.CompilerTests/'
 
       - name: Export code coverage
         if: ${{ matrix.export-coverage }}
@@ -115,8 +83,6 @@ jobs:
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-
-    runs-on: ${{ matrix.os }}
 
   test-wasm:
     name: "Front-end on WebAssembly"

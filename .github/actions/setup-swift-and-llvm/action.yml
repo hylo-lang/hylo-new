@@ -1,0 +1,66 @@
+name: Set up Swift and LLVM
+description: Installs Swift and LLVM. On Windows, also installs a suitable MSVC and Windows SDK, if not already present.
+inputs:
+  llvm-build-config:
+    description: The configuration of the LLVM build (MinSizeRel or Debug).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: SwiftyLab/setup-swift@latest
+      with:
+        swift-version: "6.3.2"
+
+    # Swift 6.3.2 on Windows needs MSVC 14.44 and Windows SDK 10.0.26100.0:
+    # - MSVC 14.52+ (VS 2026's default) requires Clang 22, but Swift 6.3.2 ships Clang 21 (STL1000).
+    # - Swift's ucrt.modulemap targets SDK 10.0.26100.0; with 10.0.22621.0, manifests fail with
+    #   "missing required modules: '_complex', 'ucrt'".
+
+    - name: Install MSVC 14.44 and Windows SDK 10.0.26100.0 # whichever is missing.
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $arch = $env:RUNNER_ARCH.ToLower()
+        $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+        $vs = & "$installer\vswhere.exe" -nologo -latest -products * -property installationPath
+
+        $components = @()
+        if (-not (Test-Path "$vs\VC\Tools\MSVC\14.44.*\lib\$arch")) {
+          $components += "Microsoft.VisualStudio.Component.VC.14.44.17.14.$(if ($arch -eq 'arm64') { 'ARM64' } else { 'x86.x64' })"
+        }
+        if (-not (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Lib\10.0.26100.0\ucrt\$arch")) {
+          $components += 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
+        }
+        if (-not $components) { exit 0 }
+
+        $add = ($components | ForEach-Object { "--add $_" }) -join ' '
+        $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList `
+          "modify --installPath `"$vs`" $add --quiet --norestart --nocache"
+        
+        # Allow exit code 0 and 3010 (reboot required) to pass. We check if the toolchain can be selected below anyway.
+        if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio Installer failed with exit code $($p.ExitCode)" }
+
+    - name: Select MSVC and Windows SDK versions
+      uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
+      if: runner.os == 'Windows'
+      with:
+        winsdk: "10.0.26100.0"
+        toolset_version: "14.44"
+
+    - name: Verify MSVC 14.44 and Windows SDK 10.0.26100.0 are selected
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        Write-Host "MSVC $env:VCToolsVersion, UCRT $env:UCRTVersion"
+        if ($env:VCToolsVersion -notlike '14.44.*' -or $env:UCRTVersion -ne '10.0.26100.0') {
+          throw "Expected MSVC 14.44.x and UCRT 10.0.26100.0"
+        }
+
+    - uses: hylo-lang/get-llvm@6a49368ad6b8b735b444d4b9840b0bc466e7875a # v0.4.0
+      with:
+        llvmVersion: "23.1.0"
+        llvmBuildRelease: "llvm-23.1.0-1"
+        llvmBuildConfig: ${{ inputs.llvm-build-config }}
+        addToPkgConfigPath: true
+        addToPath: true
