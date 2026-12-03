@@ -1,0 +1,9 @@
+//! stage:lowering
+
+enum E is Movable & Copyable {
+  case a(x: Int)
+  case b
+}
+
+public given {Int, Int} is Movable {}
+public given {Int, Int} is Copyable {}

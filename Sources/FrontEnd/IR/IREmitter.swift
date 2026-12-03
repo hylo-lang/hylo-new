@@ -95,9 +95,10 @@ internal struct IREmitter {
         me._emitCopyMemberwise(
           source: source, destination: destination, instanceOf: r, instantiatedWith: arguments)
       case Enum.self:
-        let r = me.program.types[me.program.types.castUnchecked(base, to: Enum.self)].declaration
-        me._emitCopyMemberwise(
-          source: source, destination: destination, instanceOf: r, instantiatedWith: arguments)
+        // TODO
+        me.report(me.program.noSyntheticImplementationYet(
+          of: "Copyable.copy(:)", for: t, at: me.program.span(me.currentAnchor)))
+        me._emitTrap()
       case Tuple.self:
         let u = me.program.types.castUnchecked(base, to: Tuple.self)
         me._emitCopyMemberwise(source: source, destination: destination, instanceOf: u)
@@ -171,7 +172,9 @@ internal struct IREmitter {
     if program.types[d] == .empty {
       _emitCopyEmptyInstance()
     } else {
-      _report(.error, "no synthetic implementation of 'Copyable.copy(:)' for '\(program.show(d))'")
+      // TODO
+      report(program.noSyntheticImplementationYet(
+        of: "Copyable.copy(:)", for: d, at: program.span(currentAnchor)))
       _emitTrap()
     }
   }
@@ -224,14 +227,6 @@ internal struct IREmitter {
     if isEmpty {
       _emitCopyEmptyInstance()
     }
-  }
-
-  /// Generates the body of `f` to copy the enum at `source` to `destination` member-wise.
-  private mutating func _emitCopyMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: EnumDeclaration.ID,
-    instantiatedWith a: TypeArguments
-  ) {
-    unimplemented("synthesized memberwise movable conformance for enums")
   }
 
   /// Generates the IR to copy an instance without any stored part from `%p1` to `%p2`.
