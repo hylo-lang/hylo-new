@@ -3,7 +3,7 @@
 // A bundle implementing a requirement in a generic given can use the given's context parameters.
 
 trait P {
-  fun add(to r: inout Int32) auto { let inout }
+  fun add(to r: inout Int32) auto { inout }
 }
 
 struct B<T> {
@@ -13,14 +13,12 @@ struct B<T> {
 
 given <T is P> => B<T> is P {
   fun add(to r: inout Int32) auto {
-    let { fatal_error() }
     inout { (&self.x).add@inout(to: &r) }  // Uses `T is P`.
   }
 }
 
 given Void is P {
   fun add(to r: inout Int32) auto {
-    let { fatal_error() }
     inout { &r = r + (21 as Int32) }
   }
 }
