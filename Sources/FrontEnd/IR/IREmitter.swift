@@ -621,7 +621,7 @@ internal struct IREmitter {
       var xs = callee.arguments
 
       // Forward the witness table's captures if necessary.
-      if me.program.parent(containing: m, as: ConformanceDeclaration.self) != nil {
+      if me.program.conformanceDeclaring(member: m) != nil {
         for (i, c) in cs.enumerated() {
           xs.append(me._witness_table_capture(i, of: .parameter(0), as: c.type))
         }
@@ -2053,7 +2053,7 @@ internal struct IREmitter {
 
       // If `d` implements a requirement in a conformance declaration, the parameters of that
       // declaration come first.
-      if let enclosure = program.parent(containing: d, as: ConformanceDeclaration.self) {
+      if let enclosure = program.conformanceDeclaring(member: d) {
         for p in program[enclosure].contextParameters.usings {
           terms.append(loweredUsingParameter(p))
         }

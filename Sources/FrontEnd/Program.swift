@@ -1031,6 +1031,16 @@ public struct Program: Sendable {
     }
   }
 
+  /// Returns the conformance declaration of which `n` is a member, if any.
+  public func conformanceDeclaring<T: SyntaxIdentity>(member n: T) -> ConformanceDeclaration.ID? {
+    switch tag(of: n) {
+    case VariantDeclaration.self:
+      return parent(containing: parent(containing: n).node!, as: ConformanceDeclaration.self)
+    default:
+      return parent(containing: n, as: ConformanceDeclaration.self)
+    }
+  }
+
   /// Returns the innermost member declaration containing `s` that does not contain any type scope
   /// containing `s`, or `nil` if no such declaration exists.
   public func innermostMemberScope(from s: ScopeIdentity) -> ScopeIdentity? {
