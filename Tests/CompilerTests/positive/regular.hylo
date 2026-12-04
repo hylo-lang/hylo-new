@@ -1,0 +1,19 @@
+struct SR is Deinitializable & Movable & Equatable {
+  var x: Int
+  memberwise init
+
+
+}
+
+given SR is SemiRegular { }
+
+fun move<T is SemiRegular>(x: sink T)  -> T {
+  x
+}
+
+public fun main() {
+  var a = SR(x: 1)
+  var b = SR(x: 2)
+  &a = move(&b)
+  precondition(a.x == 2)
+}
