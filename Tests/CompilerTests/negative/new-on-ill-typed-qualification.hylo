@@ -1,0 +1,18 @@
+//! no-std stage:typing
+
+// Checks that `new` on an ill-typed qualification is diagnosed only for the error in the
+// qualification, and not again as a lookup of `init` in the error type.
+
+struct A { public memberwise init }
+
+public fun main() {
+  let a = .new
+  let b = (.new).new
+  let c = Undefined.new
+  let d = Undefined.new()
+  let e = A.Inner.new()
+  let f = undefined().new()
+
+  // The qualification is well-typed but has no initializer.
+  let g = A.new.new
+}
