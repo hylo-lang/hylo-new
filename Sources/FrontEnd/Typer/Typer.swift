@@ -3553,7 +3553,8 @@ public struct Typer {
     _ t: AnyTypeIdentity, in scopeOfUse: ScopeIdentity
   ) -> [SummonResult] {
     // Did we already compute the result?
-    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[t] {
+    let u = program.types.dealiased(t)
+    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[u] {
       return result
     }
 
@@ -3561,20 +3562,20 @@ public struct Typer {
 
     // If there aren't any givens in `scopeOfUse`, just summon in the parent scope.
     if givens(lexicallyIn: scopeOfUse).isEmpty, let p = program.parent(containing: scopeOfUse) {
-      result = summon(t, in: p)
+      result = summon(u, in: p)
     }
 
     // Otherwise, we can't just extend the set of candidates summoned in the outer scope as the
     // introduction of a new given may change the result of implicit resolution. Instead, we must
     // consider all visible givens at once.
     else {
-      let threads = summon(t, in: scopeOfUse, where: .empty, then: [], penalties: 0)
+      let threads = summon(u, in: scopeOfUse, where: .empty, then: [], penalties: 0)
       result = takeSummonResults(from: threads, in: scopeOfUse)
     }
 
     // Do not memoize the result if it has been computed while givens were on stack.
-    if !t[.hasVariable] && !hasImplicitOnStack() {
-      cache.scopeToSummoned[scopeOfUse, default: [:]][t] = result
+    if !u[.hasVariable] && !hasImplicitOnStack() {
+      cache.scopeToSummoned[scopeOfUse, default: [:]][u] = result
     }
 
     return result
