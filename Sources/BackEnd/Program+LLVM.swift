@@ -2036,6 +2036,9 @@ extension Program {
       ctx.opaqueTypeMetadata
     case MachineType.self:
       metadata(of: types.castUnchecked(t, to: MachineType.self), in: &ctx)
+    case Metatype.self:
+      // A metatype is represented by a witness of its inhabitant type.
+      ctx.opaqueTypeMetadata
     case Struct.self:
       metadata(of: types.castUnchecked(t, to: Struct.self), in: &ctx)
     case Tuple.self:

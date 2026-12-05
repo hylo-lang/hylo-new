@@ -1,0 +1,17 @@
+// A metatype is passed as a witness of its inhabitant type.
+
+@inline(never)
+fun generic_size_of<T>(x: Metatype<T>) -> Int {
+  Pointer<TypeWitnessHeader>(value: Builtin.address(of: x)).size()
+}
+
+@inline(never)
+fun size_of_i32(x: Metatype<Int32>) -> Int {
+  Pointer<TypeWitnessHeader>(value: Builtin.address(of: x)).size()
+}
+
+public fun main() {
+  precondition(generic_size_of(Int32) == 4)
+  precondition(generic_size_of(Bool) == 1)
+  precondition(size_of_i32(Int32) == 4)
+}
