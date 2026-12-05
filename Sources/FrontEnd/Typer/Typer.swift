@@ -3310,6 +3310,11 @@ public struct Typer {
   /// skolem is substituted for each generic parameter of the requiring trait. This substitution
   /// ensures that abstract parts are properly existentialized during lowering.
   ///
+  /// If `requirement` is generic, its interface is generic over the same type parameters and its
+  /// usings are presented as ordinary parameters that follow the witness table, in the order in
+  /// which they are declared. For example, the interface of `fun f<T is Q>(x: T)` in a trait `P`
+  /// has type `<T> [](let P<Self>, let Q<T>, self: let Self, x: let T) -> Void`.
+  ///
   /// - Requires: `requirement` is a function requirement in a trait declaration.
   internal mutating func typeOfInterface(
     presenting requirement: DeclarationIdentity
@@ -3320,11 +3325,14 @@ public struct Typer {
     let (c, h) = program.types.contextAndHead(implementation)
     let s = typeOfTraitSelf(in: program.traitRequiring(requirement)!)
     let a = (program.types[h] as! Arrow).withInputsModified { (ps) in
-      .init(Parameter(access: .let, type: s), prependedTo: ps)
+      var qs = [Parameter(access: .let, type: s)]
+      qs.append(contentsOf: c.usings.map({ (u) in Parameter(access: .let, type: u) }))
+      qs.append(contentsOf: ps)
+      return qs
     }
 
     let sansContext = program.types.demand(a)
-    return program.types.introduce(c, into: sansContext.erased)
+    return program.types.introduce(parameters: c.parameters, into: sansContext.erased)
   }
 
   /// Returns the context parameters of the type of an instance of `Self` in `s`.

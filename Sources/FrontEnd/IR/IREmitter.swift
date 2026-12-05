@@ -506,10 +506,6 @@ internal struct IREmitter {
     }
 
     for r in requirements.members {
-      unimplemented(
-        if: program.types.hasContext(program.type(assignedTo: r)),
-        "generic trait requirement")
-
       // Declare the interface function.
       let implementation = table.member(implementing: r) ?? incompleteTable()
       let interface = demandLoweredDeclaration(
@@ -526,19 +522,20 @@ internal struct IREmitter {
 
       case .inherited(_, let m, true) where program.traitRequiring(m) == concept:
         // The implementation is defined in the trait itself.
+        let ts = table.arguments.extended(with: argumentsInstantiating(m, implementing: r))
         defineRequirementInterface(
-          interface, adaptingDefaultImplementation: m, instantiatedWith: table.arguments, for: d)
+          interface, adaptingDefaultImplementation: m, instantiatedWith: ts, for: d)
 
       case .direct(let m):
         // The implementations is defined either in the conformance declaration directly or in the
         // declaration of the conforming type.
         defineRequirementInterface(
-          interface, adaptingCustomImplementation: m, for: d, declaring: witness)
+          interface, adaptingCustomImplementation: m, of: r, for: d, declaring: witness)
 
       default:
         // The implementations is inherited by a trait or extension.
         defineRequirementInterface(
-          interface, adaptingInheritedImplementation: implementation, for: d)
+          interface, adaptingInheritedImplementation: implementation, of: r, for: d)
       }
     }
 
@@ -607,10 +604,11 @@ internal struct IREmitter {
   /// of `d`'s lowered form do not also become parameters of `m`'s lowered form.
   private mutating func defineRequirementInterface(
     _ interface: IRFunction.ID,
-    adaptingCustomImplementation m: DeclarationIdentity,
+    adaptingCustomImplementation m: DeclarationIdentity, of r: DeclarationIdentity,
     for d: ConformanceDeclaration.ID, declaring w: AnyTypeIdentity
   ) {
     let ts = argumentsInstantiating(implementation: m, for: d, declaring: w)
+      .extended(with: argumentsInstantiating(m, implementing: r))
     let cs = currentFunction.signature.termParameters
     defining(interface, at: program.anchor(introducerOf: d)) { (me) in
       me.associate(.init(d), with: .parameter(0))
@@ -643,9 +641,10 @@ internal struct IREmitter {
   /// `interface` that forwards the arguments of the conformance to `m`.
   private mutating func defineRequirementInterface(
     _ interface: IRFunction.ID,
-    adaptingInheritedImplementation m: DeclarationReference,
+    adaptingInheritedImplementation m: DeclarationReference, of r: DeclarationIdentity,
     for d: ConformanceDeclaration.ID
   ) {
+    let ts = m.target.map({ (n) in argumentsInstantiating(n, implementing: r) }) ?? [:]
     defining(interface, at: program.anchor(introducerOf: d)) { (me) in
       me.associate(.init(d), with: .parameter(0))
       let result = me.currentFunction.returnRegister ?? .poison(.place(.error))
@@ -653,7 +652,8 @@ internal struct IREmitter {
         referringTo: m, qualifiedBy: nil, appliedBy: nil,
         writingResultTo: result, at: me.currentAnchor)
       me._emitCallRequirementImplementation(
-        callee.value, with: callee.arguments, instantiatedWith: callee.typeArguments)
+        callee.value, with: callee.arguments,
+        instantiatedWith: callee.typeArguments.extended(with: ts))
     }
   }
 
@@ -2051,8 +2051,16 @@ internal struct IREmitter {
       let parameters = program.parametersAndCaptures(of: d)
       unimplemented(if: !parameters.captures.isEmpty, "functions with captures")
 
+      // If `d` is a trait requirement, the trait receiver comes first so that it has the same
+      // position in the signature of all requirements, including those having usings.
+      if let c = program.traitRequiring(d) {
+        let t = program.withTyper(typing: c.module, { (tp) in tp.typeOfTraitSelf(in: c) })
+        let u = program.types.dealiased(t)
+        terms.append(IRParameter(type: u, access: .let, declaration: nil))
+      }
+
       // If `d` implements a requirement in a conformance declaration, the parameters of that
-      // declaration come first.
+      // declaration come next.
       if let enclosure = program.conformanceDeclaring(member: d) {
         for p in program[enclosure].contextParameters.usings {
           terms.append(loweredUsingParameter(p))
@@ -2062,13 +2070,6 @@ internal struct IREmitter {
       // Using parameters come next.
       for p in parameters.usings {
         terms.append(loweredUsingParameter(p))
-      }
-
-      // If `d` is a trait requirement, the trait receiver comes next.
-      if let c = program.traitRequiring(d) {
-        let t = program.withTyper(typing: c.module, { (tp) in tp.typeOfTraitSelf(in: c) })
-        let u = program.types.dealiased(t)
-        terms.append(IRParameter(type: u, access: .let, declaration: nil))
       }
 
       // Explicit parameters come next.
@@ -2941,7 +2942,10 @@ internal struct IREmitter {
     _ implementation: IRValue, with arguments: [IRValue],
     instantiatedWith conformerArguments: TypeArguments
   ) {
-    let signature = program.types.contextAndHead(currentFunction.result(of: implementation)!.type)
+    // Type arguments apply first so that the types of the implementation's parameters can be
+    // compared with those of the interface's.
+    let callee = _type_apply(implementation, to: conformerArguments)
+    let signature = program.types.contextAndHead(currentFunction.result(of: callee)!.type)
     let shape = program.types.cast(signature.head, to: Arrow.self)!
 
     // Gather term arguments that should be forwarded to the implementation.
@@ -2962,7 +2966,6 @@ internal struct IREmitter {
     }
 
     // Do the call.
-    let callee = _type_apply(implementation, to: conformerArguments)
     if currentFunction.isSubscript {
       let x0 = _project(callee, operands, afterFormingAccesses: true)
       _yield(x0)
@@ -3729,6 +3732,25 @@ internal struct IREmitter {
     } else {
       return argumentsFromConformanceWitness(w)
     }
+  }
+
+  /// Returns the type arguments passed to the generic parameters introduced by `m`, which
+  /// implements the trait requirement `r`, in the interface of that requirement.
+  ///
+  /// The interface of a generic requirement is generic over the parameters of that requirement.
+  /// The result maps the parameters that `m` declares to satisfy the requirement onto them. It is
+  /// empty if `r` is not generic.
+  ///
+  /// Parameters are matched by position, as typing accepts `m` as an implementation of `r` only if
+  /// both declare the same parameters and constraints in the same order.
+  private mutating func argumentsInstantiating(
+    _ m: DeclarationIdentity, implementing r: DeclarationIdentity
+  ) -> TypeArguments {
+    let (ps, qs) = program.withTyper(typing: module) { (tp) in
+      (tp.genericParameters(m), tp.genericParameters(r))
+    }
+    assert(ps.count == qs.count, "implementation does not match its requirement")
+    return TypeArguments(mapping: ps, to: qs.map(\.erased))
   }
 
   /// Returns generic parameters captured by `s` and the scopes semantically containing `s`.

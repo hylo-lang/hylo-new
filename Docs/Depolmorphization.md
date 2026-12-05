@@ -385,3 +385,48 @@ Consequently, `witness_table_capture` unsafely assumes the shape of the table's 
 The lifetimes of a table's captures are guaranteed to exceed the lifetime of the table itself because witness tables do not yet support copying or relocation.
 This limitation should be lifted in the future, requiring a mechanism to ensure the liveness of a table's captures.
 No design has been finalized yet, but a promising approach would be to require captures to be `Regular` and make them part of escaping tables.
+
+##### Generic requirements
+
+A trait requirement may introduce its own type parameters, possibly constrained:
+
+```hylo
+trait P {
+  fun foo<T is Q>(x: T) -> Int
+}
+
+given wc: Bool is P {
+  fun foo<T is Q>(x: T) -> Int { x.q() }
+}
+```
+
+The implementation interface of such a requirement is generic over the same parameters.
+Its constraints become term parameters that follow the witness table, so that the latter is always passed first:
+
+```hylo
+fun $implementation[P.foo for Self: Bool]<T>(
+  let %p0: P<Bool>, let %p1: Q<T>, let %p2: Bool, let %p3: T, set %p4: Int
+) { ... }
+```
+
+Unlike the type arguments of a generic conformance declaration, those of a generic requirement are only known at the call site and thus cannot be captured by the witness table.
+Instead, the table stores the existentialized form of the interface and callers pass the type witnesses themselves.
+A use of `foo` is first lowered as the type application of the implementation read from the table:
+
+```hylo
+%r0 = project wc[]
+%r1 = implementation "foo" in %r0 as <T> [Void](let P<Bool>, let Q<T>, let Bool, let T) let -> Int
+%r2 = type_apply %r1<Int>
+%r3 = apply %r2(%r0, %w, %b, %n) => %m
+```
+
+Existentialization then substitutes an access to the same entry having its existentialized type for `%r1` and passes a witness of each type argument:
+
+```hylo
+%r4 = type_witness Int()
+%r5 = implementation "foo" in %r0 as [Void](let Type, let P<Bool>, let Q<T>, let Bool, let T) let -> Int
+%r3 = apply %r5(%r4, %r0, %w, %b, %n) => %m
+```
+
+If the conformance declaration is also generic, the entry stored in the table is a partial application of the existentialized interface to the type witnesses captured by the table, as described above.
+This partial application still accepts the witnesses of the requirement's type arguments before the witness table.
