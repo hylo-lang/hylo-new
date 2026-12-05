@@ -43,3 +43,8 @@ void hylo_aligned_free_indirect(void* const* address) {
   free(*address);
 #endif
 }
+
+
+void hylo_print_int_indirect(intptr_t const* n, void* r) {
+  printf("%d", (int)*n);
+} 

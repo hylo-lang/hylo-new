@@ -200,11 +200,6 @@ public given <T is Deinitializable> => Array<T> is Deinitializable {
 
 }
 
-given Int is Movable {}
-given Int is Equatable {}
-given Int is Comparable {}
-given Int is Deinitializable {}
-
 given <K is Movable, V is Movable> => {K, V} is Movable {
   fun take_value(from source: sink {K, V}) auto {
     set {
@@ -391,7 +386,134 @@ fun test_move_array() {
   }
 }
 
+@extern_c_indirect("hylo_print_int_indirect")
+fun print(x: Int)
+
+
+
+
+
+
+
+
+
+
+
+
+
+///////////////////////////////////////////////////////////
+
+struct IterationResult is Equatable & Deinitializable & Movable {
+  var value: Bool
+
+  memberwise init
+
+  static fun incomplete() -> Self {
+    .new(value: false)
+  }
+
+  static fun complete() -> Self {
+    .new(value: true)
+  }
+
+  fun is_complete() -> Bool {
+    self == .complete()
+  }
+
+  fun is_incomplete() -> Bool {
+    self == .incomplete()
+  }
+
+  fun infix== (other: Self) -> Bool {
+    self.value == other.value
+  }
+
+}
+
+/// A value that can be applied to a `From` to produce a `To`.
+///
+/// Stands in for lambdas, which the IR emitter cannot lower yet.
+trait Callable<From, To> {
+  fun run(x: From) inout -> To
+}
+
+/// A source of `ElementType`s that can be visited by a predicate.
+trait IterationContext<ElementType> {
+  /// Feeds elements to `pred` until it returns `false` or no element is left.
+  fun run_while<P is Callable<ElementType, Bool>>(pred: inout P) -> IterationResult
+}
+
+struct Fours is Deinitializable {
+  memberwise init
+}
+
+given Fours is IterationContext<Int> {
+  fun run_while<P is Callable<Int, Bool>>(pred: inout P) -> IterationResult {
+    while true {
+      if !pred.run(4) {
+        return .incomplete()
+      }
+    }
+    return .complete()
+  }
+}
+
+/// A predicate storing the image of the first element it visits by `transform` and then stopping
+/// the iteration.
+struct TakeOne<F> {
+  var out: Int
+  var transform: F
+
+  memberwise init
+}
+
+given <F is Deinitializable> => TakeOne<F> is Deinitializable {
+  fun deinit() sink {
+    self.transform.deinit()
+    _ = &self.out
+  }
+}
+
+given <F is Callable<Int, Int>> => TakeOne<F> is Callable<Int, Bool> {
+  fun run(e: Int) inout -> Bool {
+    &self.out = self.transform.run(e)
+    return false
+  }
+}
+
+struct Identity is Deinitializable & Movable {
+  memberwise init
+}
+
+given Identity is Callable<Int, Int> {
+  fun run(e: Int) inout -> Int { e.copy() }
+}
+
+extension <Context is IterationContext<Int>> Context {
+
+  // Returns the next element transformed with `t`, or `-1` if no value is left.
+  // Optional is not supported yet; use -1 as sentinel
+  fun step<F is Callable<Int, Int> & Movable & Deinitializable>(transform_with t: sink F) -> Int {
+    var p = TakeOne<F>(out: -1, transform: t)
+    _ = self.run_while(&p)
+    return p.out.copy()
+  }
+
+  fun next_step() -> Int {
+    self.step(transform_with: Identity())
+  }
+
+}
+
+fun test_step() {
+  let f = Fours()
+  precondition(f.step(transform_with: Identity()) == 4)
+  precondition(f.next_step() == 4)
+  precondition(IterationResult.incomplete().is_incomplete())
+}
+
 public fun main() {
   test_append()
   test_move_array()
+  test_step()
 }
