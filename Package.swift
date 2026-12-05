@@ -78,7 +78,13 @@ let package = Package(
         .target(name: "FrontEnd"),
         .target(name: "StandardLibrary"),
       ],
-      swiftSettings: commonSwiftSettings),
+      swiftSettings: commonSwiftSettings,
+      linkerSettings: [
+        // Increase the stack size for WASM builds (necessary for debug builds).
+        .unsafeFlags(
+          ["-Xlinker", "-z", "-Xlinker", "stack-size=8388608"],
+          .when(platforms: [.wasi]))
+      ]),
 
     .executableTarget(
       name: "hc-generate-stdlib",
