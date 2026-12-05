@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "name": "AoC1",
+      "sourceRoot": "."
+    }
+  ]
+}
