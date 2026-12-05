@@ -19,4 +19,3 @@ negative/new-on-ill-typed-qualification.hylo:14.11-20: error: undefined symbol '
 negative/new-on-ill-typed-qualification.hylo:17.11-20: error: type '[Void]() let -> A' has no member 'init'
   let g = A.new.new
           ~~~~~~~~~
-
