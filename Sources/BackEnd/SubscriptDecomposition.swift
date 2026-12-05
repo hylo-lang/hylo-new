@@ -612,7 +612,8 @@ extension IRFunction {
       IRPlaceCast.self,
       IRPointerToPlace.self,
       IRProperty.self,
-      IRSubfield.self:
+      IRSubfield.self,
+      IRWitnessTableCapture.self:
       return .redefined
 
     default:

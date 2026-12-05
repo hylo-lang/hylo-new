@@ -432,12 +432,18 @@ extension IREmitter {
 
       let callee = me.functionReference(to: mono)
       if poly.isSubscript {
-        unimplemented()
+        let x = me._project(callee, arguments, afterFormingAccesses: true)
+        me._yield(x)
       } else {
         let r = arguments.removeLast()
         me._apply(callee, arguments, into: r, argumentAccesses: .formAndClose)
       }
       me._return()
+    }
+
+    // The projection and the accesses on its arguments end after the `yield`.
+    if poly.isSubscript {
+      applied.closeOpenEndedRegions()
     }
 
     return program[module].ir.addFunction(applied)

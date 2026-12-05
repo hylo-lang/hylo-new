@@ -729,44 +729,50 @@ extension Program {
       }
     }
 
-    switch s.callee {
-    case .function(let n, _):
+    // Compute the ramp being called and the way in which its arguments are passed.
+    let ramp: LLVMValue
+    let shape: Prototype
+    if case .function(let n, _) = s.callee {
       let f = demandFunction(named: n, in: &ctx.module)
-      var x = insertArguments(s.arguments, mappedWith: f.prototype.mapping, in: &ctx)
-      x.append(plateau.value.v)
-      x.append(captures.v)
+      (ramp, shape) = (f.value.v, f.prototype)
+    } else {
+      // The call is indirect (e.g., the callee is read from a witness table).
+      let a = types.seenAsTermAbstraction(ctx.ir.result(of: s.callee)!.type)!
+      ramp = codegen(s.callee, in: &ctx)
+      shape = prototype(types[a], in: &ctx.module)
+    }
 
-      // Compute the branches of a switch terminator redirecting control-flow.
-      let after = ctx.module.llvm.insertCall(f.value, on: x, at: ctx.insertionPoint!)
-      let i32 = ctx.module.llvm.i32
-      let cases = successors.elements.map { (b: IRBlock.ID) -> SwiftyLLVM.Module.SwitchCase in
-        let n = i32.unsafe[].constant(b.rawValue).v
-        let b = ctx.demandBasicBlock(b)
-        return (n, b)
-      }
+    var x = insertArguments(s.arguments, mappedWith: shape.mapping, in: &ctx)
+    x.append(plateau.value.v)
+    x.append(captures.v)
 
-      // If none of the blocks covered by the plateau has a successor, we can assume the plateau
-      // always returns 0 and there is no need for conditional branching.
-      let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
-      if cases.isEmpty {
-        ctx.module.llvm.insertBr(to: done, at: ctx.insertionPoint!)
-      } else {
-        ctx.module.llvm.insertSwitch(
-          on: after, cases: cases, default: done, at: ctx.insertionPoint!)
-      }
+    // Compute the branches of a switch terminator redirecting control-flow.
+    let after = ctx.module.llvm.insertCall(
+      ramp, typed: shape.signature.t, on: x, at: ctx.insertionPoint!)
+    let i32 = ctx.module.llvm.i32
+    let cases = successors.elements.map { (b: IRBlock.ID) -> SwiftyLLVM.Module.SwitchCase in
+      let n = i32.unsafe[].constant(b.rawValue).v
+      let b = ctx.demandBasicBlock(b)
+      return (n, b)
+    }
 
-      // If the plateau returns `0`, then the remainder of the function has been incorporated.
-      if ctx.result.isPlateau || ctx.result.isRamp {
-        ctx.module.llvm.insertReturn(after, at: ctx.module.llvm.endOf(done))
-      } else {
-        // If we are the ramp of a subscript we should also return.
-        ctx.insertionPoint = ctx.module.llvm.endOf(done)
-        insertReturn(in: &ctx)
-      }
+    // If none of the blocks covered by the plateau has a successor, we can assume the plateau
+    // always returns 0 and there is no need for conditional branching.
+    let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
+    if cases.isEmpty {
+      ctx.module.llvm.insertBr(to: done, at: ctx.insertionPoint!)
+    } else {
+      ctx.module.llvm.insertSwitch(
+        on: after, cases: cases, default: done, at: ctx.insertionPoint!)
+    }
 
-    default:
-      // TODO: Obtain function metadata from other values.
-      fatalError()
+    // If the plateau returns `0`, then the remainder of the function has been incorporated.
+    if ctx.result.isPlateau || ctx.result.isRamp {
+      ctx.module.llvm.insertReturn(after, at: ctx.module.llvm.endOf(done))
+    } else {
+      // If we are the ramp of a subscript we should also return.
+      ctx.insertionPoint = ctx.module.llvm.endOf(done)
+      insertReturn(in: &ctx)
     }
 
     return nil

@@ -1,0 +1,72 @@
+// A subscript requirement can be used through a witness of conformance.
+
+trait Indexed {
+  subscript at(i: Int) let -> Int
+  subscript slot(i: Int) inout -> Int
+}
+
+// Implementations are declared in the conforming type.
+struct Pair is Deinitializable & Indexed {
+  var first: Int
+  var second: Int
+  memberwise init
+
+  subscript at(i: Int) let -> Int {
+    if i == 0 { yield self.first } else { yield self.second }
+  }
+
+  subscript slot(i: Int) inout -> Int {
+    if i == 0 { yield &self.first } else { yield &self.second }
+  }
+}
+
+// Implementations are declared in the conformance.
+struct Constant is Deinitializable {
+  var value: Int
+  memberwise init
+}
+
+given Constant is Indexed {
+  subscript at(i: Int) let -> Int { yield self.value }
+  subscript slot(i: Int) inout -> Int { yield &self.value }
+}
+
+// The conformance is generic.
+struct Box<T> {
+  var value: Int
+  var tag: T
+  memberwise init
+}
+
+given Box<Void> is Deinitializable {}
+
+given <T> => Box<T> is Indexed {
+  subscript at(i: Int) let -> Int { yield self.value }
+  subscript slot(i: Int) inout -> Int { yield &self.value }
+}
+
+fun sum<X is Indexed>(x: X) -> Int {
+  x.at[0] + x.at[1]
+}
+
+fun bump<X is Indexed>(x: inout X, at i: Int) {
+  &(&x).slot[i] += 10
+}
+
+public fun main() {
+  var p = Pair(first: 1, second: 2)
+  precondition(sum(p) == 3)
+  bump(&p, at: 1)
+  precondition(p.second == 12)
+  precondition(sum(p) == 13)
+
+  var c = Constant(value: 4)
+  precondition(sum(c) == 8)
+  bump(&c, at: 0)
+  precondition(sum(c) == 28)
+
+  var b = Box<Void>(value: 5, tag: ())
+  precondition(sum(b) == 10)
+  bump(&b, at: 0)
+  precondition(sum(b) == 30)
+}
