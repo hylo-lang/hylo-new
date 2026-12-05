@@ -487,6 +487,16 @@ public struct Program: Sendable {
     // Is `d` explicitly exposed?
     if (annotation("exposed", appliedTo: d) != nil) { return true }
 
+    // The requirements of a trait and their default implementations are as visible as the trait.
+    if let t = parent(containing: d, as: TraitDeclaration.self) { return isExposed(t) }
+
+    // A conformance declared along with a type is as visible as that type.
+    if let c = cast(d, to: ConformanceDeclaration.self), self[c].isAdjunct {
+      let p = parent(containing: c).node!
+      if let t = cast(p, to: StructDeclaration.self) { return isExposed(t) }
+      if let t = cast(p, to: EnumDeclaration.self) { return isExposed(t) }
+    }
+
     // Otherwise, `d` and its enclosing scopes must be public.
     if !self[d].is(.public) { return false }
     var p = parent(containing: d)
@@ -541,8 +551,9 @@ public struct Program: Sendable {
       return isPrivate(d, in: m)
     case .initializer(let d):
       return isPrivate(d, in: m)
-    case .synthesized(let d, _):
-      return isPrivate(d, in: m)
+    case .synthesized:
+      // Synthesized functions are defined in each module using them.
+      return true
     case .implementation(_, let d, _):
       return isPrivate(d, in: m)
     case .existentialized(let g):

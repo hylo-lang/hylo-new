@@ -1,12 +1,3 @@
-negative/unimplemented-synthesized-conformances.hylo:3.11-18: error: manual implementation of 'Movable.take_value(:)' required for 'E'; automatic synthesis not supported yet.
-enum E is Movable & Copyable {
-          ~~~~~~~
-negative/unimplemented-synthesized-conformances.hylo:3.21-29: error: manual implementation of 'Copyable.copy(:)' required for 'E'; automatic synthesis not supported yet.
+negative/unimplemented-synthesized-conformances.hylo:3.21-29: error: no implementation of 'copy'
 enum E is Movable & Copyable {
                     ~~~~~~~~
-negative/unimplemented-synthesized-conformances.hylo:8.8-13: error: manual implementation of 'Movable.take_value(:)' required for '{Int, Int}'; automatic synthesis not supported yet.
-public given {Int, Int} is Movable {}
-       ~~~~~
-negative/unimplemented-synthesized-conformances.hylo:9.8-13: error: manual implementation of 'Copyable.copy(:)' required for '{Int, Int}'; automatic synthesis not supported yet.
-public given {Int, Int} is Copyable {}
-       ~~~~~

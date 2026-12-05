@@ -7,10 +7,6 @@ public given Box<Int> is Deinitializable {}
 public given Box<Int> is Movable {}
 public given Box<Int> is Copyable {}
 
-// TODO remove these after we link the standard library
-public given Int is Movable {}
-public given Int is Copyable {}
-
 @inline(never)
 public fun copy<T is Copyable>(k: T) -> T {
   return k.copy()

@@ -36,11 +36,15 @@ internal struct IREmitter {
 
   /// Generates the definitions of synthesized functions.
   internal mutating func implementSynthesizedFunctions() {
-    // TODO: Remove once the standard library compiles.
-    if program[module].isStandardLibrary { return }
-
     for f in program[module].ir.functions.values.indices {
       guard case .synthesized(let d, let a) =  program[module].ir[f].name else { continue }
+
+      // TODO: Synthesize implementations in generic contexts, which requires the witnesses of the
+      // conformance's context.
+      if !program[module].ir[f].signature.typeParameters.isEmpty {
+        implementTrap(f)
+        continue
+      }
 
       switch d {
       case program.standardLibraryDeclaration(.deinitializableDeinit):
@@ -63,6 +67,20 @@ internal struct IREmitter {
     }
   }
 
+
+  /// Generates a body for `f` that just traps.
+  ///
+  /// Serves as a stub for synthesized implementations that are not supported yet.
+  private mutating func implementTrap(_ f: IRFunction.ID) {
+    // Nothing to do if the function has already been defined.
+    if program[module].ir[f].isDefined { return }
+
+    // TODO: Synthesize a real implementation.
+    defining(f, at: program[module].ir[f].anchor) { (me) in
+      me._emitTrap()
+      me._unreachable()
+    }
+  }
 
   /// Generates the body of `f` to copy the value at `%p1` to `%p2`.
   ///
@@ -193,8 +211,10 @@ internal struct IREmitter {
       let t = program.dealiasedType(assignedTo: member, assuming: RemoteType.self)
       let u = program.types.substitute(a, in: program.types[t].projectee)
 
-      // Require a conformance to `Hylo.Copyable`.
-      guard let w = conformanceWitness(of: u, is: .copyable) else {
+      // Instances of built-in types are trivially copyable. Other members require a conformance
+      // to `Hylo.Copyable`.
+      let w = program.types.isBuiltin(u) ? nil : conformanceWitness(of: u, is: .copyable)
+      if (w == nil) && !program.types.isBuiltin(u) {
         _emitTrap()
         return
       }
@@ -203,7 +223,7 @@ internal struct IREmitter {
       let d = _property(.init(member), of: destination, as: u)
 
       // Is the source trivially copyable?
-      if program.isTransitivelySyntheticConformance(w) {
+      guard let w, !program.isTransitivelySyntheticConformance(w) else {
         let x0 = _access([.let], from: s)
         let x1 = _access([.set], from: d)
         _memory_copy(x0, to: x1)
@@ -458,6 +478,15 @@ internal struct IREmitter {
 
   /// Generates the IR of `d`.
   private mutating func lower(_ d: ConformanceDeclaration.ID) {
+    // Built-in conformances to literal traits have no witness because conversions from literals
+    // are lowered inline and literal types have no runtime representation.
+    if !program.isRequirement(d) {
+      let concept = program.types[program.implementations(definedBy: d).concept].declaration
+      if (concept == program.standardLibraryDeclaration(.expressibleByIntegerLiteral))
+        || (concept == program.standardLibraryDeclaration(.expressibleByFloatingPointLiteral))
+      { return }
+    }
+
     // Lower explicit requirement implementations first.
     if let ms = program[d].members {
       for m in ms { lower(m) }
