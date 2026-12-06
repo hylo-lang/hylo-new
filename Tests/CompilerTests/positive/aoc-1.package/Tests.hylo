@@ -1,0 +1,218 @@
+struct Sum is Deinitializable {
+  var total: Int
+  memberwise init
+}
+
+given Sum is Callable<Int, Bool> {
+  fun run(x: Int) inout -> Bool {
+    &self.total += x
+    return true
+  }
+}
+
+/// Appends each element it visits to a decimal number.
+struct Digits is Deinitializable {
+  var value: Int
+  memberwise init
+}
+
+given Digits is Callable<Int, Bool> {
+  fun run(x: Int) inout -> Bool {
+    &self.value = self.value * 10 + x
+    return true
+  }
+}
+
+struct AddTen is Deinitializable { memberwise init }
+
+given AddTen is MutatingCallable<Int, Bool> {
+  fun run(x: inout Int) inout -> Bool {
+    &x += 10
+    return true
+  }
+}
+
+/// Returns an array containing the integers from `0` up to but not including `n`.
+fun iota(n: Int) -> Array<Int> {
+  var a = Array<Int>()
+  var i = 0
+  while i < n {
+    a.append(i.copy())
+    &i += 1
+  }
+  return a
+}
+
+fun test_sources() {
+  var r = Range(next: 1, end: 5)
+  var s = Sum(total: 0)
+  precondition(r.run_while(&s).is_complete())
+  precondition(s.total == 10)
+
+  let a = iota(4)
+  var d = Digits(value: 0)
+  inout c = &Array<Int>.iterate[of: a]
+  _ = c.run_while(&d)
+  precondition(d.value == 123)
+
+  var e = Digits(value: 0)
+  inout b = &Array<Int>.reverse_iterate[of: a]
+  _ = b.run_while(&e)
+  precondition(e.value == 3210)
+}
+
+fun test_mutation() {
+  var a = iota(3)
+  var f = AddTen()
+  inout c = &Array<Int>.iterate_mut[of: &a]
+  _ = c.run_while_mut(&f)
+  precondition(a.at[0] == 10)
+  precondition(a.at[2] == 12)
+}
+
+struct Double is Deinitializable & Movable { memberwise init }
+
+given Double is Callable<Int, Int> {
+  fun run(x: Int) inout -> Int { x * 2 }
+}
+
+struct IsOdd is Deinitializable & Movable { memberwise init }
+
+given IsOdd is Callable<Int, Bool> {
+  fun run(x: Int) inout -> Bool { (x & 1) == 1 }
+}
+
+/// An action storing the last value it was applied to.
+struct Last is Deinitializable {
+  var value: Int
+  memberwise init
+}
+
+given Last is Callable<Int, Void> {
+  fun run(x: Int) inout -> Void { &self.value = x.copy() }
+}
+
+struct Increment is Deinitializable { memberwise init }
+
+given Increment is MutatingCallable<Int, Void> {
+  fun run(x: inout Int) inout -> Void { &x += 1 }
+}
+
+fun test_adaptors() {
+  // Adaptors compose over an owned context.
+  var s = Sum(total: 0)
+  var m = Range(next: 0, end: 6).filter(IsOdd()).map(Double())
+  _ = m.run_while(&s)
+  precondition(s.total == 18)
+
+  // `take` stops early and can be resumed without losing elements.
+  var d = Digits(value: 0)
+  var t = Range(next: 1, end: 10).take(3)
+  precondition(t.run_while(&d).is_complete())
+  precondition(d.value == 123)
+
+  // Adaptors over a projected context go through `borrowing`.
+  let a = iota(5)
+  inout c = &Array<Int>.reverse_iterate[of: a]
+  var e = Digits(value: 0)
+  var r = borrowing(&c).filter(IsOdd())
+  _ = r.run_while(&e)
+  precondition(e.value == 31)
+}
+
+fun test_algorithms() {
+  var r = Range(next: 3, end: 5)
+  var l = Last(value: 0)
+  precondition(r.step(&l))
+  precondition(l.value == 3)
+  precondition(r.step(&l))
+  precondition(l.value == 4)
+  precondition(!r.step(&l))
+
+  var q = Range(next: 0, end: 7)
+  precondition(q.count() == 7)
+
+  var a = iota(3)
+  var f = Increment()
+  inout c = &Array<Int>.iterate_mut[of: &a]
+  c.update_each(&f)
+  precondition(a.at[0] == 1)
+  precondition(a.at[2] == 3)
+}
+
+fun test_filtered_mutation() {
+  var a = iota(4)
+  var f = Increment()
+  inout c = &Array<Int>.iterate_mut[of: &a]
+  var o = borrowing(&c).filter(IsOdd())
+  o.update_each(&f)
+  precondition(a.at[0] == 0)
+  precondition(a.at[1] == 2)
+  precondition(a.at[2] == 2)
+  precondition(a.at[3] == 4)
+}
+
+fun test_equal() {
+  let a = iota(4)
+  let b = iota(4)
+  let c = iota(5)
+  var d = iota(4)
+  &d.at[2] = 7
+
+  precondition(equal(&Array<Int>.iterate[of: a], &Array<Int>.iterate[of: b]))
+  precondition(!equal(&Array<Int>.iterate[of: a], &Array<Int>.iterate[of: c]))
+  precondition(!equal(&Array<Int>.iterate[of: c], &Array<Int>.iterate[of: a]))
+  precondition(!equal(&Array<Int>.iterate[of: a], &Array<Int>.iterate[of: d]))
+
+  // Contexts of different types can be compared.
+  var r = Range(next: 0, end: 4)
+  precondition(equal(&Array<Int>.iterate[of: a], &r))
+}
+
+struct Point is Deinitializable & Movable {
+  var x: Int
+  var y: Int
+  memberwise init
+}
+
+/// Selects the `y` coordinate of a point.
+struct YOf is Deinitializable & Movable { memberwise init }
+
+given YOf is Lens<Point, Int> {
+  subscript focus(p: inout Point) inout -> Int { yield &p.y }
+}
+
+fun test_focus() {
+  var a = Array<Point>()
+  a.append(Point(x: 1, y: 2))
+  a.append(Point(x: 3, y: 4))
+
+  var f = Increment()
+  inout c = &Array<Point>.iterate_mut[of: &a]
+  var ys = borrowing(&c).focus(YOf())
+  ys.update_each(&f)
+  precondition(a.at[0].x == 1)
+  precondition(a.at[0].y == 3)
+  precondition(a.at[1].y == 5)
+}
+
+fun test_equal_elements() {
+  let a = iota(4)
+  let b = iota(4)
+  let c = iota(3)
+  precondition(equal_elements(a, b))
+  precondition(!equal_elements(a, c))
+}
+
+public fun main() {
+  test_append()
+  test_move_array()
+  test_sources()
+  test_mutation()
+  test_adaptors()
+  test_algorithms()
+  test_filtered_mutation()
+  test_equal()
+  test_focus()
+  test_equal_elements()
+}
