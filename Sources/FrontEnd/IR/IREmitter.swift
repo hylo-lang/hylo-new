@@ -3002,7 +3002,7 @@ internal struct IREmitter {
     // witness we're supposed to return.
     let expected = program.types.dealiased(w.type)
     if !terms.isEmpty || (currentFunction.result(of: result)!.type != expected) {
-      result = _project(result, terms.reversed(), afterFormingAccesses: true)
+      result = _project(result, terms, afterFormingAccesses: true)
     }
 
     assert(currentFunction.result(of: result)!.type == expected)
