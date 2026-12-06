@@ -156,6 +156,7 @@ let package = Package(
     .target(
       name: "HostUtilities",
       dependencies: [
+        .target(name: "Utilities"),
         .product(name: "Subprocess", package: "swift-subprocess")
       ],
       swiftSettings: commonSwiftSettings),

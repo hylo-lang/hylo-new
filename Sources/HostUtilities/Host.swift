@@ -1,4 +1,5 @@
 import Foundation
+import Utilities
 
 /// The platform on which the compiler or interpreter is running.
 public enum Host: Sendable {
