@@ -1,0 +1,67 @@
+// The witnesses satisfying the context bounds of a generic conformance are passed in the order in
+// which the bounds are declared.
+
+trait P { fun p() -> Int }
+trait Q { fun q() -> Int }
+trait S { fun s() -> Int }
+trait R { fun r() -> Int }
+
+struct X is Deinitializable { memberwise init }
+struct Y is Deinitializable { memberwise init }
+struct Z is Deinitializable { memberwise init }
+
+given X is P { fun p() -> Int { 1 } }
+given Y is Q { fun q() -> Int { 2 } }
+given Z is S { fun s() -> Int { 3 } }
+
+struct Two<A, B> {
+  var a: A
+  var b: B
+  memberwise init
+}
+
+given <A is Deinitializable, B is Deinitializable> => Two<A, B> is Deinitializable {
+  fun deinit() sink {
+    self.a.deinit()
+    self.b.deinit()
+  }
+}
+
+given <A is P, B is Q> => Two<A, B> is R {
+  fun r() -> Int { self.a.p() + self.b.q() * 10 }
+}
+
+// The parameters of the conformance are declared in a different order than those of the type.
+struct Three<C, A, B> {
+  var a: A
+  var b: B
+  var c: C
+  memberwise init
+}
+
+given <A is Deinitializable, B is Deinitializable, C is Deinitializable>
+  => Three<C, A, B> is Deinitializable
+{
+  fun deinit() sink {
+    self.a.deinit()
+    self.b.deinit()
+    self.c.deinit()
+  }
+}
+
+given <A is P, B is Q, C is S> => Three<C, A, B> is R {
+  fun r() -> Int { self.a.p() + self.b.q() * 10 + self.c.s() * 100 }
+}
+
+@inline(never)
+fun r_of<T is R>(x: T) -> Int { x.r() }
+
+public fun main() {
+  let two = Two<X, Y>(a: X(), b: Y())
+  precondition(two.r() == 21)
+  precondition(r_of(two) == 21)
+
+  let three = Three<Z, X, Y>(a: X(), b: Y(), c: Z())
+  precondition(three.r() == 321)
+  precondition(r_of(three) == 321)
+}
