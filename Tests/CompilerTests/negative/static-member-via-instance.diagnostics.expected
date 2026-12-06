@@ -1,3 +1,24 @@
-negative/static-member-via-instance.hylo:5.17-18: error: type 'A' has no member 'f'
-fun g(a: A) { a.f() }
-                ^
+negative/static-member-via-instance.hylo:9.18-19: error: type 'A' has no member 'x'
+    let _ = self.x
+                 ^
+negative/static-member-via-instance.hylo:17.18-19: error: type 'A' has no member 'n'
+    let _ = self.n
+                 ^
+negative/static-member-via-instance.hylo:30.5-6: error: type 'A' has no member 'f'
+  a.f()
+    ^
+negative/static-member-via-instance.hylo:31.13-14: error: type 'A' has no member 'x'
+  let _ = a.x
+            ^
+negative/static-member-via-instance.hylo:32.13-14: error: type 'A' has no member 'y'
+  let _ = a.y
+            ^
+negative/static-member-via-instance.hylo:33.13-14: error: type 'A' has no member 'n'
+  let _ = a.n
+            ^
+negative/static-member-via-instance.hylo:34.13-14: error: type 'E' has no member 'k'
+  let _ = e.k
+            ^
+negative/static-member-via-instance.hylo:35.13-14: error: type 'H<Void>' has no member 'j'
+  let _ = h.j
+            ^
