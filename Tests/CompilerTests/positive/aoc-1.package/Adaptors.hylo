@@ -1,60 +1,21 @@
-// Adaptors own the context they adapt. `Borrowed` adapts a context that is projected rather than
-// owned (e.g., the result of `iterate`).
+// Adaptors are subscripts: an adapted context is projected from the context it adapts and never
+// escapes. It refers to its base and to its callable by address, because a struct cannot store a
+// projection; these addresses are valid for as long as the adapted context is projected, since
+// the subscript holds both accesses for that duration.
 //
-// The predicates passed down by adaptors refer to their environment by address because a struct
-// cannot store a projection. These addresses never outlive the call to `run_while` creating them.
-
-/// A context forwarding to another one that lives elsewhere and whose elements are `E`s.
-///
-/// - Requires: the target outlives `self`.
-struct Borrowed<C, E> {
-  var target: Builtin.ptr
-  memberwise init
-}
-
-given <C, E> => Borrowed<C, E> is Deinitializable {}
-
-given <C, E> => Borrowed<C, E> is Movable {}
-
-given <E, C is IterationContext<E>> => Borrowed<C, E> is IterationContext<E> {
-  fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
-    (self.target as* (inout C)).run_while(&pred)
-  }
-}
-
-given <E, C is MutableIterationContext<E>> => Borrowed<C, E> is MutableIterationContext<E> {
-  fun run_while_mut<P is MutatingCallable<E, Bool>>(pred: inout P) inout -> IterationResult {
-    (self.target as* (inout C)).run_while_mut(&pred)
-  }
-}
-
-/// Returns a context forwarding to `c`.
-///
-/// - Requires: the result is not used after the access to `c` ends.
-fun borrowing<E, C is IterationContext<E>>(c: inout C) -> Borrowed<C, E> {
-  .new(target: Builtin.address(of: c))
-}
-
-/// Returns a context forwarding to `c`, whose elements can be modified.
-///
-/// - Requires: the result is not used after the access to `c` ends.
-fun borrowing_mut<E, C is MutableIterationContext<E>>(c: inout C) -> Borrowed<C, E> {
-  .new(target: Builtin.address(of: c))
-}
+// The same holds for the predicates that adapted contexts pass down: their addresses do not
+// outlive the call to `run_while` creating them.
 
 // MARK: Map
 
 /// The elements of `Base` transformed by `F`.
 struct MapContext<Base, A, B, F> {
-  var base: Base
-  var f: F
+  var base: Builtin.ptr
+  var f: Builtin.ptr
   memberwise init
 }
 
-given <Base is Deinitializable, A, B, F is Deinitializable>
-  => MapContext<Base, A, B, F> is Deinitializable {}
-
-given <Base is Movable, A, B, F is Movable> => MapContext<Base, A, B, F> is Movable {}
+given <Base, A, B, F> => MapContext<Base, A, B, F> is Deinitializable {}
 
 struct MapPredicate<A, B, F, P> {
   var f: Builtin.ptr
@@ -78,8 +39,8 @@ given <A, B is Deinitializable, Base is IterationContext<A>, F is Callable<A, B>
 {
   fun run_while<P is Callable<B, Bool>>(pred: inout P) inout -> IterationResult {
     var q = MapPredicate<A, B, F, P>(
-      f: Builtin.address(of: self.f), p: Builtin.address(of: pred))
-    return self.base.run_while(&q)
+      f: self.f, p: Builtin.address(of: pred))
+    return (self.base as* (inout Base)).run_while(&q)
   }
 }
 
@@ -87,15 +48,12 @@ given <A, B is Deinitializable, Base is IterationContext<A>, F is Callable<A, B>
 
 /// The elements of `Base` satisfying `F`.
 struct FilterContext<Base, A, F> {
-  var base: Base
-  var f: F
+  var base: Builtin.ptr
+  var f: Builtin.ptr
   memberwise init
 }
 
-given <Base is Deinitializable, A, F is Deinitializable>
-  => FilterContext<Base, A, F> is Deinitializable {}
-
-given <Base is Movable, A, F is Movable> => FilterContext<Base, A, F> is Movable {}
+given <Base, A, F> => FilterContext<Base, A, F> is Deinitializable {}
 
 struct FilterPredicate<A, F, P> {
   var f: Builtin.ptr
@@ -120,9 +78,8 @@ given <A, Base is IterationContext<A>, F is Callable<A, Bool>>
   => FilterContext<Base, A, F> is IterationContext<A>
 {
   fun run_while<P is Callable<A, Bool>>(pred: inout P) inout -> IterationResult {
-    var q = FilterPredicate<A, F, P>(
-      f: Builtin.address(of: self.f), p: Builtin.address(of: pred))
-    return self.base.run_while(&q)
+    var q = FilterPredicate<A, F, P>(f: self.f, p: Builtin.address(of: pred))
+    return (self.base as* (inout Base)).run_while(&q)
   }
 }
 
@@ -150,9 +107,8 @@ given <A, Base is MutableIterationContext<A>, F is Callable<A, Bool>>
   => FilterContext<Base, A, F> is MutableIterationContext<A>
 {
   fun run_while_mut<P is MutatingCallable<A, Bool>>(pred: inout P) inout -> IterationResult {
-    var q = MutableFilterPredicate<A, F, P>(
-      f: Builtin.address(of: self.f), p: Builtin.address(of: pred))
-    return self.base.run_while_mut(&q)
+    var q = MutableFilterPredicate<A, F, P>(f: self.f, p: Builtin.address(of: pred))
+    return (self.base as* (inout Base)).run_while_mut(&q)
   }
 }
 
@@ -160,14 +116,12 @@ given <A, Base is MutableIterationContext<A>, F is Callable<A, Bool>>
 
 /// The first `remaining` elements of `Base`.
 struct TakeContext<Base, A> {
-  var base: Base
+  var base: Builtin.ptr
   var remaining: Int
   memberwise init
 }
 
-given <Base is Deinitializable, A> => TakeContext<Base, A> is Deinitializable {}
-
-given <Base is Movable, A> => TakeContext<Base, A> is Movable {}
+given <Base, A> => TakeContext<Base, A> is Deinitializable {}
 
 struct TakePredicate<A, P> {
   var remaining: Builtin.ptr
@@ -195,7 +149,7 @@ given <A, Base is IterationContext<A>> => TakeContext<Base, A> is IterationConte
     var q = TakePredicate<A, P>(
       remaining: Builtin.address(of: self.remaining), p: Builtin.address(of: pred),
       declined: false)
-    _ = self.base.run_while(&q)
+    _ = (self.base as* (inout Base)).run_while(&q)
     if q.declined { return .incomplete() }
     return .complete()
   }
@@ -203,21 +157,26 @@ given <A, Base is IterationContext<A>> => TakeContext<Base, A> is IterationConte
 
 // MARK: Construction
 
-extension <E, C is IterationContext<E> & Movable> C {
+extension <E, C is IterationContext<E>> C {
 
-  /// Returns a traversal of the images of the elements of `self` by `f`.
-  fun map<B, F is Callable<E, B> & Movable>(f: sink F) sink -> MapContext<C, E, B, F> {
-    .new(base: self, f: f)
+  /// A traversal of the images of the elements of `self` by `f`.
+  subscript map<B, F is Callable<E, B>>(f: inout F) inout -> MapContext<C, E, B, F> {
+    var c = MapContext<C, E, B, F>(base: Builtin.address(of: self), f: Builtin.address(of: f))
+    yield &c
   }
 
-  /// Returns a traversal of the elements of `self` satisfying `f`.
-  fun filter<F is Callable<E, Bool> & Movable>(f: sink F) sink -> FilterContext<C, E, F> {
-    .new(base: self, f: f)
+  /// A traversal of the elements of `self` satisfying `f`.
+  ///
+  /// The elements can be modified iff those of `self` can.
+  subscript filter<F is Callable<E, Bool>>(f: inout F) inout -> FilterContext<C, E, F> {
+    var c = FilterContext<C, E, F>(base: Builtin.address(of: self), f: Builtin.address(of: f))
+    yield &c
   }
 
-  /// Returns a traversal of the first `n` elements of `self`.
-  fun take(n: Int) sink -> TakeContext<C, E> {
-    .new(base: self, remaining: n.copy())
+  /// A traversal of the first `n` elements of `self`.
+  subscript take(n: Int) inout -> TakeContext<C, E> {
+    var c = TakeContext<C, E>(base: Builtin.address(of: self), remaining: n.copy())
+    yield &c
   }
 
 }
@@ -234,13 +193,12 @@ trait Lens<A, B> {
 
 /// The parts of the elements of `Base` selected by `L`.
 struct FocusContext<Base, A, B, L> {
-  var base: Base
-  var lens: L
+  var base: Builtin.ptr
+  var lens: Builtin.ptr
   memberwise init
 }
 
-given <Base is Deinitializable, A, B, L is Deinitializable>
-  => FocusContext<Base, A, B, L> is Deinitializable {}
+given <Base, A, B, L> => FocusContext<Base, A, B, L> is Deinitializable {}
 
 struct FocusPredicate<A, B, L, P> {
   var lens: Builtin.ptr
@@ -263,17 +221,18 @@ given <A, B, Base is MutableIterationContext<A>, L is Lens<A, B>>
   => FocusContext<Base, A, B, L> is MutableIterationContext<B>
 {
   fun run_while_mut<P is MutatingCallable<B, Bool>>(pred: inout P) inout -> IterationResult {
-    var q = FocusPredicate<A, B, L, P>(
-      lens: Builtin.address(of: self.lens), p: Builtin.address(of: pred))
-    return self.base.run_while_mut(&q)
+    var q = FocusPredicate<A, B, L, P>(lens: self.lens, p: Builtin.address(of: pred))
+    return (self.base as* (inout Base)).run_while_mut(&q)
   }
 }
 
-extension <E, C is MutableIterationContext<E> & Movable> C {
+extension <E, C is MutableIterationContext<E>> C {
 
-  /// Returns a traversal of the parts of the elements of `self` selected by `lens`.
-  fun focus<B, L is Lens<E, B> & Movable>(lens: sink L) sink -> FocusContext<C, E, B, L> {
-    .new(base: self, lens: lens)
+  /// A traversal of the parts of the elements of `self` selected by `lens`.
+  subscript focus<B, L is Lens<E, B>>(lens: inout L) inout -> FocusContext<C, E, B, L> {
+    var c = FocusContext<C, E, B, L>(
+      base: Builtin.address(of: self), lens: Builtin.address(of: lens))
+    yield &c
   }
 
 }
