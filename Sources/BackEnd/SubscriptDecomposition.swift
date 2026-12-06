@@ -208,21 +208,6 @@ extension FunctionGenerationContext {
     }
   }
 
-  /// Returns the LLVM basic block corresponding to `b` iff `p` strictly dominates `b`; otherwise,
-  /// returns a basic block not related to any basic block in `ctx.ir`.
-  fileprivate mutating func demandBasicBlock(
-    _ b: IRBlock.ID, dominatedBy p: RegionPrologue
-  ) -> SwiftyLLVM.BasicBlock.UnsafeReference {
-    if dominance.strictlyDominates(ir.block(defining: p.boundary), b) {
-      return demandBasicBlock(b)
-    } else {
-      let target = module.llvm.appendBlock(to: llvm)
-      let v = module.llvm.i32.unsafe[].constant(b.rawValue)
-      module.llvm.insertReturn(v, at: module.llvm.endOf(target))
-      return target
-    }
-  }
-
 }
 
 extension Program {
@@ -363,6 +348,7 @@ extension Program {
       compiling: source, within: dominance, into: result, in: ctx)
     let prelude = nested.module.llvm.appendBlock(to: nested.llvm)
     nested.insertionPoint = nested.module.llvm.endOf(prelude)
+    nested.plateauEntry = source.block(defining: prologue.boundary)
 
     let v = IRValue.register(prologue.boundary.erased)
     nested.value[v] = nested.llvm.unsafe[].parameters[0].v
@@ -436,7 +422,7 @@ extension Program {
     in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let b = ctx.demandBasicBlock(s.target, dominatedBy: p)
+    let b = ctx.blockTransferringControl(to: s.target)
     ctx.module.llvm.insertBr(to: b, at: ctx.insertionPoint!)
     return nil
   }
@@ -448,8 +434,8 @@ extension Program {
     in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let a = ctx.demandBasicBlock(s.onSuccess, dominatedBy: p)
-    let b = ctx.demandBasicBlock(s.onFailure, dominatedBy: p)
+    let a = ctx.blockTransferringControl(to: s.onSuccess)
+    let b = ctx.blockTransferringControl(to: s.onFailure)
     let c = ctx.value[s.condition]!
     ctx.module.llvm.insertCondBr(if: c, then: a, else: b, at: ctx.insertionPoint!)
     return nil

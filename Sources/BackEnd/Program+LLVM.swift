@@ -752,7 +752,8 @@ extension Program {
     let i32 = ctx.module.llvm.i32
     let cases = successors.elements.map { (b: IRBlock.ID) -> SwiftyLLVM.Module.SwitchCase in
       let n = i32.unsafe[].constant(b.rawValue).v
-      let b = ctx.demandBasicBlock(b)
+      // If a plateau is being compiled, then the block may not be part of it.
+      let b = ctx.blockTransferringControl(to: b)
       return (n, b)
     }
 

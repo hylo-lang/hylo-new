@@ -25,6 +25,13 @@ internal struct FunctionGenerationContext: ~Copyable {
   /// The set of basic blocks that have been factored out into a plateau.
   internal var factoredOut: IRBlockSet
 
+  /// The basic block defining the projection whose plateau is being compiled, if any.
+  ///
+  /// A plateau only contains basic blocks that are strictly dominated by this block, except those
+  /// factored out into the plateaus of nested projections, along with the part of this block that
+  /// follows the projection.
+  internal var plateauEntry: IRBlock.ID?
+
   /// Where new LLVM IR instruction are inserted.
   internal var insertionPoint: SwiftyLLVM.InsertionPoint?
 
@@ -40,6 +47,7 @@ internal struct FunctionGenerationContext: ~Copyable {
     self.block = [:]
     self.value = [:]
     self.factoredOut = []
+    self.plateauEntry = nil
     self.insertionPoint = nil
   }
 
@@ -63,6 +71,26 @@ internal struct FunctionGenerationContext: ~Copyable {
       let v = module.llvm.appendBlock(to: llvm)
       block[b] = v
       return v
+    }
+  }
+
+  /// Returns the LLVM basic block to which control flow is transferred to reach `b` from the
+  /// function being compiled.
+  ///
+  /// The result is the basic block corresponding to `b` if it is part of the function being
+  /// compiled. Otherwise, the function is a plateau that does not cover `b` and the result is a
+  /// new basic block returning the identifier of `b` to the caller of the plateau, which is
+  /// created each time this method is called.
+  internal mutating func blockTransferringControl(
+    to b: IRBlock.ID
+  ) -> SwiftyLLVM.BasicBlock.UnsafeReference {
+    if let e = plateauEntry, !dominance.strictlyDominates(e, b) {
+      let target = module.llvm.appendBlock(to: llvm)
+      let v = module.llvm.i32.unsafe[].constant(b.rawValue)
+      module.llvm.insertReturn(v, at: module.llvm.endOf(target))
+      return target
+    } else {
+      return demandBasicBlock(b)
     }
   }
 
