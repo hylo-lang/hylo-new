@@ -7,12 +7,7 @@ struct Once<F, E> {
   memberwise init
 }
 
-given <F, E> => Once<F, E> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.f
-    _ = &self.found
-  }
-}
+given <F, E> => Once<F, E> is Deinitializable {}
 
 given <E, F is Callable<E, Void>> => Once<F, E> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {
@@ -28,9 +23,7 @@ struct Each<F, E> {
   memberwise init
 }
 
-given <F, E> => Each<F, E> is Deinitializable {
-  fun deinit() sink { _ = &self.f }
-}
+given <F, E> => Each<F, E> is Deinitializable {}
 
 given <E, F is Callable<E, Void>> => Each<F, E> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {
@@ -52,9 +45,7 @@ struct Counter<E> {
   memberwise init
 }
 
-given <E> => Counter<E> is Deinitializable {
-  fun deinit() sink { _ = &self.n }
-}
+given <E> => Counter<E> is Deinitializable {}
 
 given <E> => Counter<E> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {
@@ -68,9 +59,7 @@ struct Ignore<E> {
   memberwise init
 }
 
-given <E> => Ignore<E> is Deinitializable {
-  fun deinit() sink {}
-}
+given <E> => Ignore<E> is Deinitializable {}
 
 given <E> => Ignore<E> is Callable<E, Void> {
   fun run(x: E) inout -> Void {}
@@ -126,12 +115,7 @@ struct EqualStep<E> {
   memberwise init
 }
 
-given <E> => EqualStep<E> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.lhs
-    _ = &self.equal
-  }
-}
+given <E> => EqualStep<E> is Deinitializable {}
 
 given <E is Equatable> => EqualStep<E> is Callable<E, Void> {
   fun run(x: E) inout -> Void {
@@ -145,9 +129,7 @@ struct EqualPredicate<E, B> {
   memberwise init
 }
 
-given <E, B> => EqualPredicate<E, B> is Deinitializable {
-  fun deinit() sink { _ = &self.rhs }
-}
+given <E, B> => EqualPredicate<E, B> is Deinitializable {}
 
 given <E is Equatable, B is IterationContext<E>> => EqualPredicate<E, B> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {

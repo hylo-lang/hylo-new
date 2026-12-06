@@ -13,6 +13,11 @@ internal struct IREmitter {
   /// The current insertion context.
   private var insertionContext: InsertionContext
 
+  /// A map from a synthesized implementation to the conformance for which it is synthesized and
+  /// the term parameters of that conformance.
+  private var synthesizedImplementationContext
+    : [IRFunction.ID: (conformance: ConformanceDeclaration.ID, parameters: [IRParameter])] = [:]
+
   /// Creates an instance inserting IR in `m`, which is a module in `p`.
   ///
   /// - Requires: `m` is typed and `p` contains the standard library.
@@ -39,11 +44,18 @@ internal struct IREmitter {
     for f in program[module].ir.functions.values.indices {
       guard case .synthesized(let d, let a) =  program[module].ir[f].name else { continue }
 
-      // TODO: Synthesize implementations in generic contexts, which requires the witnesses of the
-      // conformance's context.
+      // Implementations in generic contexts need the witnesses of the conformance's context,
+      // which are only known if the conformance has been lowered in this module.
+      // TODO: Synthesize implementations for generic tuples and enums.
       if !program[module].ir[f].signature.typeParameters.isEmpty {
-        implementTrap(f)
-        continue
+        let ps = program[module].ir[f].signature.termParameters
+        let t = program.types.substitute(a, in: ps[1].type)
+        let (base, _) = program.types.seenAsBaseTypeApplication(t)
+        let isStruct = program.types.tag(of: base) == Struct.self
+        if !isStruct || (synthesizedImplementationContext[f] == nil) {
+          implementTrap(f)
+          continue
+        }
       }
 
       switch d {
@@ -67,6 +79,30 @@ internal struct IREmitter {
     }
   }
 
+
+  /// Associates the parameters of the conformance for which `f` is synthesized, if any, with
+  /// the corresponding captures of the witness table passed as `f`'s first parameter.
+  ///
+  /// - Requires: `f` is the function being defined.
+  private mutating func associateContextOfSynthesizedImplementation(_ f: IRFunction.ID) {
+    guard let cs = synthesizedImplementationContext[f]?.parameters else { return }
+    for (i, c) in cs.enumerated() {
+      guard let d = c.declaration else { continue }
+      associate(d, with: _witness_table_capture(i, of: .parameter(0), as: c.type))
+    }
+  }
+
+  /// Returns the anchor of the instructions in the synthesized implementation `f`.
+  ///
+  /// The anchor is in the scope of the conformance for which `f` is synthesized, if it is known,
+  /// so that the givens of its context are visible.
+  private func anchorOfSynthesizedImplementation(_ f: IRFunction.ID) -> Anchor {
+    if let c = synthesizedImplementationContext[f]?.conformance {
+      return program.anchor(introducerOf: c)
+    } else {
+      return program[module].ir[f].anchor
+    }
+  }
 
   /// Generates a body for `f` that just traps.
   ///
@@ -99,7 +135,9 @@ internal struct IREmitter {
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
 
-    defining(f, at: program[module].ir[f].anchor) { (me) in
+    defining(f, at: anchorOfSynthesizedImplementation(f)) { (me) in
+      me.associateContextOfSynthesizedImplementation(f)
+
       // `%p1` and `%p2` are typed by `Self`; cast them to the more specific type `t`, which
       // instructions emitted below expect as the type of their operands.
       let t = me.program.types.substitute(a, in: ps[1].type)
@@ -147,7 +185,9 @@ internal struct IREmitter {
     // Nothing to do if the function has already been defined.
     if program[module].ir[f].isDefined { return }
 
-    defining(f, at: program[module].ir[f].anchor) { (me) in
+    defining(f, at: anchorOfSynthesizedImplementation(f)) { (me) in
+      me.associateContextOfSynthesizedImplementation(f)
+
       /// The destination parameter.
       let d = ps[1]
 
@@ -270,6 +310,9 @@ internal struct IREmitter {
 
   /// Generates the IR to move the struct instance at `source` to `destination` member-wise.
   ///
+  /// Moves are emitted as move-initializations or move-assignments, depending on `access`, if the
+  /// current function is generic. Otherwise, the choice is left to definite state analysis.
+  ///
   /// - Requires: `source` and `destination` are instances of the same struct.
   private mutating func _emitTakeValueMemberwise(
     source: IRValue, destination: IRValue, instanceOf d: StructDeclaration.ID,
@@ -281,7 +324,14 @@ internal struct IREmitter {
       let u = program.types.substitute(a, in: program.types[t].projectee)
       let s = _property(DeclarationIdentity(m), of: source, as: u)
       let d = _property(DeclarationIdentity(m), of: destination, as: u)
-      _move(s, to: d)
+
+      // In a generic context, the move is emitted now rather than left to definite state analysis
+      // so that the witnesses of the conformance's context are found while they are bound.
+      if currentFunction.signature.typeParameters.isEmpty {
+        _move(s, to: d)
+      } else {
+        _emitMove([access], s, to: d)
+      }
       isEmpty = false
     }
 
@@ -314,7 +364,8 @@ internal struct IREmitter {
     if program[module].ir[f].isDefined { return }
 
     // Otherwise, generate an implementation.
-    defining(f, at: program[module].ir[f].anchor) { (me) in
+    defining(f, at: anchorOfSynthesizedImplementation(f)) { (me) in
+      me.associateContextOfSynthesizedImplementation(f)
       me._emitDeinitializeMemberwise(s, instantiatedWith: a)
       me._return()
     }
@@ -546,8 +597,10 @@ internal struct IREmitter {
       // Emit the definition of the interface function.
       switch implementation {
       case .synthetic(let m, _):
-        // Nothing to do for synthetic implementations.
+        // Synthetic implementations are defined later; remember the parameters of the conformance
+        // so that they can refer to the captures of the witness table.
         assert(m == r)
+        synthesizedImplementationContext[interface] = (d, currentFunction.signature.termParameters)
 
       case .inherited(_, let m, true) where program.traitRequiring(m) == concept:
         // The implementation is defined in the trait itself.
