@@ -154,33 +154,33 @@ given <T> => SpanContext<T> is MutableIterationContext<T> {
   }
 }
 
-/// A context that only exposes the immutable traversal of `C`.
-struct ReadOnly<C> {
+/// A context that only exposes the immutable traversal of `C`, whose elements are `E`s.
+struct ReadOnly<C, E> {
   var base: C
   memberwise init
 }
 
-given <C is Deinitializable> => ReadOnly<C> is Deinitializable {
+given <C is Deinitializable, E> => ReadOnly<C, E> is Deinitializable {
   fun deinit() sink { self.base.deinit() }
 }
 
-given <E, C is IterationContext<E>> => ReadOnly<C> is IterationContext<E> {
+given <E, C is IterationContext<E>> => ReadOnly<C, E> is IterationContext<E> {
   fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
     self.base.run_while(&pred)
   }
 }
 
-given <T> => Array<T> is Iterable<ReadOnly<SpanContext<T>>> {
-  static subscript iterate(of s: Self) inout -> ReadOnly<SpanContext<T>> {
-    var c = ReadOnly<SpanContext<T>>(
+given <T> => Array<T> is Iterable<ReadOnly<SpanContext<T>, T>> {
+  static subscript iterate(of s: Self) inout -> ReadOnly<SpanContext<T>, T> {
+    var c = ReadOnly<SpanContext<T>, T>(
       base: SpanContext<T>(base: s.base.copy(), next: 0, end: s.size.copy(), step: 1))
     yield &c
   }
 }
 
-given <T> => Array<T> is ReverseIterable<ReadOnly<SpanContext<T>>> {
-  static subscript reverse_iterate(of s: Self) inout -> ReadOnly<SpanContext<T>> {
-    var c = ReadOnly<SpanContext<T>>(
+given <T> => Array<T> is ReverseIterable<ReadOnly<SpanContext<T>, T>> {
+  static subscript reverse_iterate(of s: Self) inout -> ReadOnly<SpanContext<T>, T> {
+    var c = ReadOnly<SpanContext<T>, T>(
       base: SpanContext<T>(base: s.base.copy(), next: s.size - 1, end: -1, step: -1))
     yield &c
   }

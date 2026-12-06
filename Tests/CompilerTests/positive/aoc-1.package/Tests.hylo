@@ -144,7 +144,7 @@ fun test_filtered_mutation() {
   var a = iota(4)
   var f = Increment()
   inout c = &Array<Int>.iterate_mut[of: &a]
-  var o = borrowing(&c).filter(IsOdd())
+  var o = borrowing_mut(&c).filter(IsOdd())
   o.update_each(&f)
   precondition(a.at[0] == 0)
   precondition(a.at[1] == 2)
@@ -189,7 +189,7 @@ fun test_focus() {
 
   var f = Increment()
   inout c = &Array<Point>.iterate_mut[of: &a]
-  var ys = borrowing(&c).focus(YOf())
+  var ys = borrowing_mut(&c).focus(YOf())
   ys.update_each(&f)
   precondition(a.at[0].x == 1)
   precondition(a.at[0].y == 3)
