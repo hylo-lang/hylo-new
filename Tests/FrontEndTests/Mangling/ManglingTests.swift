@@ -167,7 +167,7 @@ final class ManglingTests: XCTestCase {
       assertManglingOf(declaration: d, in: p, is: r)
     }
     for (n, (t, r)) in expected2 {
-      guard let d = p.findDeclaration(t, in: m0, nameMatching: { $0.contains(n) }) else {
+      guard let d = p.findDeclaration(t, in: m0, debugNameMatching: { $0.contains(n) }) else {
         XCTFail("unable to find declaration with name containing \(n)")
         continue
       }
