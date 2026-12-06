@@ -224,8 +224,11 @@ internal struct ManglingContext {
     }
   }
 
-  /// Writes a lookup reference to `q` iff `q` is reserved, has already been inserted in the symbol
-  /// lookup table, or is the innermost scope being mangled.
+  /// If `q` is known, meaning we can trivially reference it without emitting more qualifications
+  /// manually, writes a lookup reference to it.
+  ///
+  /// `q` is considered known iff it's reserved, has already been inserted in the symbol lookup
+  /// table, or is the innermost scope being mangled.
   internal mutating func addIf(referenceable q: ScopeIdentity) -> Bool {
     addIf(reservedOrRecorded: q.asSymbol) || addIf(qualification: q)
   }
