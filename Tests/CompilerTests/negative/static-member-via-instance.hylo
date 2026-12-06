@@ -1,5 +1,36 @@
 //! no-std
 
-struct A { static fun f() {} }
+struct A {
+  static fun f() {}
+  static let x: Void = ()
+  static let ((y, _), _): {{Void, Void}, Void} = (((), ()), ())
 
-fun g(a: A) { a.f() }
+  fun m() {
+    let _ = self.x
+  }
+}
+
+extension A {
+  static let n: Void = ()
+
+  fun h() {
+    let _ = self.n
+  }
+}
+
+enum E {
+  case a
+  static let k: Void = ()
+}
+
+struct H<T> {}
+extension H { static let j: Void = () }
+
+fun g(a: inout A, e: E, h: H<Void>) {
+  a.f()
+  let _ = a.x
+  let _ = a.y
+  let _ = a.n
+  let _ = e.k
+  let _ = h.j
+}
