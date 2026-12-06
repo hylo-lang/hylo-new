@@ -197,8 +197,7 @@ extension DominatorTree: Collection {
     /// The position for purposes of element extraction.
     fileprivate var base: Iterator
 
-    /// The offset from the beginning of the traversal, or `Int.max`
-    /// for the end iterator.
+    /// The offset from the beginning of the traversal, or `Int.max` for the end iterator.
     fileprivate var offset: Int
 
     /// Returns `true` iff `lhs` precedes `rhs`.
@@ -218,8 +217,7 @@ extension DominatorTree: Collection {
     _ = i.base.next()
     if i.base.work.isEmpty {
       i.offset = Int.max
-    }
-    else {
+    } else {
       i.offset += 1
     }
   }
