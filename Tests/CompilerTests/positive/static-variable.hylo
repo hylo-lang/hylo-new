@@ -1,0 +1,63 @@
+//! stage:typing no-std
+
+// Checks that variables introduced by static bindings can be selected on their type and referred
+// to without qualification, and that instance properties can still be selected on instances.
+
+struct A {
+  public memberwise init
+  let v: Void
+  static let k: Void = ()
+  static var w: Void = ()
+  static let (l, m): {Void, Void} = ((), ())
+  static let shared: A = A(v: ())
+  static let k2: Void = k
+
+  fun f() {
+    let _ = k
+    let _ = Self.k
+    let _ = A.k
+    let _ = v
+    let _ = self.v
+  }
+
+  static fun g() {
+    let _ = k
+    let _ = l
+    let _ = Self.m
+    let _ = shared.v
+  }
+}
+
+extension A {
+  static let n: Void = ()
+
+  fun h() {
+    let _ = n
+    let _ = Self.n
+    let _ = Self.k
+  }
+}
+
+enum E {
+  case a
+  case b(x: Void)
+
+  // The variables bound in the match cases are local to the initializer.
+  static let s: Void = match E.a {
+    case .a { () }
+    case .b(sink let x) { x }
+  }
+}
+
+fun use(a: A) {
+  let _ = A.k
+  let _ = A.w
+  let _ = A.l
+  let _ = A.m
+  let _ = A.n
+  let _ = A.k2
+  let _ = A.shared.v
+  let _ = E.s
+  let _ = a.v
+  let _: A = .shared
+}

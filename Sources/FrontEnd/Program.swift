@@ -424,6 +424,8 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` iff `n` declares a static member entity.
+  ///
+  /// - Requires: The module containing `n` is scoped.
   public func isStatic<T: SyntaxIdentity>(_ n: T) -> Bool {
     // Note: the following relies on the fact that non-member declarations can't be `static`, which
     // is an invariant of syntactically well-formed ASTs.
@@ -436,6 +438,12 @@ public struct Program: Sendable {
       return self[castUnchecked(n, to: FunctionBundleDeclaration.self)].is(.static)
     case FunctionDeclaration.self:
       return self[castUnchecked(n, to: FunctionDeclaration.self)].is(.static)
+    case VariableDeclaration.self:
+      if let b = bindingDeclaration(containing: castUnchecked(n, to: VariableDeclaration.self)) {
+        return self[b].is(.static)
+      } else {
+        return false
+      }
     default:
       return false
     }
@@ -1944,7 +1952,7 @@ extension Program {
 
     /// `Hylo.Movable.take_value(from:)`
     case movableTakeValue = "Movable.take_value(from:)"
-    
+
     /// `Hylo.Movable.take_value(from:)@set`
     case movableTakeValueSet = "Movable.take_value(from:)@set"
 
@@ -2026,7 +2034,7 @@ extension Program {
     switch k {
     case .inout: standardLibraryDeclaration(.movableTakeValueInout)
     case .set: standardLibraryDeclaration(.movableTakeValueSet)
-    default: preconditionFailure("unexpected access effect \(k)") 
+    default: preconditionFailure("unexpected access effect \(k)")
     }
   }
 
