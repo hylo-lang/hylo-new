@@ -16,7 +16,7 @@ discussion](https://github.com/orgs/hylo-lang/discussions/1868).
 - Projections are subject to two kinds of **transition** during their lifetimes:
   - An active projection can temporarily become **inactive**.
   - The **kind** (`sink`, `set`, `inout` or `let`) of a projection can change to `let`.
-- An nonzero-sized object is **initialized** at the first completion of a `set` access on it (an `init` function is a `set` access on `self`).
+- A nonzero-sized object is **initialized** at the first completion of a `set` access on it (an `init` function is a `set` access on `self`).
 - An object is **complete** when all parts[^parts] are initialized.
 - An initialized or complete nonzero-sized object becomes **incomplete** (and **uninitialized** [^init-complete]) when any nonzero-sized part is accessed as `sink`, and returns to its prior state whenever all of its parts have returned to an initialized state.
 - A zero-sized object is always initialized and complete, include before a `set` access and after a `sink` access.
@@ -71,7 +71,7 @@ earlier kind and becomes active.
 
 In entirely safe code, the compiler upholds these properties:
 - An active non-`set` projection of type `T` always refers to a complete object of type `T`.
-- if *x* is an active `sink`, `set`, or `inout` projection of a nonzero-sized object *y*, no other active projection of a nonzero-sizedoverlaps *y*.
+- if *x* is an active `sink`, `set`, or `inout` projection of a nonzero-sized object *y*, no other active projection of a nonzero-sized overlaps *y*.
 
 Every access to a zero-sized object is valid. Any address may be accessed as an object of a
 zero-sized type. Multiple projections of zero-sized objects may be active at the same address,
