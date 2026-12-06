@@ -1,20 +1,20 @@
 // MARK: Stepping
 
 /// A predicate applying an action to the first element it visits and then stopping.
-struct Once<F> {
+struct Once<F, E> {
   var f: Builtin.ptr
   var found: Bool
   memberwise init
 }
 
-given <F> => Once<F> is Deinitializable {
+given <F, E> => Once<F, E> is Deinitializable {
   fun deinit() sink {
     _ = &self.f
     _ = &self.found
   }
 }
 
-given <E, F is Callable<E, Void>> => Once<F> is Callable<E, Bool> {
+given <E, F is Callable<E, Void>> => Once<F, E> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {
     (self.f as* (inout F)).run(x)
     &self.found = true
@@ -23,23 +23,23 @@ given <E, F is Callable<E, Void>> => Once<F> is Callable<E, Bool> {
 }
 
 /// A predicate applying an action to every element it visits.
-struct Each<F> {
+struct Each<F, E> {
   var f: Builtin.ptr
   memberwise init
 }
 
-given <F> => Each<F> is Deinitializable {
+given <F, E> => Each<F, E> is Deinitializable {
   fun deinit() sink { _ = &self.f }
 }
 
-given <E, F is Callable<E, Void>> => Each<F> is Callable<E, Bool> {
+given <E, F is Callable<E, Void>> => Each<F, E> is Callable<E, Bool> {
   fun run(x: E) inout -> Bool {
     (self.f as* (inout F)).run(x)
     return true
   }
 }
 
-given <E, F is MutatingCallable<E, Void>> => Each<F> is MutatingCallable<E, Bool> {
+given <E, F is MutatingCallable<E, Void>> => Each<F, E> is MutatingCallable<E, Bool> {
   fun run(x: inout E) inout -> Bool {
     (self.f as* (inout F)).run(&x)
     return true
@@ -81,14 +81,14 @@ extension <E, C is IterationContext<E>> C {
   /// Consumes the next element, if any, and applies `action` to it, returning `true` iff there
   /// was a next element.
   fun step<F is Callable<E, Void>>(action: inout F) inout -> Bool {
-    var o = Once<F>(f: Builtin.address(of: action), found: false)
+    var o = Once<F, E>(f: Builtin.address(of: action), found: false)
     _ = self.run_while(&o)
     return o.found.copy()
   }
 
   /// Consumes the remaining elements, applying `action` to each of them.
   fun for_each<F is Callable<E, Void>>(action: inout F) inout {
-    var o = Each<F>(f: Builtin.address(of: action))
+    var o = Each<F, E>(f: Builtin.address(of: action))
     _ = self.run_while(&o)
   }
 
@@ -111,7 +111,7 @@ extension <E, C is MutableIterationContext<E>> C {
 
   /// Consumes the remaining elements, applying `action` to each of them.
   fun update_each<F is MutatingCallable<E, Void>>(action: inout F) inout {
-    var o = Each<F>(f: Builtin.address(of: action))
+    var o = Each<F, E>(f: Builtin.address(of: action))
     _ = self.run_while_mut(&o)
   }
 

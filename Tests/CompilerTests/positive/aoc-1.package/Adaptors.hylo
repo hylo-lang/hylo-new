@@ -4,32 +4,32 @@
 // The predicates passed down by adaptors refer to their environment by address because a struct
 // cannot store a projection. These addresses never outlive the call to `run_while` creating them.
 
-/// A context forwarding to another one that lives elsewhere.
+/// A context forwarding to another one that lives elsewhere and whose elements are `E`s.
 ///
 /// - Requires: the target outlives `self`.
-struct Borrowed<C> {
+struct Borrowed<C, E> {
   var target: Builtin.ptr
   memberwise init
 }
 
-given <C> => Borrowed<C> is Deinitializable {
+given <C, E> => Borrowed<C, E> is Deinitializable {
   fun deinit() sink { _ = &self.target }
 }
 
-given <C> => Borrowed<C> is Movable {
+given <C, E> => Borrowed<C, E> is Movable {
   fun take_value(from source: sink Self) auto {
     set { &self.target = source.target }
     inout { &self.target = source.target }
   }
 }
 
-given <E, C is IterationContext<E>> => Borrowed<C> is IterationContext<E> {
+given <E, C is IterationContext<E>> => Borrowed<C, E> is IterationContext<E> {
   fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
     (self.target as* (inout C)).run_while(&pred)
   }
 }
 
-given <E, C is MutableIterationContext<E>> => Borrowed<C> is MutableIterationContext<E> {
+given <E, C is MutableIterationContext<E>> => Borrowed<C, E> is MutableIterationContext<E> {
   fun run_while_mut<P is MutatingCallable<E, Bool>>(pred: inout P) inout -> IterationResult {
     (self.target as* (inout C)).run_while_mut(&pred)
   }
@@ -38,7 +38,14 @@ given <E, C is MutableIterationContext<E>> => Borrowed<C> is MutableIterationCon
 /// Returns a context forwarding to `c`.
 ///
 /// - Requires: the result is not used after the access to `c` ends.
-fun borrowing<C>(c: inout C) -> Borrowed<C> {
+fun borrowing<E, C is IterationContext<E>>(c: inout C) -> Borrowed<C, E> {
+  .new(target: Builtin.address(of: c))
+}
+
+/// Returns a context forwarding to `c`, whose elements can be modified.
+///
+/// - Requires: the result is not used after the access to `c` ends.
+fun borrowing_mut<E, C is MutableIterationContext<E>>(c: inout C) -> Borrowed<C, E> {
   .new(target: Builtin.address(of: c))
 }
 
