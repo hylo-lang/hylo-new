@@ -70,13 +70,13 @@ fun test_mutation() {
   precondition(a.at[2] == 12)
 }
 
-struct Double is Deinitializable & Movable { memberwise init }
+struct Double is Deinitializable { memberwise init }
 
 given Double is Callable<Int, Int> {
   fun run(x: Int) inout -> Int { x * 2 }
 }
 
-struct IsOdd is Deinitializable & Movable { memberwise init }
+struct IsOdd is Deinitializable { memberwise init }
 
 given IsOdd is Callable<Int, Bool> {
   fun run(x: Int) inout -> Bool { (x & 1) == 1 }
@@ -99,23 +99,31 @@ given Increment is MutatingCallable<Int, Void> {
 }
 
 fun test_adaptors() {
-  // Adaptors compose over an owned context.
+  var odd = IsOdd()
+  var double = Double()
+
+  // Adaptors compose.
   var s = Sum(total: 0)
-  var m = Range(next: 0, end: 6).filter(IsOdd()).map(Double())
+  var r0 = Range(next: 0, end: 6)
+  inout m = &r0.filter[&odd].map[&double]
   _ = m.run_while(&s)
   precondition(s.total == 18)
 
   // `take` stops early and can be resumed without losing elements.
   var d = Digits(value: 0)
-  var t = Range(next: 1, end: 10).take(3)
+  var r1 = Range(next: 1, end: 10)
+  inout t = &r1.take[3]
   precondition(t.run_while(&d).is_complete())
   precondition(d.value == 123)
 
-  // Adaptors over a projected context go through `borrowing`.
+  // The adapted context consumed three elements of its base.
+  precondition(r1.count() == 6)
+
+  // Adaptors apply to projected contexts.
   let a = iota(5)
   inout c = &Array<Int>.reverse_iterate[of: a]
   var e = Digits(value: 0)
-  var r = borrowing(&c).filter(IsOdd())
+  inout r = &c.filter[&odd]
   _ = r.run_while(&e)
   precondition(e.value == 31)
 }
@@ -144,7 +152,8 @@ fun test_filtered_mutation() {
   var a = iota(4)
   var f = Increment()
   inout c = &Array<Int>.iterate_mut[of: &a]
-  var o = borrowing_mut(&c).filter(IsOdd())
+  var odd = IsOdd()
+  inout o = &c.filter[&odd]
   o.update_each(&f)
   precondition(a.at[0] == 0)
   precondition(a.at[1] == 2)
@@ -176,7 +185,7 @@ struct Point is Deinitializable & Movable {
 }
 
 /// Selects the `y` coordinate of a point.
-struct YOf is Deinitializable & Movable { memberwise init }
+struct YOf is Deinitializable { memberwise init }
 
 given YOf is Lens<Point, Int> {
   subscript focus(p: inout Point) inout -> Int { yield &p.y }
@@ -189,7 +198,8 @@ fun test_focus() {
 
   var f = Increment()
   inout c = &Array<Point>.iterate_mut[of: &a]
-  var ys = borrowing_mut(&c).focus(YOf())
+  var y = YOf()
+  inout ys = &c.focus[&y]
   ys.update_each(&f)
   precondition(a.at[0].x == 1)
   precondition(a.at[0].y == 3)
