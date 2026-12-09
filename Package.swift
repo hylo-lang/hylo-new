@@ -25,9 +25,11 @@ let package = Package(
     .library(name: "HyloFrontEnd", targets: ["FrontEnd"]),
   ],
   dependencies: [
+    // A fork depending on FoundationEssentials rather than all of Foundation, until
+    // https://github.com/attaswift/BigInt/pull/144 is released.
     .package(
-      url: "https://github.com/attaswift/BigInt.git",
-      from: "6.0.1"),
+      url: "https://github.com/hylo-lang/BigInt.git",
+      revision: "ddf7f7e9680a8db0a039467a4ff9d88686b263cf"),
     .package(
       url: "https://github.com/kyouko-taiga/Archivist.git",
       from: "1.0.0"),

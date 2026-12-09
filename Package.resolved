@@ -1,5 +1,5 @@
 {
-  "originHash" : "a4516992613350a29dc51ee0a85f99d0e72759bbc9cc2a3a8b4e16a8a88ebe9b",
+  "originHash" : "d9537a6383d1cdbd447941a5ab814afd3900b56cfaa4f8051e7429a351719a2a",
   "pins" : [
     {
       "identity" : "archivist",
@@ -13,10 +13,9 @@
     {
       "identity" : "bigint",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/attaswift/BigInt.git",
+      "location" : "https://github.com/hylo-lang/BigInt.git",
       "state" : {
-        "revision" : "63feef7820abb1a8fb08587d7da56bb0b7db8751",
-        "version" : "6.0.1"
+        "revision" : "ddf7f7e9680a8db0a039467a4ff9d88686b263cf"
       }
     },
     {
