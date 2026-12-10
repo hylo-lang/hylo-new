@@ -302,6 +302,36 @@ internal struct IREmitter {
     }
   }
 
+  /// Returns `true` iff `n` identifies a synthesized implementation of a trait requirement for a
+  /// built-in tuple conformance.
+  ///
+  /// The result is `false` unless `n` is equal to `.synthesized(_, a)`, where `a` maps the `Self`
+  /// parameter of a trait to a tuple.
+  private func isBuiltinTupleConformanceImplementation(_ n: IRFunction.Name) -> Bool {
+    if case .synthesized(_, let a) = n, let u = a.values.uniqueElement {
+      return program.types.tag(of: u) == Tuple.self
+    } else {
+      return false
+    }
+  }
+
+  /// Returns a witness of the conformance of `t` to `p` if the function being lowered implements a
+  /// trait requirement for a built-in tuple conforance.
+  ///
+  /// The result is `nil` unless `self.currentFunction` is a synthesized implementation of a trait
+  /// requirement for a built-in conformance and `t` is a type parameter of that implementation.
+  private mutating func builtinTupleConformanceArgument(
+    witnessing t: AnyTypeIdentity, is p: Program.StandardLibraryEntity
+  ) -> IRValue? {
+    guard
+      isBuiltinTupleConformanceImplementation(currentFunction.name),
+      let i = currentFunction.signature.typeParameters.firstIndex(where: { (p) in p == t })
+    else { return nil }
+
+    let w = program.typeOfWitness(of: t, is: .deinitializable)
+    return _witness_table_capture(i, of: .parameter(0), as: w)
+  }
+
   // MARK: Lowering
 
   /// Generates the IR of `d`.
@@ -1988,6 +2018,68 @@ internal struct IREmitter {
     return g
   }
 
+  /// Returns a reference to a function implementing a built-in tuple conformance of type `t`.
+  ///
+  /// `t` has the form `<T...> P<T> => ... => P<A>` where `A` is the type of a tuple whose members
+  /// are instances of the types in `T...`.
+  private mutating func demandBuiltinTupleConformanceReference(_ t: AnyTypeIdentity) -> IRValue {
+    let (context, witness) = program.types.contextAndHead(t)
+    let (concept, a) = program.types.seenAsTraitApplication(witness)!
+    let d = program.types[concept].declaration
+    let n = IRFunction.Name.synthesized(.init(d), a)
+
+    // Did we already declare the function?
+    if let i = program[module].ir.functions.index(forKey: n) {
+      return .function(n, program.types.demand(program[module].ir[i].signature))
+    }
+
+    let conformanceSignature = IRFunction.Signature(
+      typeParameters: context.parameters,
+      termParameters: context.usings
+        .map({ (u) in IRParameter(type: u, access: .let, declaration: nil) }),
+      output: .remote(.let, witness))
+
+    let k = program.anchor(at: program[d].site, in: program.parent(containing: d))
+    let i = program[module].ir.addFunction(
+      IRFunction(name: n, anchor: k, signature: conformanceSignature))
+
+    defining(i, at: k) { (me) in
+      let requirements = me.program.requirements(of: concept)
+      var entries: [IRValue] = .init(minimumCapacity: requirements.all.count)
+
+      for r in requirements.members {
+        let s = me.prototype(functionOrConformance: r)
+        let signatureWithContext = IRFunction.Signature(
+          typeParameters: context.parameters,
+          termParameters: s.termParameters,
+          output: s.output)
+        let implementation = me.program[me.module].ir.addFunction(
+          IRFunction(
+            name: .synthesized(r, a), anchor: me.currentAnchor,
+            signature: signatureWithContext))
+        entries.append(me.functionReference(to: implementation))
+      }
+
+      // Capture the conformance's term parameters in the witness table.
+      var captures: [IRValue] = []
+      for (i, p) in me.currentFunction.signature.termParameters.enumerated() {
+        assert(p.access == .let, "unexpected `\(p.access)`-bound conformance parameter")
+        captures.append(me._access([.let], from: .parameter(i)))
+      }
+
+      // The witness table may be generic.
+      let ts = TypeArguments.init(mapping: context.parameters, to: \.erased)
+      let x0 = me._witness_table(
+        instantiatedWith: ts, aggregating: entries, capturing: captures, as: witness)
+      let x1 = me._access([.let], from: x0)
+      me._yield(x1)
+      me._end(IRAccess.self, openedBy: x1)
+      me._return()
+    }
+
+    return .function(n, program.types.demand(conformanceSignature))
+  }
+
   /// Returns the term parameters and return type of `d`'s lowered representation.
   private mutating func prototype(
     functionOrConformance d: DeclarationIdentity
@@ -2992,6 +3084,8 @@ internal struct IREmitter {
     case .abstract:
       assert(w.type == currentFunction.result(of: .parameter(0))?.type)
       result = .parameter(0)
+    case .builtin(.tupleConformance):
+      result = demandBuiltinTupleConformanceReference(abstraction.type)
     default:
       fatalError()
     }
@@ -3159,6 +3253,7 @@ internal struct IREmitter {
   ///
   /// This method implements the specification of `_emitDeinitialize(_:)`, using `t` to determine
   /// whether it should apply membewise initialization or find an instance of `Deinitializable`.
+  @discardableResult
   private mutating func _emitDeinitialize(_ s: TypedIRValue<AnyTypeIdentity>) -> Bool {
     switch program.types.tag(of: s.type) {
     case Tuple.self:
@@ -3174,6 +3269,11 @@ internal struct IREmitter {
   ///
   /// This method implements parts of `_emitDeinitialize(_:)`, covering whole deinitialization.
   private mutating func _emitDeinitializeWhole(_ s: TypedIRValue<AnyTypeIdentity>) -> Bool {
+    if let table = builtinTupleConformanceArgument(witnessing: s.type, is: .deinitializable) {
+      _emitDeinitializeWhole(s, usingNonTrivialConformance: table)
+      return true
+    }
+
     switch witnessOfDeinitializable(for: s.type) {
     case .none:
       _emitTrap()
@@ -3188,8 +3288,8 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates IR deinitializing `s`, using `w`, which witnesses how `t` is `Deinitializable`,
-  /// returning `true` iff `s` is deinitializable; otherwise, inserts a trap and returns `false`.
+  /// Generates IR deinitializing `s` using the conformance `w` and returns `true` iff `w` the
+  /// result does not trigger infinite recursion; otherwise, inserts a trap and returns `false`.
   ///
   /// This method may be called while generating IR for an implementation `deinit(:)`. To avoid
   /// infinite recursion, the deinitialization of structs, enums, and structural types is done
@@ -3256,17 +3356,25 @@ internal struct IREmitter {
     // We got here if we are unable to perform static dispatch, meaning that we have to get the
     // deinitializer's implementation through a witness table.
     let (table, xs) = _recordingInsertions({ $0._emit(witness: w) })
+    _emitDeinitializeWhole(s, usingNonTrivialConformance: table)
+    insertionContext.function!.closeOpenEndedRegions(in: xs)
+    return true
+  }
+
+  /// Generates IR deinitializing `s` using the conformance `w`.
+  private mutating func _emitDeinitializeWhole(
+    _ s: TypedIRValue<AnyTypeIdentity>, usingNonTrivialConformance w: IRValue
+  ) {
+    let requirement = program.standardLibraryDeclaration(.deinitializableDeinit)
     let interface = program.withTyper(typing: module) { (tp) in
       tp.typeOfInterface(presenting: requirement)
     }
 
-    let x0 = _implementation(requirement, in: table, as: interface)
+    let x0 = _implementation(requirement, in: w, as: interface)
     let x1 = _access([.let], from: x0)
     let x2 = _alloca(.void)
-    _apply(x1, [table, s.value], into: x2, argumentAccesses: .formAndClose)
+    _apply(x1, [w, s.value], into: x2, argumentAccesses: .formAndClose)
     _end(IRAccess.self, openedBy: x1)
-    insertionContext.function!.closeOpenEndedRegions(in: xs)
-    return true
   }
 
   /// Generates IR deinitializing `s`, applying a synthesized memberwise deinitializer associated
@@ -3344,10 +3452,14 @@ internal struct IREmitter {
     let t = currentFunction.result(of: s)!.type
     let u = program.types.substitute(a, in: t)
 
-    if case .trivial = witnessOfDeinitializable(for: u) {
+    let receiver = _place_cast(s, as: .sink, u)
+
+    // If `s` is a tuple, then we should deinitialize its parts.
+    if let v = program.types.cast(u, to: Tuple.self) {
+      _ = _emitDeinitializeParts(.init(receiver, instanceOf: v))
+    } else if case .trivial = witnessOfDeinitializable(for: u) {
       _assume_state(s, initialized: false)
     } else if let d = program.declaration(whereStructOrEnum: u) {
-      let receiver = _place_cast(s, as: .sink, u)
       _emitDeinitializeMemberwise(receiver, instanceOf: d)
     } else {
       unimplemented(
@@ -3394,7 +3506,7 @@ internal struct IREmitter {
     }
     let t = program.types.tuple(of: properties)
     let x = _place_cast(s, as: .sink, t)
-    _ = _emitDeinitialize(.init(x, instanceOf: t))
+    _ = _emitDeinitializeParts(.init(x, instanceOf: program.types.castUnchecked(t, to: Tuple.self)))
   }
 
   /// Generates IR deinitializing each individual part of `s`, which is an instance of the type
@@ -3415,7 +3527,7 @@ internal struct IREmitter {
       let u = program.types.substitute(a, in: t)
       let x = _case(cases[i], of: s)
       let y = _place_cast(x, as: .sink, u)
-      _ = _emitDeinitialize(.init(y, instanceOf: u))
+      _emitDeinitialize(.init(y, instanceOf: u))
       _br(end)
     }
 
@@ -3658,7 +3770,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Returns a reference to the given lowered function.
+  /// Returns a reference to `f`.
   internal mutating func functionReference(to f: IRFunction.ID) -> IRValue {
     let d = program[module].ir[f]
     return .function(d.name, program.types.demand(d.signature))
