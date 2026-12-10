@@ -616,6 +616,24 @@ public struct Program: Sendable {
       || self[n].arguments.contains(where: { (a) in isMarkedForMutation(a.value) })
   }
 
+  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
+  /// conformances of its parts.
+  public func isStructurallySynthesizable(conformanceTo concept: TraitDeclaration.ID) -> Bool {
+    guard containsStandardLibrary else { return false }
+    switch concept {
+    case standardLibraryDeclaration(.deinitializable):
+      return true
+    case standardLibraryDeclaration(.equatable):
+      return true
+    case standardLibraryDeclaration(.copyable):
+      return true
+    case standardLibraryDeclaration(.movable):
+      return true
+    default:
+      return false
+    }
+  }
+
   /// Returns `true` iff `w` denotes a synthetic conformance that does not involve any user code.
   ///
   /// The result is a conservative overapproximation which does not take arguments to conditional

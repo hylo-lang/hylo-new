@@ -908,7 +908,7 @@ public struct Typer {
     }
 
     // Are conformances to `concept` synthesizable?
-    else if isStructurallySynthesizable(conformanceTo: concept) {
+    else if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
       case .failure:
         return nil
@@ -920,26 +920,6 @@ public struct Typer {
     // No synthesizable conformance to `concept`.
     else {
       return nil
-    }
-  }
-
-  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
-  /// conformances of its parts.
-  private mutating func isStructurallySynthesizable(
-    conformanceTo concept: TraitDeclaration.ID
-  ) -> Bool {
-    guard program.containsStandardLibrary else { return false }
-    switch concept {
-    case program.standardLibraryDeclaration(.deinitializable):
-      return true
-    case program.standardLibraryDeclaration(.equatable):
-      return true
-    case program.standardLibraryDeclaration(.copyable):
-      return true
-    case program.standardLibraryDeclaration(.movable):
-      return true
-    default:
-      return false
     }
   }
 
@@ -1012,7 +992,7 @@ public struct Typer {
     conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity,
     in scopeOfUse: ScopeIdentity
   ) -> StructuralConformanceLookupResult {
-    assert(isStructurallySynthesizable(conformanceTo: concept))
+    assert(program.isStructurallySynthesizable(conformanceTo: concept))
     if program.types[conformer] is MachineType {
       return .success(true)
     }
