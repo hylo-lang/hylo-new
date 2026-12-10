@@ -1,0 +1,145 @@
+/// A growable, contiguous sequence of `T`s.
+///
+/// - Invariant: `base` is null iff `capacity == 0`.
+/// - Invariant: `0 <= size <= capacity`.
+/// - Invariant: if `base` is non-null, it was returned by `Pointer<T>.allocate(capacity)`, the
+///   first `size` positions of the storage hold initialized instances of `T`, and the remaining
+///   positions are uninitialized.
+public struct Array<T> {
+
+  /// The address of the storage, or null if no storage is allocated.
+  var base: Pointer<T>
+
+  /// The number of instances that fit in the storage.
+  var capacity: Int
+
+  /// The number of elements.
+  var size: Int
+
+  /// Creates an empty instance that allocates no storage.
+  public init() {
+    &self.base = .null()
+    &self.capacity = 0
+    &self.size = 0
+  }
+
+  public fun count() -> Int {
+    self.size.copy()
+  }
+
+  public fun ensure_capacity<where T is Movable>(new_capacity: Int) inout {
+    if new_capacity <= self.capacity {
+      return
+    }
+
+    sink let new_base = Pointer<T>.allocate(new_capacity)
+
+    if self.capacity != 0 {
+      var i = 0
+      var source = self.base.copy()
+      var target = new_base.copy()
+      while i < self.size {
+        target.unsafe_initialize_pointee(source.unsafe_move_pointee())
+        &source = source.advanced(by: 1)
+        &target = target.advanced(by: 1)
+        &i += 1
+      }
+
+      self.base.deallocate()
+    }
+
+    &self.base = new_base
+    &self.capacity = new_capacity.copy()
+  }
+
+  /// Adds `v` at the end of `self`.
+  ///
+  /// - Ensures: `size` is incremented by one and the last element is `v`; elements previously in
+  ///   `self` are unchanged, though they may have moved to new storage.
+  /// - Complexity: amortized O(1).
+  public fun append<where T is Movable>(v: sink T) inout {
+    self.ensure_capacity(self.size + 1)
+    var p = self.base.advanced(by: self.size)
+    p.unsafe_initialize_pointee(v)
+    &self.size += 1
+  }
+
+  /// Removes and returns the last element of `self`.
+  ///
+  /// - Requires: `size > 0`.
+  public fun pop_last<where T is Movable>() inout -> T {
+    precondition(!self.is_empty())
+    &self.size -= 1
+    var p = self.base.advanced(by: self.size)
+    return p.unsafe_move_pointee()
+  }
+
+  /// Returns `true` iff `self` contains no elements.
+  public fun is_empty() -> Bool {
+    self.size == 0
+  }
+
+  /// Returns the element at index `i`.
+  ///
+  /// - Requires: `0 <= i < count()`.
+  public subscript at(i: Int) auto -> T {
+    inout { 
+      precondition(0 <= i && i < self.size)
+      var p = self.base.advanced(by: i)
+      yield &p.unsafe_deref[]
+    }
+    let {
+      precondition(0 <= i && i < self.size)
+      yield self.base.advanced(by: i).unsafe_deref[]
+    }
+  }
+
+  public fun destroy_empty() sink {
+    precondition(self.is_empty())
+    if self.capacity != 0 {
+      self.base.deallocate()
+    }
+    _ = &self.base
+    _ = &self.capacity
+    _ = &self.size
+  }
+
+}
+
+public given <T> => Array<T> is Movable {
+
+  public fun take_value(from source: sink Array<T>) auto {
+    set {
+      &self.base = source.base
+      &self.capacity = source.capacity
+      &self.size = source.size 
+    }
+    inout {
+      &self.base = source.base
+      &self.capacity = source.capacity
+      &self.size = source.size
+    }
+  }
+
+}
+
+/// `Array<T>` is deinitializable when its elements are.
+public given <T is Deinitializable> => Array<T> is Deinitializable {
+
+  /// Deinitializes the elements of `self` and deallocates its storage.
+  fun deinit() sink {
+    if self.capacity != 0 {
+      var i = 0
+      while i < self.size {
+        self.base.advanced(by: i).unsafe_deinitialize_pointee()
+        &i += 1
+      }
+      self.base.deallocate()
+    }
+
+    _ = &self.base
+    _ = &self.capacity
+    _ = &self.size
+  }
+
+}

@@ -1,0 +1,107 @@
+public struct HashMap<K, V> {
+  type Bucket = Array<{K, V}>
+
+  var buckets: Array<Array<{K, V}>>
+  var count: Int
+
+  init() {
+    &self.buckets = Array<Array<{K, V}>>()
+    &self.count = 0
+  }
+
+  fun expand<where K is Hashable, K is Movable, V is Movable>() inout {
+    let new_bucket_count = max[self.buckets.count() * 2, 1].copy()
+    var new_buckets = Array<Array<{K, V}>>()
+    &new_buckets.ensure_capacity(new_bucket_count)
+
+    // Create empty buckets.
+    var i = 0
+    while i < new_bucket_count {
+      new_buckets.append(Array<{K, V}>())
+      &i += 1
+    }
+
+    // Move the entries to the new buckets.
+    while !self.buckets.is_empty() {
+      var b = self.buckets.pop_last()
+      
+      while !b.is_empty() {
+        sink let e = b.pop_last()
+        let j = e.0.hash_value() % new_buckets.count()
+        &new_buckets.at[j].append(e)
+      }
+
+      b.destroy_empty()
+    }
+    self.buckets.destroy_empty()
+    &self.buckets = new_buckets
+  }
+
+  public fun insert<where K is Movable, K is Hashable, V is Movable>(k: sink K, v: sink V) inout {
+    if self.count * 75 >= self.buckets.count() * 100 {
+      self.expand()
+    }
+    &self.buckets.at[k.hash_value() % self.buckets.count()].append((k, v))
+  }
+
+  fun contains<where K is Hashable>(k: K) -> Bool {
+    if self.buckets.count() == 0 {
+      return false
+    }
+
+    let bucket = self.buckets.at[k.hash_value() % self.buckets.count()]
+    var i = 0
+    let c = bucket.count()
+    while i < c {
+      if bucket.at[i].0 == k {
+        return true
+      }
+      &i += 1
+    }
+    return false
+  }
+
+  /// Requires: `k` is in `self`.
+  subscript at<where K is Hashable>(k: K) auto -> V {
+    inout {
+      precondition(self.contains(k))
+
+      inout bucket = &self.buckets.at[k.hash_value() % self.buckets.count()]
+      var i = 0
+      let c = bucket.count()
+
+      while i < c {
+        if bucket.at[i].0 == k {
+          break
+        }
+        &i += 1
+      }
+      if i == c {
+        yield &bucket.at[i - 1].1
+        fatal_error() // Didn't contain `k`.
+      } else {
+        yield &bucket.at[i].1
+      }
+    }
+    let {
+      precondition(self.contains(k))
+
+      let bucket = self.buckets.at[k.hash_value() % self.buckets.count()]
+      var i = 0
+      let c = bucket.count()
+
+      while i < c {
+        if bucket.at[i].0 == k {
+          break
+        }
+        &i += 1
+      }
+      if i == c {
+        yield bucket.at[i - 1].1
+        fatal_error() // Didn't contain `k`.
+      } else {
+        yield bucket.at[i].1
+      }
+    }
+  }
+}

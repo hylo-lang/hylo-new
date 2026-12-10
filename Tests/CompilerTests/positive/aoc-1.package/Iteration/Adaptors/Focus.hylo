@@ -1,0 +1,115 @@
+/// A value projecting a part `B` of an `A`.
+///
+/// This is the mutable counterpart of a transformation: where `map` produces new values, a lens
+/// exposes storage that already exists so that it can be modified in place.
+trait Lens<A, B> {
+  /// Projects the `B` part of `x` for in-place reading and mutation.
+  subscript focus(x: inout A) inout -> B
+}
+
+/// The parts of the elements of `Base` selected by `L`.
+struct FocusContext<Base, A, B, L> {
+  /// The address of a live `Base` mutable iteration context, accessible as `inout` for the
+  /// lifetime of `self`.
+  var base_ptr: Builtin.ptr
+
+  /// The address of a live `L: Lens<A, B>` (`subscript focus(x: inout A) inout -> B`), accessible
+  /// as `inout` for the lifetime of `self`.
+  var lens_ptr: Builtin.ptr
+
+  /// Creates an instance from the addresses of its base context and lens.
+  memberwise init
+
+  /// Projects a `FocusContext` adapting `base` with `lens`.
+  ///
+  /// Both `base` and `lens` remain borrowed `inout` for as long as the projected context is in
+  /// use.
+  public static subscript of(base: inout Base, lens: inout L) inout -> Self {
+    var s = Self(base_ptr: Builtin.address(of: base), lens_ptr: Builtin.address(of: lens))
+    yield &s
+  }
+
+  /// The underlying `Base` mutable iteration context.
+  public subscript base() inout -> Base {
+    yield &(self.base_ptr as* (inout Base))
+  }
+
+  /// The `L` lens projecting each element.
+  public subscript lens() inout -> L {
+    yield &(self.lens_ptr as* (inout L))
+  }
+}
+
+/// `FocusContext` is trivially deinitializable because it only holds non-owning pointers.
+given <Base, A, B, L> => FocusContext<Base, A, B, L> is Deinitializable {}
+
+/// A mutating predicate that projects a `B` from an `A` via `L` and passes it to `P`.
+struct FocusPredicate<A, B, L, P> {
+  /// The address of a live `L: Lens<A, B>` (`subscript focus(x: inout A) inout -> B`), accessible
+  /// as `inout` for the lifetime of `self`.
+  var lens_ptr: Builtin.ptr
+
+  /// The address of a live `P: MutatingCallable<B, Bool>` (`fun run(x: inout B) inout -> Bool`),
+  /// accessible as `inout` for the lifetime of `self`.
+  var p_ptr: Builtin.ptr
+
+  /// Creates an instance from the addresses of its lens and downstream predicate.
+  memberwise init
+
+  /// Projects a `FocusPredicate` projecting with `lens` before forwarding mutably to `p`.
+  ///
+  /// Both `lens` and `p` remain borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(lens: inout L, p: inout P) inout -> Self {
+    var s = Self(lens_ptr: Builtin.address(of: lens), p_ptr: Builtin.address(of: p))
+    yield &s
+  }
+
+  /// The `L` lens projecting each element.
+  public subscript lens() inout -> L {
+    yield &(self.lens_ptr as* (inout L))
+  }
+
+  /// The downstream `P` mutating predicate.
+  public subscript p() inout -> P {
+    yield &(self.p_ptr as* (inout P))
+  }
+}
+
+/// `FocusPredicate` is trivially deinitializable because it only holds non-owning pointers.
+given <A, B, L, P> => FocusPredicate<A, B, L, P> is Deinitializable {}
+
+/// `FocusPredicate` is a `MutatingCallable` from `A` to `Bool` when `L` projects `B` from `A` and
+/// `P` tests `B` mutably.
+given <A, B, L is Lens<A, B>, P is MutatingCallable<B, Bool>>
+  => FocusPredicate<A, B, L, P> is MutatingCallable<A, Bool>
+{
+  /// Projects the `B` part of `x` with `L` and returns the result of invoking `P` on that
+  /// projection.
+  fun run(x: inout A) inout -> Bool {
+    inout y = &(self.lens_ptr as* (inout L)).focus[&x]
+    return self.p[].run(&y)
+  }
+}
+
+/// `FocusContext` is a `MutableIterationContext<B>` when `Base` yields mutable `A`s and `L`
+/// projects `B` from `A`.
+given <A, B, Base is MutableIterationContext<A>, L is Lens<A, B>>
+  => FocusContext<Base, A, B, L> is MutableIterationContext<B>
+{
+  /// Feeds the `B` projection of each remaining element of the base context to `pred` until `pred`
+  /// returns `false` or the base context is exhausted.
+  fun run_while_mut<P is MutatingCallable<B, Bool>>(pred: inout P) inout -> IterationResult {
+    inout q = &FocusPredicate<A, B, L, P>.of[&(self.lens_ptr as* (inout L)), &pred]
+    return self.base[].run_while_mut(&q)
+  }
+}
+
+/// Focus adaptor for `MutableIterationContext`s.
+extension <E, C is MutableIterationContext<E>> C {
+
+  /// A traversal of the parts of the elements of `self` selected by `lens`.
+  subscript focus<B, L is Lens<E, B>>(lens: inout L) inout -> FocusContext<C, E, B, L> {
+    yield &FocusContext<C, E, B, L>.of[&self, &lens]
+  }
+
+}
