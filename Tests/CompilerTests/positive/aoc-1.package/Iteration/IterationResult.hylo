@@ -1,0 +1,21 @@
+/// The outcome of a traversal.
+struct IterationResult is Equatable & Deinitializable & Movable {
+
+  /// `true` iff the traversal visited every remaining element.
+  var value: Bool
+
+  memberwise init
+
+  /// The traversal was stopped by the predicate.
+  static fun incomplete() -> Self { .new(value: false) }
+
+  /// The traversal visited every remaining element.
+  static fun complete() -> Self { .new(value: true) }
+
+  fun is_complete() -> Bool { self.value.copy() }
+
+  fun is_incomplete() -> Bool { !self.value }
+
+  fun infix== (other: Self) -> Bool { self.value == other.value }
+
+}

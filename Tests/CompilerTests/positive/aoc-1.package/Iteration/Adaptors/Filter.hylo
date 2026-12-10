@@ -1,0 +1,167 @@
+/// The elements of `Base` satisfying `F`.
+struct FilterContext<Base, A, F> {
+  /// The address of a live `Base` iteration context, accessible as `inout` for the lifetime of
+  /// `self`.
+  var base_ptr: Builtin.ptr
+
+  /// The address of a live `F: Callable<A, Bool>` (`fun run(x: A) inout -> Bool`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var f_ptr: Builtin.ptr
+
+  /// Creates an instance from the addresses of its base context and filter predicate.
+  memberwise init
+
+  /// Projects a `FilterContext` adapting `base` with `f`.
+  ///
+  /// Both `base` and `f` remain borrowed `inout` for as long as the projected context is in use.
+  public static subscript of(base: inout Base, f: inout F) inout -> Self {
+    var s = Self(base_ptr: Builtin.address(of: base), f_ptr: Builtin.address(of: f))
+    yield &s
+  }
+
+  /// The underlying `Base` iteration context.
+  public subscript base() inout -> Base {
+    yield &(self.base_ptr as* (inout Base))
+  }
+
+  /// The `F` filter predicate.
+  public subscript f() inout -> F {
+    yield &(self.f_ptr as* (inout F))
+  }
+}
+
+/// `FilterContext` is trivially deinitializable because it only holds non-owning pointers.
+given <Base, A, F> => FilterContext<Base, A, F> is Deinitializable {}
+
+/// A predicate that forwards an element to `P` only if it satisfies `F`.
+struct FilterPredicate<A, F, P> {
+  /// The address of a live `F: Callable<A, Bool>` (`fun run(x: A) inout -> Bool`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var f_ptr: Builtin.ptr
+
+  /// The address of a live `P: Callable<A, Bool>` (`fun run(x: A) inout -> Bool`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var p_ptr: Builtin.ptr
+
+  /// Creates an instance from the addresses of its filter and downstream predicates.
+  memberwise init
+
+  /// Projects a `FilterPredicate` filtering with `f` before forwarding to `p`.
+  ///
+  /// Both `f` and `p` remain borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(f: inout F, p: inout P) inout -> Self {
+    var s = Self(f_ptr: Builtin.address(of: f), p_ptr: Builtin.address(of: p))
+    yield &s
+  }
+
+  /// The `F` filter predicate.
+  public subscript f() inout -> F {
+    yield &(self.f_ptr as* (inout F))
+  }
+
+  /// The downstream `P` predicate.
+  public subscript p() inout -> P {
+    yield &(self.p_ptr as* (inout P))
+  }
+}
+
+/// `FilterPredicate` is trivially deinitializable because it only holds non-owning pointers.
+given <A, F, P> => FilterPredicate<A, F, P> is Deinitializable {}
+
+/// `FilterPredicate` is a `Callable` from `A` to `Bool` when both `F` and `P` test `A`.
+given <A, F is Callable<A, Bool>, P is Callable<A, Bool>>
+  => FilterPredicate<A, F, P> is Callable<A, Bool>
+{
+  /// Returns `true` if `F` rejects `x`; otherwise returns the result of invoking `P` on `x`.
+  fun run(x: A) inout -> Bool {
+    if self.f[].run(x) {
+      return self.p[].run(x)
+    }
+    return true
+  }
+}
+
+/// `FilterContext` is an `IterationContext<A>` when `Base` yields `A`s and `F` tests `A`.
+given <A, Base is IterationContext<A>, F is Callable<A, Bool>>
+  => FilterContext<Base, A, F> is IterationContext<A>
+{
+  /// Feeds each remaining element of the base context that satisfies `F` to `pred` until `pred`
+  /// returns `false` or the base context is exhausted.
+  fun run_while<P is Callable<A, Bool>>(pred: inout P) inout -> IterationResult {
+    inout q = &FilterPredicate<A, F, P>.of[&(self.f_ptr as* (inout F)), &pred]
+    return self.base[].run_while(&q)
+  }
+}
+
+/// The mutable counterpart of `FilterPredicate`: the filter only reads the element.
+struct MutableFilterPredicate<A, F, P> {
+  /// The address of a live `F: Callable<A, Bool>` (`fun run(x: A) inout -> Bool`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var f_ptr: Builtin.ptr
+
+  /// The address of a live `P: MutatingCallable<A, Bool>` (`fun run(x: inout A) inout -> Bool`),
+  /// accessible as `inout` for the lifetime of `self`.
+  var p_ptr: Builtin.ptr
+
+  /// Creates an instance from the addresses of its filter and downstream predicates.
+  memberwise init
+
+  /// Projects a `MutableFilterPredicate` filtering with `f` before forwarding mutably to `p`.
+  ///
+  /// Both `f` and `p` remain borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(f: inout F, p: inout P) inout -> Self {
+    var s = Self(f_ptr: Builtin.address(of: f), p_ptr: Builtin.address(of: p))
+    yield &s
+  }
+
+  /// The `F` filter predicate.
+  public subscript f() inout -> F {
+    yield &(self.f_ptr as* (inout F))
+  }
+
+  /// The downstream `P` mutating predicate.
+  public subscript p() inout -> P {
+    yield &(self.p_ptr as* (inout P))
+  }
+}
+
+/// `MutableFilterPredicate` is trivially deinitializable because it only holds non-owning pointers.
+given <A, F, P> => MutableFilterPredicate<A, F, P> is Deinitializable {}
+
+/// `MutableFilterPredicate` is a `MutatingCallable` from `A` to `Bool` when `F` tests `A`
+/// immutably and `P` tests `A` mutably.
+given <A, F is Callable<A, Bool>, P is MutatingCallable<A, Bool>>
+  => MutableFilterPredicate<A, F, P> is MutatingCallable<A, Bool>
+{
+  /// Returns `true` if `F` rejects `x`; otherwise returns the result of invoking `P` on `&x`.
+  fun run(x: inout A) inout -> Bool {
+    if self.f[].run(x) {
+      return self.p[].run(&x)
+    }
+    return true
+  }
+}
+
+/// `FilterContext` is a `MutableIterationContext<A>` when `Base` is mutable and `F` tests `A`.
+given <A, Base is MutableIterationContext<A>, F is Callable<A, Bool>>
+  => FilterContext<Base, A, F> is MutableIterationContext<A>
+{
+  /// Feeds each remaining element of the base context that satisfies `F` to `pred` for in-place
+  /// mutation until `pred` returns `false` or the base context is exhausted.
+  fun run_while_mut<P is MutatingCallable<A, Bool>>(pred: inout P) inout -> IterationResult {
+    inout q = &MutableFilterPredicate<A, F, P>.of[&(self.f_ptr as* (inout F)), &pred]
+    return self.base[].run_while_mut(&q)
+  }
+}
+
+/// Filtering adaptor for `IterationContext`s.
+extension <E, C is IterationContext<E>> C {
+
+  /// A traversal of the elements of `self` satisfying `f`.
+  ///
+  /// The elements can be modified iff those of `self` can.
+  subscript filter<F is Callable<E, Bool>>(f: inout F) inout -> FilterContext<C, E, F> {
+    yield &FilterContext<C, E, F>.of[&self, &f]
+  }
+
+}

@@ -1,0 +1,13 @@
+/// A context that only exposes the immutable traversal of `C`, whose elements are `E`s.
+struct ReadOnly<C, E> {
+  var base: C
+  memberwise init
+}
+
+given <C is Deinitializable, E> => ReadOnly<C, E> is Deinitializable {}
+
+given <E, C is IterationContext<E>> => ReadOnly<C, E> is IterationContext<E> {
+  fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
+    self.base.run_while(&pred)
+  }
+}

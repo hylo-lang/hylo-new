@@ -1,0 +1,112 @@
+/// The first `remaining` elements of `Base`.
+struct TakeContext<Base, A> {
+  /// The address of a live `Base` iteration context, accessible as `inout` for the lifetime of
+  /// `self`.
+  var base_ptr: Builtin.ptr
+
+  /// The maximum number of elements remaining to be yielded.
+  var remaining: Int
+
+  /// Creates an instance from the address of its base context and the remaining element count.
+  memberwise init
+
+  /// Projects a `TakeContext` yielding at most `remaining` elements from `base`.
+  ///
+  /// `base` remains borrowed `inout` for as long as the projected context is in use.
+  public static subscript of(base: inout Base, remaining: Int) inout -> Self {
+    var s = Self(base_ptr: Builtin.address(of: base), remaining: remaining.copy())
+    yield &s
+  }
+
+  /// The underlying `Base` iteration context.
+  public subscript base() inout -> Base {
+    yield &(self.base_ptr as* (inout Base))
+  }
+}
+
+/// `TakeContext` is trivially deinitializable.
+given <Base, A> => TakeContext<Base, A> is Deinitializable {}
+
+/// A predicate that forwards at most `remaining` elements to `P` and records whether `P`
+/// declined.
+struct TakePredicate<A, P> {
+  /// The address of a live `Int` remaining count, accessible as `inout` for the lifetime of
+  /// `self`.
+  var remaining_ptr: Builtin.ptr
+
+  /// The address of a live `P: Callable<A, Bool>` (`fun run(x: A) inout -> Bool`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var p_ptr: Builtin.ptr
+
+  /// `true` iff `P` returned `false` for a visited element.
+  var declined: Bool
+
+  /// Creates an instance from the addresses of the remaining count and downstream predicate, and
+  /// an initial `declined` flag.
+  memberwise init
+
+  /// Projects a `TakePredicate` forwarding up to `remaining` elements to `p`.
+  ///
+  /// Both `remaining` and `p` remain borrowed `inout` for as long as the projected predicate is
+  /// in use.
+  public static subscript of(remaining: inout Int, p: inout P) inout -> Self {
+    var s = Self(
+      remaining_ptr: Builtin.address(of: remaining), p_ptr: Builtin.address(of: p),
+      declined: false)
+    yield &s
+  }
+
+  /// The remaining element count.
+  public subscript remaining() auto -> Int {
+    let { yield (self.remaining_ptr as* (let Int)) }
+    inout { yield &(self.remaining_ptr as* (inout Int)) }
+  }
+
+  /// The downstream `P` predicate.
+  public subscript p() inout -> P {
+    yield &(self.p_ptr as* (inout P))
+  }
+
+  /// Returns `true` iff `P` returned `false` for a visited element.
+  fun was_declined() inout -> Bool { self.declined.copy() }
+}
+
+/// `TakePredicate` is trivially deinitializable.
+given <A, P> => TakePredicate<A, P> is Deinitializable {}
+
+/// `TakePredicate` is a `Callable` from `A` to `Bool` when `P` tests `A`.
+given <A, P is Callable<A, Bool>> => TakePredicate<A, P> is Callable<A, Bool> {
+  /// Decrements the remaining count, invokes `P` on `x` (recording if it declines), and returns
+  /// `true` iff `P` accepted `x` and more elements remain to be taken.
+  fun run(x: A) inout -> Bool {
+    &self.remaining[] -= 1
+    if !self.p[].run(x) {
+      &self.declined = true
+      return false
+    }
+    return self.remaining[] > 0
+  }
+}
+
+/// `TakeContext` is an `IterationContext<A>` when `Base` yields `A`s.
+given <A, Base is IterationContext<A>> => TakeContext<Base, A> is IterationContext<A> {
+  /// Feeds up to `remaining` elements of the base context to `pred`, returning `.incomplete()`
+  /// iff `pred` declined an element.
+  fun run_while<P is Callable<A, Bool>>(pred: inout P) inout -> IterationResult {
+    if self.remaining <= 0 { return .complete() }
+    inout q = &TakePredicate<A, P>.of[&self.remaining, &pred]
+    _ = (self.base_ptr as* (inout Base)).run_while(&q)
+    if q.was_declined() { return .incomplete() }
+    return .complete()
+  }
+}
+
+/// Prefix adaptor for `IterationContext`s.
+extension <E, C is IterationContext<E>> C {
+
+  /// A traversal of the first `n` elements of `self`.
+  subscript take(n: Int) inout -> TakeContext<C, E> {
+    yield &TakeContext<C, E>.of[&self, n]
+  }
+
+}

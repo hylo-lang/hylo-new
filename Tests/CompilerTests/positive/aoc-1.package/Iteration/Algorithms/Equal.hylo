@@ -1,0 +1,99 @@
+/// An action comparing the element it visits with one stored elsewhere.
+struct EqualStep<E> {
+  /// The address of a live `E` element, accessible as `let` for the lifetime of `self`.
+  var lhs_ptr: Builtin.ptr
+
+  /// `true` iff the visited element was equal to the one at `lhs_ptr`.
+  var equal: Bool
+
+  /// Creates an instance from the address of the left-hand element and an initial `equal` flag.
+  memberwise init
+
+  /// Projects an `EqualStep` action comparing visited elements against `lhs`.
+  ///
+  /// `lhs` remains borrowed `let` for as long as the projected action is in use.
+  public static subscript of(lhs: let E) inout -> Self {
+    var s = Self(lhs_ptr: Builtin.address(of: lhs), equal: false)
+    yield &s
+  }
+
+  /// The `E` element to compare against.
+  public subscript lhs() -> E {
+    yield (self.lhs_ptr as* (let E))
+  }
+
+  /// Returns `true` iff the visited element was equal to the one at `lhs`.
+  fun is_equal() inout -> Bool { self.equal.copy() }
+}
+
+/// `EqualStep` is trivially deinitializable.
+given <E> => EqualStep<E> is Deinitializable {}
+
+/// `EqualStep` is a `Callable` from `E` to `Void` when `E` is `Equatable`.
+given <E is Equatable> => EqualStep<E> is Callable<E, Void> {
+  /// Sets `equal` to whether the element at `lhs` equals `x`.
+  fun run(x: E) inout -> Void {
+    &self.equal = self.lhs[] == x
+  }
+}
+
+/// A predicate accepting an element iff it is equal to the next one of another traversal.
+struct EqualPredicate<E, B> {
+  /// The address of a live `B: IterationContext<E>`, accessible as `inout` for the lifetime of
+  /// `self`.
+  var rhs_ptr: Builtin.ptr
+
+  /// Creates an instance from the address of the right-hand traversal.
+  memberwise init
+
+  /// Projects an `EqualPredicate` comparing visited elements against the next element of `rhs`.
+  ///
+  /// `rhs` remains borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(rhs: inout B) inout -> Self {
+    var s = Self(rhs_ptr: Builtin.address(of: rhs))
+    yield &s
+  }
+
+  /// The `B` traversal to advance and compare against.
+  public subscript rhs() inout -> B {
+    yield &(self.rhs_ptr as* (inout B))
+  }
+}
+
+/// `EqualPredicate` is trivially deinitializable.
+given <E, B> => EqualPredicate<E, B> is Deinitializable {}
+
+/// `EqualPredicate` is a `Callable` from `E` to `Bool` when `E` is `Equatable` and `B` is an
+/// `IterationContext<E>`.
+given <E is Equatable, B is IterationContext<E>> => EqualPredicate<E, B> is Callable<E, Bool> {
+  /// Advances the right-hand traversal by one element and returns `true` iff it had an element
+  /// equal to `x`.
+  fun run(x: E) inout -> Bool {
+    inout s = &EqualStep<E>.of[x]
+    if !self.rhs[].step(&s) { return false }
+    return s.is_equal()
+  }
+}
+
+/// Returns `true` iff the remaining elements of `a` and `b` are pairwise equal, consuming them
+/// up to the first difference.
+fun equal<E is Equatable, A is IterationContext<E>, B is IterationContext<E>>(
+  a: inout A, b: inout B
+) -> Bool {
+  inout p = &EqualPredicate<E, B>.of[&b]
+  if a.run_while(&p).is_incomplete() { return false }
+
+  // `a` is exhausted: the sequences are equal iff `b` is too.
+  var n = Ignore<E>()
+  return !b.step(&n)
+}
+
+/// Returns `true` iff `a` and `b` contain equal elements in the same order.
+fun equal_elements<
+  E is Equatable, C1 is IterationContext<E>, C2 is IterationContext<E>,
+  S1 is Iterable<C1>, S2 is Iterable<C2>
+>(a: S1, b: S2) -> Bool {
+  inout x = &S1.iterate[of: a]
+  inout y = &S2.iterate[of: b]
+  return equal(&x, &y)
+}
