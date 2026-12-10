@@ -2,6 +2,7 @@ import Driver
 import Foundation
 import FrontEnd
 import Interpreter
+import SwiftyLLVM
 import XCTest
 
 extension Program {

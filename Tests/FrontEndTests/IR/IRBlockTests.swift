@@ -1,4 +1,5 @@
 @testable import FrontEnd
+import Utilities
 import XCTest
 
 final class IRBlockTests: XCTestCase {

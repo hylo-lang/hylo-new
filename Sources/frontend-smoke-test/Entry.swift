@@ -1,6 +1,7 @@
 import Foundation
 import FrontEnd
 import StandardLibrary
+import Utilities
 
 /// A minimal test runner verifying that the compiler's front-end works.
 ///

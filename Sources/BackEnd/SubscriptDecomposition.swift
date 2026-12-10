@@ -1,5 +1,7 @@
 import FrontEnd
+import StableCollections
 import SwiftyLLVM
+import Utilities
 
 /// This file implements the bulk of the logic related to "subscript decomposition", which is a
 /// transformation governing the compilation of subscripts and subscript calls.

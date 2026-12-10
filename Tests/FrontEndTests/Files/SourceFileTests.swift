@@ -1,4 +1,5 @@
 import FrontEnd
+import Utilities
 import XCTest
 
 final class SourceFileTests: XCTestCase {

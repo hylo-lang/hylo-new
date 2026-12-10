@@ -6,7 +6,14 @@ import HostUtilities
 import Utilities
 import StableCollections
 import Subprocess
+import SwiftyLLVM
 import Testing
+
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
 
 /// `true` iff intermediate compilation artifacts shall be saved for successful tests.
 private let alwaysSaveArtifacts: Bool = false
@@ -388,7 +395,7 @@ struct CompilerTests {
   /// Collects the Hylo sources into `m`, and returns the C sources and expected diagnostics per
   /// Hylo source file.
   func collectSources(
-    input: TestDescription, m: inout Module
+    input: TestDescription, m: inout FrontEnd.Module
   ) throws -> (cSources: [URL], expectedDiagnostics: [FileName: String]) {
     var expectedDiagnostics: [FileName: String] = [:]
     var cSources: [URL] = []
@@ -425,7 +432,7 @@ struct CompilerTests {
   /// Compiles `m`, which is a module whose source have been parsed with `driver`, until `stage`,
   /// adding compilation artifacts to `artifacts`.
   private func compile(
-    _ m: Module.ID, until stage: Manifest.Stage, using driver: inout Driver,
+    _ m: FrontEnd.Module.ID, until stage: Manifest.Stage, using driver: inout Driver,
     withCSources cSources: [URL], accumulatingArtifactsInto artifacts: inout Artifacts,
     expectedArtifacts: SortedDictionary<ArtifactTag, String>,
     reportingFailuresTo log: inout FailureLog

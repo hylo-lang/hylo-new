@@ -9,7 +9,8 @@ import PackageDescription
 
 /// Settings common to all Swift targets.
 let commonSwiftSettings: [SwiftSetting] = [
-  .unsafeFlags(["-warnings-as-errors"])
+  .unsafeFlags(["-warnings-as-errors"]),
+  .enableUpcomingFeature("MemberImportVisibility"),
 ]
 
 let package = Package(

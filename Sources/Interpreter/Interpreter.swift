@@ -1,4 +1,7 @@
+import BigInt
 import FrontEnd
+import OrderedCollections
+import StableCollections
 import Utilities
 
 /// The position of an instruction in the program.
