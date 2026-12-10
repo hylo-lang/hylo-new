@@ -1,5 +1,7 @@
 @testable import Driver
+import OrderedCollections
 import SwiftyLLVM
+import Utilities
 import XCTest
 import FrontEnd
 

@@ -1,6 +1,7 @@
 import Driver
 import Foundation
 import FrontEnd
+import SwiftyLLVM
 import Testing
 import HostUtilities
 import Utilities

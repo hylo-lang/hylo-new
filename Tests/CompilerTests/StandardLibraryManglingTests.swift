@@ -1,4 +1,6 @@
 import Driver
+import OrderedCollections
+import SwiftyLLVM
 import Testing
 
 @testable import FrontEnd

@@ -1,4 +1,5 @@
 import FrontEnd
+import SwiftyLLVM
 import XCTest
 import Driver
 import StandardLibrary

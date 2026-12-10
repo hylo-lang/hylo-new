@@ -1,6 +1,8 @@
 import Archivist
 import Foundation
 import FrontEnd
+import OrderedCollections
+import Utilities
 import XCTest
 
 final class ProgramTests: XCTestCase {

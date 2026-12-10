@@ -1,6 +1,7 @@
 import BigInt
 import FrontEnd
 import OrderedCollections
+import StableCollections
 import SwiftyLLVM
 import Utilities
 

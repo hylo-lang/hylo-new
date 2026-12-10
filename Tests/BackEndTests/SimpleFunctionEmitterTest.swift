@@ -1,7 +1,9 @@
+import Algorithms
 import BackEnd
 import Driver
 import FrontEnd
 import HostUtilities
+import SwiftyLLVM
 import Utilities
 import XCTest
 
