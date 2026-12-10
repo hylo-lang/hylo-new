@@ -28,16 +28,16 @@ fun w<T>(let %p0: P<T>) let <: Deinitializable<S> {
 fun $implementation[Deinitializable.deinit for Self: S]<T>(let %p0: Deinitializable<Self>, sink %p1: Self, set %p2: Void) {
 %b0:
   %r0 = witness_table_capture %p0 at 0 as P<T>
-  %r1 = place_cast %p1 as sink S
-  %r2 = type_apply w.deinit<T>
+  %r1 = type_apply w.deinit<T>
+  %r2 = place_cast %p1 as sink S
   %r3 = access [let] %r0
-  %r4 = access [sink] %r1
+  %r4 = access [sink] %r2
   %r5 = access [set] %p2
-  %r6 = apply %r2(%r3, %r4) => %r5
+  %r6 = apply %r1(%r3, %r4) => %r5
   %r11 = end %r5
   %r10 = end %r4
   %r9 = end %r3
-  %r8 = end %r1
+  %r8 = end %r2
   %r7 = return
 }
 
