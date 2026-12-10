@@ -252,11 +252,15 @@ public struct TypeStore: Sendable {
     return u
   }
 
-  /// Returns `n` as the head of an implication having `lhs` on the left-hand side.
-  public mutating func introduce(
-    usings lhs: [AnyTypeIdentity], into n: AnyTypeIdentity
+  /// Returns `n` as the head of an implication having `us` on the left-hand side.
+  public mutating func introduce<S: Collection<AnyTypeIdentity>>(
+    usings us: S, into n: AnyTypeIdentity
   ) -> AnyTypeIdentity {
-    lhs.isEmpty ? n : demand(Implication(context: lhs, head: n)).erased
+    if us.isEmpty {
+      return n
+    } else {
+      return demand(Implication(context: Array(us), head: n)).erased
+    }
   }
 
   /// Returns `n` as the head of a universal type introducing `ps`.
@@ -505,7 +509,7 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `(P, [A...])` iff `n` has the form `P<A...>`.
+  /// Returns `(P, [A...])` iff `n` has the form `P<A...>` and `P` denotes a trait.
   public func seenAsTraitApplication<T: TypeIdentity>(
     _ n: T
   ) -> (concept: Trait.ID, arguments: TypeArguments)? {
@@ -516,7 +520,7 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `(P, [A...])` iff `n` has the form `P<A...>`.
+  /// Returns `(P, [A...])` iff `n` has the form `P<A...>` and `P` denotes a trait.
   public func seenAsTraitApplication(
     _ n: TypeApplication.ID
   ) -> (concept: Trait.ID, arguments: TypeArguments)? {
