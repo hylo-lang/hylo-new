@@ -3255,11 +3255,9 @@ internal struct IREmitter {
   /// whether it should apply membewise initialization or find an instance of `Deinitializable`.
   @discardableResult
   private mutating func _emitDeinitialize(_ s: TypedIRValue<AnyTypeIdentity>) -> Bool {
-    switch program.types.tag(of: s.type) {
-    case Tuple.self:
-      let u = program.types.castUnchecked(s.type, to: Tuple.self)
+    if let u = program.types.cast(s.type, to: Tuple.self) {
       return _emitDeinitializeParts(.init(s.value, instanceOf: u))
-    default:
+    } else {
       return _emitDeinitializeWhole(s)
     }
   }
@@ -3424,18 +3422,17 @@ internal struct IREmitter {
   /// This method implements part of `_emitDeinitialize(_:)`, covering memberwise deinitialization
   /// for instances of tuples.
   private mutating func _emitDeinitializeParts(_ s: TypedIRValue<Tuple.ID>) -> Bool {
-    // Is the tuple empty?
-    let (ms, _) = program.types.members(of: s.type)
-    if ms.isEmpty {
-      _assume_state(s.value, initialized: false)
-      return true
-    }
-
-    // Otherwise, deinitialize each element individually.
-    for (i, m) in ms.enumerated() {
+    // Deinitialize each element individually.
+    for (i, m) in program.types[s.type].enumerated() {
       let part = _subfield(s.value, at: [i])
       if !_emitDeinitialize(.init(part, instanceOf: m)) { return false }
     }
+
+    // Mark the whole deinitialized if it contains no element.
+    if program.types[s.type].isEmpty {
+      _assume_state(s.value, initialized: false)
+    }
+
     return true
   }
 
@@ -3504,9 +3501,10 @@ internal struct IREmitter {
       let u = program.types.substitute(a, in: program.types[t].projectee)
       properties.append(program.types.dealiased(u))
     }
-    let t = program.types.tuple(of: properties)
+
+    let t = program.types.demand(Tuple(properties))
     let x = _place_cast(s, as: .sink, t)
-    _ = _emitDeinitializeParts(.init(x, instanceOf: program.types.castUnchecked(t, to: Tuple.self)))
+    _ = _emitDeinitializeParts(.init(x, instanceOf: t))
   }
 
   /// Generates IR deinitializing each individual part of `s`, which is an instance of the type
