@@ -254,9 +254,7 @@ public struct Typer {
 
   /// Returns the types of the fields of `t`.
   private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity]? {
-    program.types.members(of: t).types.map { (u) in
-      program.types.dealiased(u)
-    }
+    program.types[t].map({ (u) in program.types.dealiased(u) })
   }
 
   /// Returns the types of the fields of `t` iff it is a struct or a tuple.
@@ -1632,7 +1630,7 @@ public struct Typer {
       elements.append(demand(OpaqueType.environment(.init(d))).erased)
     }
 
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Returns the declared type of `g` without checking.
@@ -1765,7 +1763,7 @@ public struct Typer {
   /// Returns the type used to represent an instance of the given case.
   public mutating func underlyingType(of d: EnumCaseDeclaration.ID) -> AnyTypeIdentity {
     let elements = declaredTypes(of: program[d].parameters, defaultConvention: .sink).map(\.type)
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Computes the types of the given context parameters, introducing them in order.
@@ -1893,14 +1891,7 @@ public struct Typer {
       return
     }
 
-    let (elements, isOpenEnded) = program.types.members(of: u)
-    guard !isOpenEnded else {
-      let m = program.format("tuple pattern cannot match open-ended value of type '%T'", [t])
-      report(.init(.error, m, at: program[p].site))
-      program[p.module].setType(.error, for: p)
-      return
-    }
-
+    let elements = program.types[u]
     guard program[p].elements.count == elements.count else {
       report(
         program.incompatibleTupleElementCount(
@@ -2152,7 +2143,7 @@ public struct Typer {
       switch integerConstant(a.value) {
       case .some(let i) where i >= 0:
         let x = program.types[t].inhabitant
-        let y = program.types.buffer(x, count: i)
+        let y = program.types.demand(any: Tuple(repeating: x, count: i))
         let z = demand(Metatype(inhabitant: y)).erased
         return context.obligations.assume(e, hasType: z, at: program[e].site)
       case .some:
@@ -2670,7 +2661,7 @@ public struct Typer {
       for e in es { ts.append(type(of: e, expecting: nil)) }
     }
 
-    let r = program.types.tuple(of: ts)
+    let r = program.types.demand(any: Tuple(ts))
     return context.obligations.assume(e, hasType: r, at: program[e].site)
 
     /// Returns the inferred type of `e`, possibly expected to have type `h`.
@@ -2678,11 +2669,10 @@ public struct Typer {
       context.withSubcontext(expectedType: h, { (ctx) in inferredType(of: e, in: &ctx) })
     }
 
-    /// Returns the elements of `context.expectedType` if it is a fixed-sized tuple.
-    func expectedTupleElements() -> [AnyTypeIdentity]? {
-      if let t = context.expectedType, let u = cast(type: t, to: Tuple.self) {
-        let (elements, isOpenEnded) = program.types.members(of: u)
-        return isOpenEnded ? nil : elements
+    /// Returns the elements of `context.expectedType` if it is a tuple.
+    func expectedTupleElements() -> Tuple? {
+      if let t = context.expectedType {
+        return program.types[t] as? Tuple
       } else {
         return nil
       }
@@ -2710,38 +2700,9 @@ public struct Typer {
     of e: TupleTypeExpression.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let s = program[e].elements.map({ (e) in evaluateTypeAscription(e) })
-
-    // Unit type?
-    if s.isEmpty {
-      assert(program[e].ellipsis == nil)
-      let t = metatype(of: Tuple.empty).erased
-      return context.obligations.assume(e, hasType: t, at: program[e].site)
-    }
-
-    // Variable-length tuple (i.e., `{T, ...U}`)?
-    else if program[e].ellipsis != nil {
-      // Ill-formed tuple type expressions should be caught during parsing.
-      assert(s.count >= 2)
-
-      let t = s.dropLast().reversed().reduce(s.last!) { (t, h) in
-        demand(Tuple.cons(head: h, tail: t)).erased
-      }
-
-      if program.types.tag(of: s.last!) != GenericParameter.self {
-        let m = program.format("open-ended tuple '%T' is uninhabited", [t])
-        report(.warning, m, about: e)
-      }
-
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
-
-    // Regular tuple type.
-    else {
-      let t = program.types.tuple(of: s)
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
+    let t = program.types.demand(any: Tuple(s))
+    let u = demand(Metatype(inhabitant: t)).erased
+    return context.obligations.assume(e, hasType: u, at: program[e].site)
   }
 
   /// Returns the inferred type of `e`.
@@ -3876,14 +3837,13 @@ public struct Typer {
   private mutating func builtinTupleConformance(_ c: Trait.ID, for t: Tuple.ID) -> Given {
     var members: [AnyTypeIdentity] = []
     var parameters: OrderedDictionary<AnyTypeIdentity, GenericParameter.ID> = [:]
-    for m in program.types.members(of: t).types {
+    for m in program.types[t] {
       let i = parameters.count
       let u = parameters[m].wrapIfEmpty(demand(GenericParameter.nth(i, .proper)))
       members.append(u.erased)
     }
 
-    let u = program.types.tuple(of: members)
-    return .tupleConformance(c, program.types.castUnchecked(u, to: Tuple.self))
+    return .tupleConformance(c, program.types.demand(Tuple(members)))
   }
 
   /// Returns the type of built-in given constructing evidences that `t` conforms to `c`.
@@ -3904,7 +3864,7 @@ public struct Typer {
     var seen = SortedSet<AnyTypeIdentity>()
     var ps: [GenericParameter.ID] = []
     var us: [AnyTypeIdentity] = []
-    for m in program.types.members(of: t).types where seen.insert(m).inserted {
+    for m in program.types[t] where seen.insert(m).inserted {
       let p = program.types.cast(m, to: GenericParameter.self)!
       ps.append(p)
       us.append(witnessType(for: m))

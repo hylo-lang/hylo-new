@@ -31,7 +31,7 @@ final class TypeLayoutTests: XCTestCase {
     XCTAssert(void.parts.isEmpty)
 
     let i8 = id(MachineType.i(8))
-    let justI8 = layout(p.types.tuple(of: [i8]))
+    let justI8 = layout(p.types.demand(Tuple([i8])).erased)
     XCTAssertEqual(justI8.size, 1)
     XCTAssertEqual(justI8.alignment, .bytes(1))
     XCTAssertEqual(justI8.parts, [.init(name: "0", type: .init(i8), offset: 0)])
@@ -40,9 +40,9 @@ final class TypeLayoutTests: XCTestCase {
   func testPairs() throws {
     let i8 = id(MachineType.i(8))
     let i64 = id(MachineType.i(64))
-    let i8i64 = layout(p.types.tuple(of: [i8, i64]))
+    let i8i64 = layout(p.types.demand(Tuple([i8, i64])).erased)
     XCTAssertEqual(i8i64.footprint, .init(alignment: .bytes(8), size: 9))
-    let i64i8 = layout(p.types.tuple(of: [i64, i8]))
+    let i64i8 = layout(p.types.demand(Tuple([i64, i8])).erased)
     XCTAssertEqual(i64i8.footprint, .init(alignment: .bytes(8), size: 9))
 
     XCTAssertEqual(
@@ -65,7 +65,7 @@ final class TypeLayoutTests: XCTestCase {
     let i16 = id(MachineType.i(16))
     let i32 = id(MachineType.i(32))
 
-    let i8i16i32 = layout(p.types.tuple(of: [i8, i16, i32]))
+    let i8i16i32 = layout(p.types.demand(Tuple([i8, i16, i32])).erased)
     XCTAssertEqual(i8i16i32.footprint, .init(alignment: .bytes(4), size: 7))
 
     XCTAssertEqual(
@@ -141,7 +141,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     let i8 = id(MachineType.i(8))
-    let i16Tuple = p.types.tuple(of: [id(MachineType.i(16))])
+    let i16Tuple = p.types.demand(Tuple([id(MachineType.i(16))])).erased
 
     XCTAssertEqual(optional.size, 3)
     XCTAssertEqual(optional.alignment, .bytes(2))
@@ -271,7 +271,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     let i8 = id(MachineType.i(8))
-    let i16Tuple = p.types.tuple(of: [id(MachineType.i(16))])
+    let i16Tuple = p.types.demand(Tuple([id(MachineType.i(16))])).erased
 
     XCTAssertEqual(optional.size, 3)
     XCTAssertEqual(optional.alignment, .bytes(2))
@@ -294,8 +294,8 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     let i16 = id(MachineType.i(16))
-    let tInner = p.types.tuple(of: [i16])
-    let tMiddle = p.types.tuple(of: [tInner])
+    let tInner = p.types.demand(Tuple([i16])).erased
+    let tMiddle = p.types.demand(Tuple([tInner])).erased
 
     XCTAssertEqual(t.size, 2)
     XCTAssertEqual(t.alignment, .bytes(2))

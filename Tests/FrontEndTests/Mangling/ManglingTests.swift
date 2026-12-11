@@ -151,8 +151,7 @@ final class ManglingTests: XCTestCase {
       ),
       "$<ExtensionDeclaration at": (
         ExtensionDeclaration.self,
-        "M0.#.extension <GenericParameterUser<...T>> "
-          + "(Void, GenericParameterUser<...T>, Void) where "
+        "M0.#.extension <GenericParameterUser<...T>> {Void, GenericParameterUser<...T>} where "
       ),
       ">.b": (
         VariableDeclaration.self, "M0.#.fun g: [Void]() let -> Void.$anonymous.b"
@@ -621,14 +620,12 @@ final class ManglingTests: XCTestCase {
   private func testTupleTypeMangling(program: inout Program) {
     let bool = program.standardLibraryType(.bool)
     let int = program.standardLibraryType(.int)
-    let t2 = Tuple.cons(head: bool.erased, tail: .void)
-    assertManglingOf(type: program.types.demand(t2).erased, in: program, is: "(Hylo.Bool, Void)")
 
-    let t3 = Tuple.cons(
-      head: bool.erased,
-      tail: program.types.demand(Tuple.cons(head: int.erased, tail: .void)).erased)
-    assertManglingOf(
-      type: program.types.demand(t3).erased, in: program, is: "(Hylo.Bool, Hylo.Int, Void)")
+    let t2 = program.types.demand(Tuple([bool.erased, .void]))
+    assertManglingOf(type: t2.erased, in: program, is: "{Hylo.Bool, Void}")
+
+    let t3 = program.types.demand(Tuple([bool.erased, int.erased, .void]))
+    assertManglingOf(type: t3.erased, in: program, is: "{Hylo.Bool, Hylo.Int, Void}")
   }
 
   /// Tests the mangling and demangling of type application types in `program`.

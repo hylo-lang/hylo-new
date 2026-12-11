@@ -489,22 +489,22 @@ extension BuiltinFunction {
     case .xor(let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .signedAdditionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedAdditionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .signedSubtractionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedSubtractionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .signedMultiplicationWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedMultiplicationWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .icmp(_, let t):
       return s.demand(Arrow(t, t, to: i1)).erased

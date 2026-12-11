@@ -88,13 +88,13 @@ fun S2.$<ConformanceDeclaration at synthesized-deinit-1:15.14>() let <: Deinitia
 
 fun $synthesized[Deinitializable.deinit for Self: S2](let %p0: Deinitializable<Self>, sink %p1: Self, set %p2: Void) {
 %b0:
-  %r0 = access [sink] %p1
-  %r1 = assume_state %r0 uninitialized
-  %r2 = end %r0
-  %r3 = access [set] %p2
-  %r4 = assume_state %r3 initialized
-  %r5 = end %r3
-  %r6 = return
+  %r1 = access [sink] %p1
+  %r2 = assume_state %r1 uninitialized
+  %r3 = end %r1
+  %r4 = access [set] %p2
+  %r5 = assume_state %r4 initialized
+  %r6 = end %r4
+  %r7 = return
 }
 
 fun S3.$<ConformanceDeclaration at synthesized-deinit-1:17.14>() let <: Deinitializable<S3> {
@@ -183,7 +183,7 @@ fun $synthesized[Deinitializable.deinit for Self: E0](sink %p0: E0, set %p1: Voi
   %r1 = switch %r0, %b1, %b2
 %b1:
   %r2 = case "a" of %p0
-  %r3 = place_cast %r2 as sink {Int}
+  %r3 = place_cast %r2 as sink Int[1]
   %r4 = subfield %r3 at 0 as Int
   %r5 = access [sink] %r4
   %r6 = assume_state %r5 uninitialized
@@ -191,7 +191,7 @@ fun $synthesized[Deinitializable.deinit for Self: E0](sink %p0: E0, set %p1: Voi
   %r8 = br %b3
 %b2:
   %r9 = case "b" of %p0
-  %r10 = place_cast %r9 as sink {Int}
+  %r10 = place_cast %r9 as sink Int[1]
   %r11 = subfield %r10 at 0 as Int
   %r12 = access [sink] %r11
   %r13 = assume_state %r12 uninitialized
@@ -215,13 +215,13 @@ fun E1.$<ConformanceDeclaration at synthesized-deinit-1:30.12>() let <: Deinitia
 
 fun $synthesized[Deinitializable.deinit for Self: E1](let %p0: Deinitializable<Self>, sink %p1: Self, set %p2: Void) {
 %b0:
-  %r0 = access [sink] %p1
-  %r1 = assume_state %r0 uninitialized
-  %r2 = end %r0
-  %r3 = access [set] %p2
-  %r4 = assume_state %r3 initialized
-  %r5 = end %r3
-  %r6 = return
+  %r1 = access [sink] %p1
+  %r2 = assume_state %r1 uninitialized
+  %r3 = end %r1
+  %r4 = access [set] %p2
+  %r5 = assume_state %r4 initialized
+  %r6 = end %r4
+  %r7 = return
 }
 
 fun E2.$<ConformanceDeclaration at synthesized-deinit-1:32.12>() let <: Deinitializable<E2> {
@@ -240,7 +240,7 @@ fun $synthesized[Deinitializable.deinit for Self: E2](let %p0: Deinitializable<S
   %r2 = switch %r1, %b1, %b2
 %b1:
   %r3 = case "a" of %r0
-  %r4 = place_cast %r3 as sink {S0}
+  %r4 = place_cast %r3 as sink S0[1]
   %r5 = subfield %r4 at 0 as S0
   %r6 = alloca Void, #preferred
   %r7 = access [sink] %r5
@@ -254,7 +254,7 @@ fun $synthesized[Deinitializable.deinit for Self: E2](let %p0: Deinitializable<S
   %r12 = br %b3
 %b2:
   %r13 = case "b" of %r0
-  %r14 = place_cast %r13 as sink {S1}
+  %r14 = place_cast %r13 as sink S1[1]
   %r15 = subfield %r14 at 0 as S1
   %r16 = alloca Void, #preferred
   %r17 = access [sink] %r15

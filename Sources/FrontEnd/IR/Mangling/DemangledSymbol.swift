@@ -308,11 +308,8 @@ internal indirect enum DemangledType: Hashable, Sendable {
   /// A trait type.
   case traitType(DemangledEntity)
 
-  /// A tuple type with at least one element.
-  case tupleConsType(DemangledType, DemangledType)
-
-  /// An empty tuple type.
-  case tupleEmptyType
+  /// A tuple type.
+  case tupleType([DemangledType])
 
   /// A type alias type.
   case typeAlias(declaration: DemangledEntity, aliasee: DemangledType)
@@ -409,9 +406,8 @@ extension DemangledType: CustomStringConvertible {
     case .traitType(let e):
       return e.description
 
-    case .tupleConsType, .tupleEmptyType:
-      let ts = tupleAsList()
-      return if let t = ts.uniqueElement { "(\(t),)" } else { "(\(list: ts))" }
+    case .tupleType(let ms):
+      return if let m = ms.uniqueElement { "{\(m),}" } else { "{\(list: ms)}" }
 
     case .typeAlias(let declaration, let aliasee):
       return "typealias \(declaration) = \(aliasee)"
@@ -424,18 +420,6 @@ extension DemangledType: CustomStringConvertible {
 
     case .universalType(let parameters, let head):
       return "<\(list: parameters)> \(head)"
-    }
-  }
-
-  /// If `self` is a tuple type, returns its components. Otherwise, returns `[self]`.
-  private func tupleAsList() -> [DemangledType] {
-    switch self {
-    case .tupleConsType(let head, let tail):
-      return [head] + tail.tupleAsList()
-    case .tupleEmptyType:
-      return []
-    default:
-      return [self]
     }
   }
 

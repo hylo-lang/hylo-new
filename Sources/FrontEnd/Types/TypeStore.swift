@@ -77,7 +77,7 @@ public struct TypeStore: Sendable {
     switch t {
     case is ErrorType:
       return AnyTypeIdentity.error
-    case let u as Tuple where u == .empty:
+    case let u as Tuple where u == .init():
       return AnyTypeIdentity.void
     case let u as UniversalType where isNever(u):
       return AnyTypeIdentity.never
@@ -343,74 +343,6 @@ public struct TypeStore: Sendable {
 
     let result = introduce(parameters: qs, into: renamed)
     return castUnchecked(result)
-  }
-
-  /// Returns the canonical representation of a tuple containing the given elements.
-  ///
-  /// The result is `.void` if `elements` is empty. Otherwise, it is an instance of `Tuple`.
-  public mutating func tuple<S: Sequence>(
-    of elements: S
-  ) -> AnyTypeIdentity where S.Element: TypeIdentity{
-    var result = demand(Tuple.empty)
-    for e in elements.reversed() {
-      result = demand(Tuple.cons(head: e.erased, tail: result.erased))
-    }
-    return result.erased
-  }
-
-  /// Returns the canonical representation of a tuple of `count` instances of `element`.
-  ///
-  /// The result of `buffer(t, count: n)` is the same as the result of calling `tuple(of:)` with a
-  /// sequence `n` identical types. The result is `.void` if `count` is equal to 0. Otherwise, it
-  /// is an instance of `Tuple`.
-  public mutating func buffer(_ element: AnyTypeIdentity, count: Int) -> AnyTypeIdentity {
-    if count == 0 {
-      return .void
-    } else {
-      var result = demand(Tuple.empty)
-      for _ in 0 ..< count {
-        result = demand(Tuple.cons(head: element, tail: result.erased))
-      }
-      return result.erased
-    }
-  }
-
-  /// Returns `(types, isOpenEnded)` where `types` contains the members of `t` and `isOpenEnded` is
-  /// `true` iff `t` is open-ended.
-  ///
-  /// A tuple is open-ended if it is of the form `.cons(A, B)` where `B` is not a tuple or `B` is
-  /// an open-ended tuple.
-  public func members(of t: Tuple.ID) -> (types: [AnyTypeIdentity], isOpenEnded: Bool) {
-    var result: [AnyTypeIdentity] = []
-
-    var s = t
-    while case .cons(let a, let b) = self[s] {
-      result.append(a)
-      if let u = cast(b, to: Tuple.self) {
-        s = u
-      } else {
-        return (result.appending(b), isOpenEnded: true)
-      }
-    }
-
-    assert(self[s] == .empty)
-    return (result, isOpenEnded: false)
-  }
-
-  /// Returns the `i`-th member of `t`, if any.
-  public func member(_ i: consuming Int, of t: Tuple.ID) -> AnyTypeIdentity? {
-    var s = t
-    while case .cons(let a, let b) = self[s] {
-      if i == 0 {
-        return a
-      } else if let u = cast(b, to: Tuple.self) {
-        i -= 1
-        s = u
-      } else {
-        return nil
-      }
-    }
-    return nil
   }
 
   /// Assuming `a` identifies the (possibly polymorphic) type of a callable abstraction with an
@@ -691,7 +623,7 @@ public struct TypeStore: Sendable {
     }
 
     let output = if returnTypeIncludesUpdates {
-      tuple(of: updates.appending(self[n].output)).erased
+      demand(any: Tuple(updates.appending(self[n].output)))
     } else {
       self[n].output
     }
@@ -740,7 +672,7 @@ public struct TypeStore: Sendable {
       case AnyTypeIdentity.error:
         ErrorType()
       case AnyTypeIdentity.void:
-        Tuple.empty
+        Tuple()
       case AnyTypeIdentity.never:
         UniversalType(parameters: [alpha], head: alpha.erased)
       case _ where n.isVariable:
@@ -1150,13 +1082,9 @@ public struct TypeStore: Sendable {
     _ lhs: Tuple, _ rhs: Tuple, extending ss: inout SubstitutionTable,
     handlingCoercionsWith areCoercible: CoercionHandler
   ) -> Bool {
-    switch (lhs, rhs) {
-    case (.cons(let la, let lb), .cons(let ra, let rb)):
-      return unifiable(la, ra, extending: &ss, handlingCoercionsWith: areCoercible)
-        && unifiable(lb, rb, extending: &ss, handlingCoercionsWith: areCoercible)
-    default:
-      return false
-    }
+    unifiable(
+      lhs, rhs, extending: &ss,
+      by: { (a, b, s) in unifiable(a, b, extending: &s, handlingCoercionsWith: areCoercible) })
   }
 
   /// Returns `true` if `lhs` and `rhs` are unifiable.
