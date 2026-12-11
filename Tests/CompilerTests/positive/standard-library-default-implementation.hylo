@@ -1,0 +1,26 @@
+// `Equatable.infix!=` has a default implementation, which is defined in the standard library.
+// This test exercises the use of that implementation by a conformance declared in another module.
+
+struct S {
+  var v: Int
+  memberwise init
+}
+
+given S is Deinitializable {}
+
+given S is Equatable {
+  fun infix== (other: Self) -> Bool { self.v == other.v }
+}
+
+@inline(never)
+fun differ<T is Equatable>(x: T, y: T) -> Bool {
+  x != y
+}
+
+public fun main() {
+  let a = S(v: 1)
+  let b = S(v: 2)
+  precondition(differ(a, b))
+  precondition(a != b)
+  precondition(!differ(a, a))
+}

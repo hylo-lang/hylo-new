@@ -485,9 +485,13 @@ public struct Program: Sendable {
   /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
   /// it are public. Note that the scope of an extension is always public. A conformance declared
   /// along with a type (e.g., `struct A is P {}`) has no modifiers; it is visible iff the type is.
+  /// Likewise, the members of a trait have no modifiers and are as visible as the trait.
   public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
     // Is `d` explicitly exposed?
     if (annotation("exposed", appliedTo: d) != nil) { return true }
+
+    // The requirements of a trait and their default implementations are as visible as the trait.
+    if let t = parent(containing: d, as: TraitDeclaration.self) { return isExposed(t) }
 
     // A conformance declared along with a type is as visible as that type.
     if let c = cast(d, to: ConformanceDeclaration.self), self[c].isAdjunct {
