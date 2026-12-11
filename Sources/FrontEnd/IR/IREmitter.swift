@@ -44,37 +44,108 @@ internal struct IREmitter {
     for f in program[module].ir.functions.values.indices {
       guard case .synthesized(let d, let a) =  program[module].ir[f].name else { continue }
 
+      // `f` is the implementation a trait requirement. The first parameter of `f` witnesses the
+      // conformance of the operation's receiver (i.e., `self` in sources) to the trait defining
+      // the requirement whereas the receiver is the second operator.
       switch d {
       case program.standardLibraryDeclaration(.deinitializableDeinit):
-        // The first parameter of `f` is a witness of `Deinitializable` and the second parameter is
-        // the instance to deinitialize.
         implementSynthesizedDeinitializer(f, deinitializing: .parameter(1), instantiatedWith: a)
-
       case program.standardLibraryDeclaration(.movableTakeValueSet):
         implementSynthesizedTakeValue(f, for: a)
-
       case program.standardLibraryDeclaration(.movableTakeValueInout):
         implementSynthesizedTakeValue(f, for: a)
-
       case program.standardLibraryDeclaration(.copyableCopy):
         implementSynthesizedCopy(f, for: a)
-
       default:
         continue // TODO
       }
     }
   }
 
+  /// Generates the body of `f`, which is a synthetic implementation deinitializing `s`, whose type
+  /// has been instantiated with `a`.
+  ///
+  /// The object to deinitialize is either a tuple or an instance of some struct or enum `T` bound
+  /// to `s`, which is a parameter of `f`. In the latter case, the declaration of `T` is visible
+  /// from `self.module` and, if it is generic, `a` contains the type arguments with which it has
+  /// been instantiated.
+  private mutating func implementSynthesizedDeinitializer(
+    _ f: IRFunction.ID, deinitializing s: IRValue, instantiatedWith a: TypeArguments
+  ) {
+    // Nothing to do if the function has already been defined.
+    if program[module].ir[f].isDefined { return }
 
-  /// Generates the body of `f` to copy the value at `%p1` to `%p2`.
+    // Otherwise, generate an implementation.
+    defining(f, at: program[module].ir[f].anchor) { (me) in
+      me._emitDeinitializeMemberwise(s, instantiatedWith: a)
+      me._return()
+    }
+  }
+
+  /// Generates the body of `f`, which is a synthetic implementation moving an instance of a type
+  /// that has been instantiated with `a`.
   ///
   /// `f` is a function with the following signature:
+  ///
+  ///     fun take_value(
+  ///       let %p0: Movable<Self>, // witness of `Movable`
+  ///       {set|inout} %p1: Self,  // target
+  ///       sink %p2: Self,         // source
+  ///       set %p3: Void
+  ///     )
+  ///
+  /// The source is either a tuple or an instance of some struct or enum `T`. In the latter case,
+  /// the declaration of `T` is visible from `self.module` and, if it is generic, `a` contains the
+  /// type arguments with which it has been instantiated.
+  private mutating func implementSynthesizedTakeValue(_ f: IRFunction.ID, for a: TypeArguments) {
+    let ps = program[module].ir[f].signature.termParameters
+    assert(ps.count == 4)
+    assert(ps[1].type == ps[2].type, "source and destination types must equal")
+
+    // Nothing to do if the function has already been defined.
+    if program[module].ir[f].isDefined { return }
+
+    defining(f, at: program[module].ir[f].anchor) { (me) in
+      // `%p1` and `%p2` are typed by `Self`; cast them to the more specific type `t`, which
+      // instructions emitted below expect as the type of their operands.
+      let t = me.program.types.substitute(a, in: ps[1].type)
+      let source = me._place_cast(.parameter(2), as: .sink, t)
+      let target = me._place_cast(.parameter(1), as: ps[1].access, t)
+
+      let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
+      switch me.program.types.tag(of: base) {
+      case Struct.self:
+        let r = me.program.types[me.program.types.castUnchecked(base, to: Struct.self)].declaration
+        me._emitMoveParts(
+          ps[1].access, source, to: target, instanceOf: r, instantiatedWith: arguments)
+      case Tuple.self:
+        let u = me.program.types.castUnchecked(base, to: Tuple.self)
+        me._emitMoveParts(
+          ps[1].access, .init(source, instanceOf: u), to: target)
+      default:
+        unimplemented(
+          "synthetic implementation of 'Movable.take_value(:)' for '\(me.program.show(t))'")
+      }
+
+      me._assume_state(me.currentFunction.returnRegister!, initialized: true)
+      me._return()
+    }
+  }
+
+  /// Generates the body of `f`, which is a synthetic implementation copying an instance of a type
+  /// that has been instantiated with `a`.
+  ///
+  /// `f` is a function with the following signature:
+  ///
   ///     fun $synthesized[Copyable.copy for Self: X](
   ///       let %p0: Copy<Self>, // `Copyable` witness, containing a captured Movable<Self>.
   ///       let %p1: Self,       // source
-  ///       set %p2: Self        // destination
+  ///       set %p2: Self        // target
   ///     )
-  /// - Requires: `Self` is an abstract type, as prescribed by the requirement's interface.
+  ///
+  /// The source is either a tuple or an instance of some struct or enum `T`. In the latter case,
+  /// the declaration of `T` is visible from `self.module` and, if it is generic, `a` contains the
+  /// type arguments with which it has been instantiated.
   private mutating func implementSynthesizedCopy(_ f: IRFunction.ID, for a: TypeArguments) {
     let ps = program[module].ir[f].signature.termParameters
     assert(ps.count == 3)
@@ -88,216 +159,21 @@ internal struct IREmitter {
       // instructions emitted below expect as the type of their operands.
       let t = me.program.types.substitute(a, in: ps[1].type)
       let source = me._place_cast(.parameter(1), as: .let, t)
-      let destination = me._place_cast(.parameter(2), as: .set, t)
+      let target = me._place_cast(.parameter(2), as: .set, t)
 
       let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
       switch me.program.types.tag(of: base) {
       case Struct.self:
         let r = me.program.types[me.program.types.castUnchecked(base, to: Struct.self)].declaration
-        me._emitCopyMemberwise(
-          source: source, destination: destination, instanceOf: r, instantiatedWith: arguments)
-      case Enum.self:
-        // TODO
-        me.report(me.program.noSyntheticImplementationYet(
-          of: "Copyable.copy(:)", for: t, at: me.program.span(me.currentAnchor)))
-        me._emitTrap()
+        me._emitCopyParts(source, to: target, instanceOf: r, instantiatedWith: arguments)
       case Tuple.self:
         let u = me.program.types.castUnchecked(base, to: Tuple.self)
-        me._emitCopyMemberwise(source: source, destination: destination, instanceOf: u)
+        me._emitCopyParts(.init(source, instanceOf: u), to: target)
       default:
         unimplemented(
           "synthetic implementation of 'Movable.take_value(:)' for '\(me.program.show(t))'")
       }
 
-      me._return()
-    }
-  }
-
-  /// Generates the body of `f` to move the value of its `%p2` to its `%p1`.
-  ///
-  /// `f` is a function with the following signature:
-  ///     fun take_value(
-  ///       let %p0: Movable<Self>, // witness of `Movable`
-  ///       {set|inout} %p1: Self,  // destination
-  ///       sink %p2: Self,         // source
-  ///       set %p3: Void
-  ///     )
-  /// - Requires: `Self` is an abstract type, as prescribed by the requirement's interface.
-  private mutating func implementSynthesizedTakeValue(_ f: IRFunction.ID, for a: TypeArguments) {
-    let ps = program[module].ir[f].signature.termParameters
-    assert(ps.count == 4)
-    assert(ps[1].type == ps[2].type, "source and destination types must equal")
-
-    // Nothing to do if the function has already been defined.
-    if program[module].ir[f].isDefined { return }
-
-    defining(f, at: program[module].ir[f].anchor) { (me) in
-      /// The destination parameter.
-      let d = ps[1]
-
-      // `%p1` and `%p2` are typed by `Self`; cast them to the more specific type `t`, which
-      // instructions emitted below expect as the type of their operands.
-      let t = me.program.types.substitute(a, in: d.type)
-      let source = me._place_cast(.parameter(2), as: .sink, t)
-      let destination = me._place_cast(.parameter(1), as: d.access, t)
-
-      let (base, arguments) = me.program.types.seenAsBaseTypeApplication(t)
-      switch me.program.types.tag(of: base) {
-      case Struct.self:
-        let r = me.program.types[me.program.types.castUnchecked(base, to: Struct.self)].declaration
-        me._emitTakeValueMemberwise(
-          source: source, destination: destination, instanceOf: r,
-          instantiatedWith: arguments, access: d.access)
-      case Enum.self:
-        // TODO
-        me.report(me.program.noSyntheticImplementationYet(
-          of: "Movable.take_value(:)", for: t, at: me.program.span(me.currentAnchor)))
-        me._emitTrap()
-      case Tuple.self:
-        let u = me.program.types.castUnchecked(base, to: Tuple.self)
-        me._emitTakeValueMemberwise(
-          source: source, destination: destination, instanceOf: u, access: d.access)
-      default:
-        unimplemented(
-          "synthetic implementation of 'Movable.take_value(:)' for '\(me.program.show(t))'")
-      }
-
-      me._assume_state(me.currentFunction.returnRegister!, initialized: true)
-      me._return()
-    }
-  }
-
-  /// Generates the IR to copy the tuple at `source` to `destination` memberwise.
-  private mutating func _emitCopyMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: Tuple.ID
-  ) {
-    if program.types[d] == .empty {
-      _emitCopyEmptyInstance()
-    } else {
-      // TODO
-      report(program.noSyntheticImplementationYet(
-        of: "Copyable.copy(:)", for: d, at: program.span(currentAnchor)))
-      _emitTrap()
-    }
-  }
-
-  /// Generates IR to copy each member of the struct at `source` to its corresponding place in
-  /// `destination`.
-  ///
-  /// - Requires: `source` and `destination` are instances of the same struct.
-  private mutating func _emitCopyMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: StructDeclaration.ID,
-    instantiatedWith a: TypeArguments
-  ) {
-    var isEmpty = true
-    program.forEachStoredProperty(of: d) { (member, _) in
-      isEmpty = false
-      let t = program.dealiasedType(assignedTo: member, assuming: RemoteType.self)
-      let u = program.types.substitute(a, in: program.types[t].projectee)
-
-      // Require a conformance to `Hylo.Copyable`.
-      guard let w = conformanceWitness(of: u, is: .copyable) else {
-        _emitTrap()
-        return
-      }
-
-      let s = _property(.init(member), of: source, as: u)
-      let d = _property(.init(member), of: destination, as: u)
-
-      // Is the source trivially copyable?
-      if program.isTransitivelySyntheticConformance(w) {
-        let x0 = _access([.let], from: s)
-        let x1 = _access([.set], from: d)
-        _memory_copy(x0, to: x1)
-        _end(IRAccess.self, openedBy: x1)
-        _end(IRAccess.self, openedBy: x0)
-        return
-      }
-
-      let requirement = program.standardLibraryDeclaration(.copyableCopy)
-      let table = _emit(witness: w)
-      let interface = program.withTyper(typing: module, { (tp) in
-        tp.typeOfInterface(presenting: requirement)
-      })
-
-      let f = _implementation(requirement, in: table, as: interface)
-      let i = _access([.let], from: f)
-      _apply(i, [table, s], into: d, argumentAccesses: .formAndClose)
-      _end(IRAccess.self, openedBy: i)
-    }
-
-    if isEmpty {
-      _emitCopyEmptyInstance()
-    }
-  }
-
-  /// Generates the IR to copy an instance without any stored part from `%p1` to `%p2`.
-  private mutating func _emitCopyEmptyInstance() {
-    _assume_state(.parameter(2), initialized: true)
-  }
-
-  /// Generates the IR to move the tuple at `source` to `destination` member-wise.
-  private mutating func _emitTakeValueMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: Tuple.ID, access: AccessEffect
-  ) {
-    if program.types[d] == .empty {
-      _emitTakeValueOfEmptyInstance(access: access)
-    } else {
-      // TODO
-      report(program.noSyntheticImplementationYet(
-        of: "Movable.take_value(:)", for: d, at: program.span(currentAnchor)))
-      _emitTrap()
-    }
-  }
-
-  /// Generates the IR to move the struct instance at `source` to `destination` member-wise.
-  ///
-  /// - Requires: `source` and `destination` are instances of the same struct.
-  private mutating func _emitTakeValueMemberwise(
-    source: IRValue, destination: IRValue, instanceOf d: StructDeclaration.ID,
-    instantiatedWith a: TypeArguments, access: AccessEffect
-  ) {
-    var isEmpty = true
-    program.forEachStoredProperty(of: d) { (m, _) in
-      let t = program.dealiasedType(assignedTo: m, assuming: RemoteType.self)
-      let u = program.types.substitute(a, in: program.types[t].projectee)
-      let s = _property(DeclarationIdentity(m), of: source, as: u)
-      let d = _property(DeclarationIdentity(m), of: destination, as: u)
-      _move(s, to: d)
-      isEmpty = false
-    }
-
-    if isEmpty {
-      _emitTakeValueOfEmptyInstance(access: access)
-    }
-  }
-
-  /// Generates the IR to move an instance without any stored part from `%p2` to `%p1`, which is
-  /// passed with `access`.
-  private mutating func _emitTakeValueOfEmptyInstance(access: AccessEffect) {
-    if access == .set {
-      _assume_state(.parameter(1), initialized: true)
-    } else {
-      // `%p1` is already initialized (it's an `inout` parameter).
-    }
-    _assume_state(.parameter(2), initialized: false)
-  }
-
-  /// Generates the body of `f`, which is a synthetic implementation of `Deinitializable.deinit`
-  /// deinitializing `s`, whose type has been instantiated with `a`.
-  ///
-  /// The object to deinitialize is an instance of some struct or enum `T` bound to `s`, which is
-  /// a parameter of `f`. The declaration of `T` is visible from `self.module`. If it is generic,
-  /// then `a` contains the type arguments with which it has been instantiated.
-  private mutating func implementSynthesizedDeinitializer(
-    _ f: IRFunction.ID, deinitializing s: IRValue, instantiatedWith a: TypeArguments
-  ) {
-    // Nothing to do if the function has already been defined.
-    if program[module].ir[f].isDefined { return }
-
-    // Otherwise, generate an implementation.
-    defining(f, at: program[module].ir[f].anchor) { (me) in
-      me._emitDeinitializeMemberwise(s, instantiatedWith: a)
       me._return()
     }
   }
@@ -3532,7 +3408,7 @@ internal struct IREmitter {
     insertionContext.point = .end(of: end)
   }
 
-  /// Generates IR for move-initializing or move-assigning `target` with `source`.
+  /// Generates IR move-initializing or move-assigning `target` with `source`.
   ///
   /// `source` computes the address of some value and `target` computes the address of some storage
   /// capable of holding that value without any conversion.
@@ -3558,7 +3434,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates IR for move-initializing or move-assigning `target` with `source`.
+  /// Generates IR move-initializing or move-assigning `target` with `source`.
   ///
   /// `source` computes the address of some value instance and `target` computes the address of
   /// some storage capable of holding that value without any conversion.
@@ -3572,9 +3448,9 @@ internal struct IREmitter {
   /// An error is reported at the current anchor if no such conformance can be resolved in the
   /// scope of that anchor and a call to `Builtin.trap` is generated.
   private mutating func _emitMove(
-    _ k: AccessEffect, _ source: IRValue, to target: IRValue
+    _ semantics: AccessEffect, _ source: IRValue, to target: IRValue
   ) {
-    assert((k == .set) || (k == .inout))
+    assert((semantics == .set) || (semantics == .inout))
     assert(currentFunction.isPlace(source))
     assert(currentFunction.isPlace(target))
 
@@ -3602,7 +3478,7 @@ internal struct IREmitter {
       return
     }
 
-    let requirement = program.movableTakeValue(access: k)
+    let requirement = program.movableTakeValue(access: semantics)
     let table = _emit(witness: w)
     let interface = program.withTyper(typing: module) { (tp) in
       tp.typeOfInterface(presenting: requirement)
@@ -3615,15 +3491,134 @@ internal struct IREmitter {
     _end(IRAccess.self, openedBy: x1)
   }
 
-  /// Inserts IR for move-initializing or assigning `target` with `value`, which is an instance of
-  /// a built-in machine type.
-  private mutating func _emitMoveBuiltin(_ value: IRValue, to target: IRValue) {
+  /// Generates IR move-initializing or move-assigning `target` with `source`, which is an instance
+  /// of a built-in machine type.
+  ///
+  /// The value of `semantics` defines the type of move to emit:
+  /// - `.set` emits move-initialization, assuming `target` is uninitialized.
+  /// - `.inout` emits move-assignment, assuming `target` is initialized.
+  private mutating func _emitMoveBuiltin(_ source: IRValue, to target: IRValue) {
     let x0 = _access([.set], from: target)
-    let x1 = _access([.sink], from: value)
+    let x1 = _access([.sink], from: source)
     let x2 = _load(x1)
     _store(x2, to: x0)
     _end(IRAccess.self, openedBy: x1)
     _end(IRAccess.self, openedBy: x0)
+  }
+
+  /// Generates IR move-initializing or move-assigning each individual part of `target` with the
+  /// corresponding part of `source`.
+  ///
+  /// The semantics of this method are the same as that of `_emitMove`.
+  private mutating func _emitMoveParts(
+    _ semantics: AccessEffect, _ source: TypedIRValue<Tuple.ID>, to target: IRValue
+  ) {
+    unimplemented(
+      if: !program.types[source.type].isEmpty,
+      "synthetic implementation of 'Movable.take_value(:)' for '\(program.show(source.type))'")
+    _emitMoveEmpty(semantics, source.value, to: target)
+  }
+
+  /// Generates IR move-initializing or move-assigning each individual part of `target` with the
+  /// corresponding part of `source`, which is an instance of type declared by `d`, whose type
+  /// parameters are assigned in `a`.
+  ///
+  /// The value of `semantics` defines the type of move to emit:
+  /// - `.set` emits move-initialization, assuming `target` is uninitialized.
+  /// - `.inout` emits move-assignment, assuming `target` is initialized.
+  private mutating func _emitMoveParts(
+    _ semantics: AccessEffect, _ source: IRValue, to target: IRValue,
+    instanceOf d: StructDeclaration.ID, instantiatedWith a: TypeArguments
+  ) {
+    var isEmpty = true
+    program.forEachStoredProperty(of: d) { (m, _) in
+      let t = program.dealiasedType(assignedTo: m, assuming: RemoteType.self)
+      let u = program.types.substitute(a, in: program.types[t].projectee)
+      let s = _property(DeclarationIdentity(m), of: source, as: u)
+      let d = _property(DeclarationIdentity(m), of: target, as: u)
+      _move(s, to: d)
+      isEmpty = false
+    }
+
+    if isEmpty {
+      _emitMoveEmpty(semantics, source, to: target)
+    }
+  }
+
+  /// Generates IR move-initializing or move-assigning `source` with `target`, which is an instance
+  /// of zero-sized type.
+  ///
+  /// The value of `semantics` defines the type of move to emit:
+  /// - `.set` emits move-initialization, assuming `target` is uninitialized.
+  /// - `.inout` emits move-assignment, assuming `target` is initialized.
+  private mutating func _emitMoveEmpty(
+    _ semantics: AccessEffect, _ source: IRValue, to target: IRValue
+  ) {
+    // The source is deinitialized.
+    _assume_state(source, initialized: false)
+
+    // The target is initialized if it was not already.
+    if semantics == .set {
+      _assume_state(target, initialized: true)
+    }
+  }
+
+  /// Generates IR copying each individual part of `source` to its corresponding place in `target`.
+  private mutating func _emitCopyParts(
+    _ source: TypedIRValue<Tuple.ID>, to target: IRValue
+  ) {
+    unimplemented(
+      if: !program.types[source.type].isEmpty,
+      "synthetic implementation of 'Movable.copy(:)' for '\(program.show(source.type))'")
+    _assume_state(target, initialized: true)
+  }
+
+  /// Generates IR copying each part of `source` to its corresponding place in `target`, which is
+  /// an instance of the type declared by `d`, whose type parameters are assigned in `a`.
+  private mutating func _emitCopyParts(
+    _ source: IRValue, to target: IRValue, instanceOf d: StructDeclaration.ID,
+    instantiatedWith a: TypeArguments
+  ) {
+    var isEmpty = true
+    program.forEachStoredProperty(of: d) { (member, _) in
+      isEmpty = false
+      let t = program.dealiasedType(assignedTo: member, assuming: RemoteType.self)
+      let u = program.types.substitute(a, in: program.types[t].projectee)
+
+      // Require a conformance to `Hylo.Copyable`.
+      guard let w = conformanceWitness(of: u, is: .copyable) else {
+        _emitTrap()
+        return
+      }
+
+      let xs = _property(.init(member), of: source, as: u)
+      let xt = _property(.init(member), of: target, as: u)
+
+      // Is the source trivially copyable?
+      if program.isTransitivelySyntheticConformance(w) {
+        let x0 = _access([.let], from: xs)
+        let x1 = _access([.set], from: xt)
+        _memory_copy(x0, to: x1)
+        _end(IRAccess.self, openedBy: x1)
+        _end(IRAccess.self, openedBy: x0)
+        return
+      }
+
+      let requirement = program.standardLibraryDeclaration(.copyableCopy)
+      let table = _emit(witness: w)
+      let interface = program.withTyper(typing: module, { (tp) in
+        tp.typeOfInterface(presenting: requirement)
+      })
+
+      let f = _implementation(requirement, in: table, as: interface)
+      let i = _access([.let], from: f)
+      _apply(i, [table, xs], into: xt, argumentAccesses: .formAndClose)
+      _end(IRAccess.self, openedBy: i)
+    }
+
+    if isEmpty {
+      _assume_state(target, initialized: true)
+    }
   }
 
   /// Generates IR for accessing a witness of the type expressed by `e`.
