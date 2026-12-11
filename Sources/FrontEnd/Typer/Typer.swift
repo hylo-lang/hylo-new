@@ -3832,7 +3832,7 @@ public struct Typer {
   /// Returns the definition of built-in given constructing evidences that `t` conforms to `c`.
   ///
   /// `c` is a trait whose conformances are structurally synthesizable. The result identifies a
-  /// generic built-in given that accepts a type parameter for earch distinct member of `t` and a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
   /// conformance to `c` for each of these parameters.
   private mutating func builtinTupleConformance(_ c: Trait.ID, for t: Tuple.ID) -> Given {
     var members: [AnyTypeIdentity] = []
@@ -3849,7 +3849,7 @@ public struct Typer {
   /// Returns the type of built-in given constructing evidences that `t` conforms to `c`.
   ///
   /// `c` is a trait whose conformances are structurally synthesizable. The result is the type of a
-  /// generic built-in given that accepts a type parameter for earch distinct member of `t` and a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
   /// conformance to `c` for each of these parameters.
   private mutating func typeOfBuiltinTupleConformance(
     _ c: Trait.ID, for t: Tuple.ID
