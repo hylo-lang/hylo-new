@@ -7,6 +7,7 @@ public enum Given: Hashable, Sendable {
   /// The built-in given of a coercion.
   case coercion(EqualityProperty)
 
+  /// A given defining the conformance of a tuple to a trait.
   case tupleConformance(Trait.ID, Tuple.ID)
 
   /// A given defining the conformance of `P.Self` to `P` in the declaration of `P`.

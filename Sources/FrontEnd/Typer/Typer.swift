@@ -3829,7 +3829,7 @@ public struct Typer {
     }
   }
 
-  /// Returns the definition of built-in given constructing evidences that `t` conforms to `c`.
+  /// Returns a built-in given constructing evidences that `t` conforms to `c`.
   ///
   /// `c` is a trait whose conformances are structurally synthesizable. The result identifies a
   /// generic built-in given that accepts a type parameter for each distinct member of `t` and a

@@ -2,8 +2,8 @@ import Archivist
 
 /// An entity built in the compiler.
 ///
-/// Such entities may be referred to from source (e.g. the qualification of `Builtin.add_i8(_:_:)`)
-/// but don't have a corresponding declaration.
+/// Such entities may be referred to from source (e.g. `Builtin` in `Builtin.add_i8(_:_:)`) but are
+/// not declared in the standard library or elsewhere.
 @Archivable
 public enum BuiltinEntity: Hashable, Sendable {
 
