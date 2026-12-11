@@ -1,0 +1,14 @@
+// `Int` and `Bool` conform to `Deinitializable` in the head of their declarations. This test
+// exercises the use of the witnesses of these conformances, which are defined in the standard
+// library, from another module.
+
+@inline(never)
+fun drop<T is Deinitializable>(x: sink T) {
+  _ = x
+}
+
+public fun main() {
+  let x: Int = 42
+  drop(x.copy())
+  drop(true)
+}

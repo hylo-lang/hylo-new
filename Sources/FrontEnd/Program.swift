@@ -483,10 +483,18 @@ public struct Program: Sendable {
   /// Returns `true` if the contents of `d` is visible in all modules.
   ///
   /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
-  /// it are public. Note that the scope of an extension is always public.
+  /// it are public. Note that the scope of an extension is always public. A conformance declared
+  /// along with a type (e.g., `struct A is P {}`) has no modifiers; it is visible iff the type is.
   public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
     // Is `d` explicitly exposed?
     if (annotation("exposed", appliedTo: d) != nil) { return true }
+
+    // A conformance declared along with a type is as visible as that type.
+    if let c = cast(d, to: ConformanceDeclaration.self), self[c].isAdjunct {
+      let p = parent(containing: c).node!
+      if let t = cast(p, to: StructDeclaration.self) { return isExposed(t) }
+      if let t = cast(p, to: EnumDeclaration.self) { return isExposed(t) }
+    }
 
     // Otherwise, `d` and its enclosing scopes must be public.
     if !self[d].is(.public) { return false }
