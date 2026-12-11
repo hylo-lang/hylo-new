@@ -16,9 +16,10 @@ discussion](https://github.com/orgs/hylo-lang/discussions/1868).
 - Projections are subject to two kinds of **transition** during their lifetimes:
   - An active projection can temporarily become **inactive**.
   - The **kind** (`sink`, `set`, `inout` or `let`) of a projection can change to `let`.
-- An object is **initialized** at the first completion of a `set` access on it (an `init` function is a `set` access on `self`).
+- A nonzero-sized object is **initialized** at the first completion of a `set` access on it (an `init` function is a `set` access on `self`).
 - An object is **complete** when all parts[^parts] are initialized.
-- An initialized or complete object becomes **incomplete** (and **uninitialized** [^init-complete]) when any part is accessed as `sink`, and returns to its prior state whenever all of its parts have returned to an initialized state.
+- An initialized or complete nonzero-sized object becomes **incomplete** (and **uninitialized** [^init-complete]) when any nonzero-sized part is accessed as `sink`, and returns to its prior state whenever all of its parts have returned to an initialized state.
+- A zero-sized object is always initialized and complete, include before a `set` access and after a `sink` access.
 - A projection of an object *w* **overlaps** a projection of an object *y* when *w* = *y*, *y* is a part of *w*, or
   *w* is a part of *y*. [^parts]
 
@@ -59,18 +60,22 @@ temporary transition from active to inactive, or from one kind to another.
 
 **Note:** a `sink let` declaration creates a `sink` binding on which mutation is disallowed.
 
-When pattern matching creates multiple re-projections of `p` at once and the table specifies 
+When pattern matching creates multiple re-projections of `p` at once and the table specifies
 different transitions for some of the new projections, it is as if all the re-projections calling
 for a change in kind precede those calling for deactivation, and thus two transitions are created.
 
-A transition of a projection `p` ends when no re-projections of `p` remain, when `p` reverts to its 
+A transition of a projection `p` ends when no re-projections of `p` remain, when `p` reverts to its
 earlier kind and becomes active.
 
 ## Laws
 
 In entirely safe code, the compiler upholds these properties:
 - An active non-`set` projection of type `T` always refers to a complete object of type `T`.
-- if *x* is an active `sink`, `set`, or `inout` projection of an object *y*, no other active projection overlaps *y*.
+- if *x* is an active `sink`, `set`, or `inout` projection of a nonzero-sized object *y*, no other active projection of a nonzero-sized overlaps *y*.
+
+Every access to a zero-sized object is valid. Any address may be accessed as an object of a
+zero-sized type. Multiple projections of zero-sized objects may be active at the same address,
+regardless of their access effects.
 
 **Note:** the compiler also ensures that only active projections of complete objects are used in expressions other than those that narrow active projections of incomplete objects to their stored parts, e.g. in `x.y`, `x` may project an incomplete object.
 
