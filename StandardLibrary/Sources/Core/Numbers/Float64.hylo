@@ -17,6 +17,14 @@ public struct Float64 is Deinitializable {
     &self.value = Builtin.zeroinitializer_float64()
   }
 
+  // MARK: Copyable conformance
+
+  /// Returns a copy of `self`.
+  @inline(always)
+  public fun copy() -> Float64 {
+    .new(value: self.value)
+  }
+
   // MARK: Equatable conformance
 
   /// Returns `true` iff `self` is equal to `other`.

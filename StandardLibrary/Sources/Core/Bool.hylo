@@ -38,6 +38,14 @@ public struct Bool is Deinitializable {
     Bool(value: Builtin.icmp_eq_i1(self.value, Builtin.zeroinitializer_i1()))
   }
 
+  // MARK: Copyable conformance
+
+  /// Returns a copy of `self`.
+  @inline(always)
+  public fun copy() -> Bool {
+    .new(value: self.value)
+  }
+
 }
 
 public given Bool is Movable {}
