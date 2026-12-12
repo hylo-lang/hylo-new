@@ -828,10 +828,10 @@ internal struct ManglingEncoding: Sendable {
       demangled = takeStruct(from: &source)
     case .traitType:
       demangled = takeTrait(from: &source)
-    case .tupleConsType:
-      demangled = takeTupleConsType(from: &source)
-    case .tupleEmptyType:
-      demangled = takeTupleEmptyType(from: &source)
+    case .tupleProductType:
+      demangled = takeTupleProductType(from: &source)
+    case .tupleBufferType:
+      demangled = takeTupleBufferType(from: &source)
     case .typeAliasType:
       demangled = takeTypeAlias(from: &source)
     case .typeApplicationType:
@@ -1196,26 +1196,36 @@ internal struct ManglingEncoding: Sendable {
 
   /// Writes the mangled representation of `t` to `output`.
   private mutating func append(tuple t: Tuple, to output: inout ManglingContext) {
-    switch t {
-    case .cons(let h, let t):
-      output.add(operator: .tupleConsType)
-      append(type: h, to: &output)
-      append(type: t, to: &output)
-    case .empty:
-      output.add(operator: .tupleEmptyType)
+    switch t.representation {
+    case .product(let ms):
+      output.add(operator: .tupleProductType)
+      output.add(integer: ms.count)
+      for m in ms {
+        append(type: m, to: &output)
+      }
+
+    case .buffer(let e, let n):
+      output.add(operator: .tupleBufferType)
+      output.add(integer: n)
+      append(type: e, to: &output)
     }
   }
 
-  /// Demangles a tuple cons type from `stream`.
-  private static func takeTupleConsType(from source: inout DemanglingContext) -> DemangledType {
-    let h = takeType(from: &source)
-    let t = takeType(from: &source)
-    return .tupleConsType(h, t)
+  /// Demangles a tuple product type from `stream`.
+  private static func takeTupleProductType(from source: inout DemanglingContext) -> DemangledType {
+    guard let n = source.takeInt() else { return .error }
+    var ms: [DemangledType] = .init(minimumCapacity: n)
+    for _ in 0 ..< n {
+      ms.append(takeType(from: &source))
+    }
+    return .tupleType(ms)
   }
 
-  /// Demangles a tuple empty type from `stream`.
-  private static func takeTupleEmptyType(from source: inout DemanglingContext) -> DemangledType {
-    return .tupleEmptyType
+  /// Demangles a tuple buffer type from `stream`.
+  private static func takeTupleBufferType(from source: inout DemanglingContext) -> DemangledType {
+    guard let n = source.takeInt() else { return .error }
+    let e = takeType(from: &source)
+    return .tupleType(.init(repeating: e, count: n))
   }
 
   /// Writes the mangled representation of `t` to `output`.

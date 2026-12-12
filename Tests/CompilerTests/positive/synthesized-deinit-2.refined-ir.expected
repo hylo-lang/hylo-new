@@ -36,7 +36,7 @@ fun $implementation[Deinitializable.deinit for Self: S0<U>]<U>(let %p0: Deinitia
 
 fun $synthesized[Deinitializable.deinit for Self: S0<T>]<T>(sink %p0: S0<T>, set %p1: Void) {
 %b0:
-  %r0 = place_cast %p0 as sink {Int}
+  %r0 = place_cast %p0 as sink Int[1]
   %r1 = subfield %r0 at 0 as Int
   %r2 = access [sink] %r1
   %r3 = assume_state %r2 uninitialized
@@ -85,7 +85,7 @@ fun $implementation[Deinitializable.deinit for Self: S1<U>]<U>(let %p0: Deinitia
 
 fun $synthesized[Deinitializable.deinit for Self: S1<U>]<U>(sink %p0: S1<U>, set %p1: Void) {
 %b0:
-  %r0 = place_cast %p0 as sink {Int}
+  %r0 = place_cast %p0 as sink Int[1]
   %r1 = subfield %r0 at 0 as Int
   %r2 = access [sink] %r1
   %r3 = assume_state %r2 uninitialized

@@ -98,12 +98,11 @@ final class RuntimeValueTests: XCTestCase {
   func testTuple() {
     let i8 = id(MachineType.i(8))
     let i16 = id(MachineType.i(16))
-    let inner = p.types.tuple(of: [i8.underlying, i16.underlying])
-    let t = MonomorphicTypeIdentity(p.types.tuple(of: [i8.underlying, inner]))
+    let inner = p.types.demand(Tuple([i8.underlying, i16.underlying])).erased
+    let outer = MonomorphicTypeIdentity(p.types.demand(Tuple([i8.underlying, inner])).erased)
     let bs: [UInt8] = [3, 0, 2, 1]
     XCTAssertEqual(
-      RuntimeValue(bs[...], type: t, definedIn: &p, layouts: &l)
-        .bytes(laidOutUsing: &l, for: &p),
+      RuntimeValue(bs, type: outer, definedIn: &p, layouts: &l).bytes(laidOutUsing: &l, for: &p),
       bs
     )
   }

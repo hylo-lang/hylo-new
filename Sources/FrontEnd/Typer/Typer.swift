@@ -254,9 +254,7 @@ public struct Typer {
 
   /// Returns the types of the fields of `t`.
   private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity]? {
-    program.types.members(of: t).types.map { (u) in
-      program.types.dealiased(u)
-    }
+    program.types[t].map({ (u) in program.types.dealiased(u) })
   }
 
   /// Returns the types of the fields of `t` iff it is a struct or a tuple.
@@ -908,7 +906,7 @@ public struct Typer {
     }
 
     // Are conformances to `concept` synthesizable?
-    else if isStructurallySynthesizable(conformanceTo: concept) {
+    else if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
       case .failure:
         return nil
@@ -923,24 +921,17 @@ public struct Typer {
     }
   }
 
-  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
-  /// conformances of its parts.
-  private mutating func isStructurallySynthesizable(
-    conformanceTo concept: TraitDeclaration.ID
-  ) -> Bool {
-    guard program.containsStandardLibrary else { return false }
-    switch concept {
-    case program.standardLibraryDeclaration(.deinitializable):
-      return true
-    case program.standardLibraryDeclaration(.equatable):
-      return true
-    case program.standardLibraryDeclaration(.copyable):
-      return true
-    case program.standardLibraryDeclaration(.movable):
-      return true
-    default:
-      return false
-    }
+  /// Returns `(P, A)` iff `t` is the type of a synthesizable tuple conformance.
+  private func seenAsSynthesizableTupleConformance(
+    _ t: AnyTypeIdentity
+  ) -> (concept: Trait.ID, subject: Tuple.ID)? {
+    guard
+      let w = program.types.seenAsTraitApplication(t),
+      let u = program.types.cast(w.arguments.values[0], to: Tuple.self),
+      program.isStructurallySynthesizable(conformanceTo: program.types[w.concept].declaration)
+    else { return nil }
+
+    return (w.concept, u)
   }
 
   /// Returns `true` iff there exists a built-in conformance of `conformer` to `concept`.
@@ -1012,7 +1003,7 @@ public struct Typer {
     conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity,
     in scopeOfUse: ScopeIdentity
   ) -> StructuralConformanceLookupResult {
-    assert(isStructurallySynthesizable(conformanceTo: concept))
+    assert(program.isStructurallySynthesizable(conformanceTo: concept))
     if program.types[conformer] is MachineType {
       return .success(true)
     }
@@ -1639,7 +1630,7 @@ public struct Typer {
       elements.append(demand(OpaqueType.environment(.init(d))).erased)
     }
 
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Returns the declared type of `g` without checking.
@@ -1688,6 +1679,9 @@ public struct Typer {
       let x2 = demand(EqualityWitness(lhs: t0.erased, rhs: t2.erased)).erased
       let x3 = demand(Implication(context: [x0, x1], head: x2)).erased
       result = demand(UniversalType(parameters: [t0, t1, t2], head: x3)).erased
+
+    case .tupleConformance(let c, let t):
+      result = typeOfBuiltinTupleConformance(c, for: t)
     }
 
     cache.predefinedGivens[g] = result
@@ -1769,7 +1763,7 @@ public struct Typer {
   /// Returns the type used to represent an instance of the given case.
   public mutating func underlyingType(of d: EnumCaseDeclaration.ID) -> AnyTypeIdentity {
     let elements = declaredTypes(of: program[d].parameters, defaultConvention: .sink).map(\.type)
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Computes the types of the given context parameters, introducing them in order.
@@ -1897,14 +1891,7 @@ public struct Typer {
       return
     }
 
-    let (elements, isOpenEnded) = program.types.members(of: u)
-    guard !isOpenEnded else {
-      let m = program.format("tuple pattern cannot match open-ended value of type '%T'", [t])
-      report(.init(.error, m, at: program[p].site))
-      program[p.module].setType(.error, for: p)
-      return
-    }
-
+    let elements = program.types[u]
     guard program[p].elements.count == elements.count else {
       report(
         program.incompatibleTupleElementCount(
@@ -2156,7 +2143,7 @@ public struct Typer {
       switch integerConstant(a.value) {
       case .some(let i) where i >= 0:
         let x = program.types[t].inhabitant
-        let y = program.types.buffer(x, count: i)
+        let y = program.types.demand(any: Tuple(repeating: x, count: i))
         let z = demand(Metatype(inhabitant: y)).erased
         return context.obligations.assume(e, hasType: z, at: program[e].site)
       case .some:
@@ -2674,7 +2661,7 @@ public struct Typer {
       for e in es { ts.append(type(of: e, expecting: nil)) }
     }
 
-    let r = program.types.tuple(of: ts)
+    let r = program.types.demand(any: Tuple(ts))
     return context.obligations.assume(e, hasType: r, at: program[e].site)
 
     /// Returns the inferred type of `e`, possibly expected to have type `h`.
@@ -2682,11 +2669,10 @@ public struct Typer {
       context.withSubcontext(expectedType: h, { (ctx) in inferredType(of: e, in: &ctx) })
     }
 
-    /// Returns the elements of `context.expectedType` if it is a fixed-sized tuple.
-    func expectedTupleElements() -> [AnyTypeIdentity]? {
-      if let t = context.expectedType, let u = cast(type: t, to: Tuple.self) {
-        let (elements, isOpenEnded) = program.types.members(of: u)
-        return isOpenEnded ? nil : elements
+    /// Returns the elements of `context.expectedType` if it is a tuple.
+    func expectedTupleElements() -> Tuple? {
+      if let t = context.expectedType {
+        return program.types[t] as? Tuple
       } else {
         return nil
       }
@@ -2714,38 +2700,9 @@ public struct Typer {
     of e: TupleTypeExpression.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let s = program[e].elements.map({ (e) in evaluateTypeAscription(e) })
-
-    // Unit type?
-    if s.isEmpty {
-      assert(program[e].ellipsis == nil)
-      let t = metatype(of: Tuple.empty).erased
-      return context.obligations.assume(e, hasType: t, at: program[e].site)
-    }
-
-    // Variable-length tuple (i.e., `{T, ...U}`)?
-    else if program[e].ellipsis != nil {
-      // Ill-formed tuple type expressions should be caught during parsing.
-      assert(s.count >= 2)
-
-      let t = s.dropLast().reversed().reduce(s.last!) { (t, h) in
-        demand(Tuple.cons(head: h, tail: t)).erased
-      }
-
-      if program.types.tag(of: s.last!) != GenericParameter.self {
-        let m = program.format("open-ended tuple '%T' is uninhabited", [t])
-        report(.warning, m, about: e)
-      }
-
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
-
-    // Regular tuple type.
-    else {
-      let t = program.types.tuple(of: s)
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
+    let t = program.types.demand(any: Tuple(s))
+    let u = demand(Metatype(inhabitant: t)).erased
+    return context.obligations.assume(e, hasType: u, at: program[e].site)
   }
 
   /// Returns the inferred type of `e`.
@@ -3548,12 +3505,13 @@ public struct Typer {
 
   }
 
-  /// Returns witnesses of values of type `t` derivable from the implicit store in `scopeOfUse`.
+  /// Returns instances of `t` derivable from the implicit store in `scopeOfUse`.
   internal mutating func summon(
     _ t: AnyTypeIdentity, in scopeOfUse: ScopeIdentity
   ) -> [SummonResult] {
     // Did we already compute the result?
-    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[t] {
+    let u = program.types.dealiased(t)
+    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[u] {
       return result
     }
 
@@ -3561,20 +3519,20 @@ public struct Typer {
 
     // If there aren't any givens in `scopeOfUse`, just summon in the parent scope.
     if givens(lexicallyIn: scopeOfUse).isEmpty, let p = program.parent(containing: scopeOfUse) {
-      result = summon(t, in: p)
+      result = summon(u, in: p)
     }
 
     // Otherwise, we can't just extend the set of candidates summoned in the outer scope as the
     // introduction of a new given may change the result of implicit resolution. Instead, we must
     // consider all visible givens at once.
     else {
-      let threads = summon(t, in: scopeOfUse, where: .empty, then: [], penalties: 0)
+      let threads = summon(u, in: scopeOfUse, where: .empty, then: [], penalties: 0)
       result = takeSummonResults(from: threads, in: scopeOfUse)
     }
 
     // Do not memoize the result if it has been computed while givens were on stack.
-    if !t[.hasVariable] && !hasImplicitOnStack() {
-      cache.scopeToSummoned[scopeOfUse, default: [:]][t] = result
+    if !u[.hasVariable] && !hasImplicitOnStack() {
+      cache.scopeToSummoned[scopeOfUse, default: [:]][u] = result
     }
 
     return result
@@ -3602,14 +3560,19 @@ public struct Typer {
     // Givens visible from `scopeOfUse`.
     gs.append(contentsOf: givens(visibleFrom: scopeOfUse))
 
-    // Built-in givens.
+    // Built-in coercions.
     gs.append([
       .coercion(.reflexivity),
       .coercion(.symmetry),
       .coercion(.transitivity),
     ])
 
+    // Built-in tuples (if relevant).
     let u = program.types.reify(t, applying: environment.substitutions, withVariables: .kept)
+    if let (c, u) = seenAsSynthesizableTupleConformance(u) {
+      gs[gs.count - 1].append(builtinTupleConformance(c, for: u))
+    }
+
     return gs.enumerated().reduce(into: []) { (result, grouping) in
       for g in grouping.element {
         let w = expression(referringTo: g)
@@ -3866,12 +3829,59 @@ public struct Typer {
     }
   }
 
+  /// Returns a built-in given constructing evidences that `t` conforms to `c`.
+  ///
+  /// `c` is a trait whose conformances are structurally synthesizable. The result identifies a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
+  /// conformance to `c` for each of these parameters.
+  private mutating func builtinTupleConformance(_ c: Trait.ID, for t: Tuple.ID) -> Given {
+    var members: [AnyTypeIdentity] = []
+    var parameters: OrderedDictionary<AnyTypeIdentity, GenericParameter.ID> = [:]
+    for m in program.types[t] {
+      let i = parameters.count
+      let u = parameters[m].wrapIfEmpty(demand(GenericParameter.nth(i, .proper)))
+      members.append(u.erased)
+    }
+
+    return .tupleConformance(c, program.types.demand(Tuple(members)))
+  }
+
+  /// Returns the type of built-in given constructing evidences that `t` conforms to `c`.
+  ///
+  /// `c` is a trait whose conformances are structurally synthesizable. The result is the type of a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
+  /// conformance to `c` for each of these parameters.
+  private mutating func typeOfBuiltinTupleConformance(
+    _ c: Trait.ID, for t: Tuple.ID
+  ) -> AnyTypeIdentity {
+    /// The type parameter of `c`.
+    let receiver = typeOfSelf(in: program.types[c].declaration)
+    /// Returns the type of an instance witnessing the conformance of `u` to `p`.
+    func witnessType(for u: AnyTypeIdentity) -> AnyTypeIdentity {
+      demand(TypeApplication(abstraction: c.erased, arguments: [receiver: u])).erased
+    }
+
+    var seen = SortedSet<AnyTypeIdentity>()
+    var ps: [GenericParameter.ID] = []
+    var us: [AnyTypeIdentity] = []
+    for m in program.types[t] where seen.insert(m).inserted {
+      let p = program.types.cast(m, to: GenericParameter.self)!
+      ps.append(p)
+      us.append(witnessType(for: m))
+    }
+
+    let head = witnessType(for: t.erased)
+    return program.types.introduce(.init(parameters: ps, usings: us), into: head)
+  }
+
   /// Returns the expression of a witness referring to `g`.
   private mutating func expression(referringTo g: Given) -> WitnessExpression {
     let t = declaredType(of: g)
     switch g {
     case .coercion:
       return .init(value: .builtin(.coercion), type: t)
+    case .tupleConformance:
+      return .init(value: .builtin(.tupleConformance), type: t)
     case .recursive:
       return .init(value: .abstract, type: t)
     case .assumed(let i, _):
@@ -4805,8 +4815,7 @@ public struct Typer {
 
   /// Returns `true` iff `t` is one of the standard library types `ts`.
   private mutating func isStandardLibraryType(
-    _ t: AnyTypeIdentity,
-    in ts: [Program.StandardLibraryEntity]
+    _ t: AnyTypeIdentity, in ts: [Program.StandardLibraryEntity]
   ) -> Bool {
     guard program.containsStandardLibrary else { return false }
 

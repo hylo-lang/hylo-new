@@ -1927,37 +1927,16 @@ public struct Parser {
   ///     tuple-type-expression ::=
   ///       '{' tuple-type-body? '}'
   ///     tuple-type-body ::=
-  ///       expression (',' expression)* tuple-type-tail?
-  ///     tuple-type-tail ::=
-  ///       ',' ('...' expression)?
+  ///       expression (',' expression)* ','?
   ///
   private mutating func parseTupleTypeExpression(
     in file: inout Module.SourceContainer
   ) throws -> TupleTypeExpression.ID {
     let start = nextTokenStart()
-    let (elements, ellipsis) = try inBraces { (me) -> ([ExpressionIdentity], Token?) in
-      try me.parseTupleTypeExpressionBody(in: &file)
+    let xs = try inBraces { (me) in
+      try me.parseExpressionList(until: .rightBrace, in: &file).0
     }
-    return file.insert(
-      TupleTypeExpression(elements: elements, ellipsis: ellipsis, site: span(from: start)))
-  }
-
-  /// Parses the body of a tuple type expression.
-  private mutating func parseTupleTypeExpressionBody(
-    in file: inout Module.SourceContainer
-  ) throws -> ([ExpressionIdentity], Token?) {
-    // Parse the front elements.
-    let (xs, lc) = try commaSeparated(until: Token.oneOf([.rightBrace, .ellipsis])) { (me) in
-      try me.parseExpression(in: &file)
-    }
-
-    // Check for spread operators.
-    if lc != nil, let ellipsis = take(.ellipsis) {
-      let last = try parseExpression(in: &file)
-      return (xs.appending(last), ellipsis)
-    } else {
-      return (xs, nil)
-    }
+    return file.insert(TupleTypeExpression(elements: xs, site: span(from: start)))
   }
 
   /// Parses a tuple literal or a parenthesized expression.

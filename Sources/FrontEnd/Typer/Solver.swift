@@ -544,8 +544,9 @@ internal struct Solver {
 
     // Is the parent container a tuple?
     else if let p = program.types.cast(k.parent, to: Tuple.self) {
-      if let t = program.types.member(k.member.value, of: p) {
-        let e = EqualityConstraint(lhs: t, rhs: k.type, site: k.site)
+      let i = k.member.value
+      if i < program.types[p].count {
+        let e = EqualityConstraint(lhs: program.types[p][i], rhs: k.type, site: k.site)
         let s = schedule(e)
         return delegate([s])
       }

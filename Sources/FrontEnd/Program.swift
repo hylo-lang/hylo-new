@@ -616,6 +616,24 @@ public struct Program: Sendable {
       || self[n].arguments.contains(where: { (a) in isMarkedForMutation(a.value) })
   }
 
+  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
+  /// conformances of its parts.
+  public func isStructurallySynthesizable(conformanceTo concept: TraitDeclaration.ID) -> Bool {
+    guard containsStandardLibrary else { return false }
+    switch concept {
+    case standardLibraryDeclaration(.deinitializable):
+      return true
+    case standardLibraryDeclaration(.equatable):
+      return true
+    case standardLibraryDeclaration(.copyable):
+      return true
+    case standardLibraryDeclaration(.movable):
+      return true
+    default:
+      return false
+    }
+  }
+
   /// Returns `true` iff `w` denotes a synthetic conformance that does not involve any user code.
   ///
   /// The result is a conservative overapproximation which does not take arguments to conditional
@@ -659,7 +677,7 @@ public struct Program: Sendable {
     case Struct.self:
       return isTriviallyInitializable(types.castUnchecked(u, to: Struct.self), in: s)
     case Tuple.self:
-      return isTriviallyInitializable(types.castUnchecked(u, to: Tuple.self), in: s)
+      return types[types.castUnchecked(u, to: Tuple.self)].isEmpty
     case TypeApplication.self:
       return isTriviallyInitializable(types.castUnchecked(u, to: TypeApplication.self), in: s)
     default:
@@ -673,14 +691,6 @@ public struct Program: Sendable {
   ) -> Bool {
     let d = types[t].declaration
     return isLayoutVisible(d, in: s) && storedProperties(of: d).isEmpty
-  }
-
-  /// Returns `true` iff instances of `t` can always be assumed initialized in `s`.
-  public mutating func isTriviallyInitializable(
-    _ t: Tuple.ID, in s: ScopeIdentity
-  ) -> Bool {
-    let ms = types.members(of: t)
-    return ms.types.isEmpty && !ms.isOpenEnded
   }
 
   /// Returns `true` iff instances of `t` can always be assumed initialized in `s`.

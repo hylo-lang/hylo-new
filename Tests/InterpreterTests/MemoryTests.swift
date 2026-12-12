@@ -68,16 +68,16 @@ final class InterpreterMemoryTests: XCTestCase {
   func testSubPart() {
     let i8 = id(MachineType.i(8))
     let i32 = id(MachineType.i(32))
-    let inner = m.program.types.tuple(of: [i8, i32])
-    let t = m.program.types.tuple(of: [i32, inner])
+    let inner = m.program.types.demand(Tuple([i8, i32])).erased
+    let outer = m.program.types.demand(Tuple([i32, inner])).erased
 
-    let a = m.allocate(.init(t))
+    let a = m.allocate(.init(outer))
     let p = Memory.TypedAddress(
-      allocation: a.allocation, offset: a.offset, type: .init(t))
+      allocation: a.allocation, offset: a.offset, type: .init(outer))
 
     XCTAssertEqual(
       m.location([], in: p),
-      .init(allocation: a.allocation, offset: a.offset, type: .init(t)))
+      .init(allocation: a.allocation, offset: a.offset, type: .init(outer)))
 
     XCTAssertEqual(
       m.location([0], in: p),

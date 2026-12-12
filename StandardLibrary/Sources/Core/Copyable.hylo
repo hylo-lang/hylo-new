@@ -7,9 +7,3 @@ public trait Copyable refines Movable {
   fun copy() -> Self
 
 }
-
-/// A witness that `Void` is `Copyable`.
-public given Void is Copyable {}
-
-/// A witness that a tuple is `Copyable` when its elements are too.
-public given <T is Copyable, U is Copyable> => {T, ...U} is Copyable {}
