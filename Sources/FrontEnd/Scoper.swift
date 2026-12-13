@@ -8,21 +8,12 @@ public struct Scoper {
   public init() {}
 
   /// Computes the scoping relationships in `m`, which is in `p`.
-  public func visit(_ m: Module.ID, of p: inout Program) async {
-    let ts = p[m].sources.values.indices.map { (i) in
-      Task.detached { [p] in
-        let f = SourceFile.ID(module: m, offset: i)
-        var v = Visitor(p[f])
-        for n in p[f].roots {
-          p.visit(n, calling: &v)
-        }
-        return v
+  public func visit(_ m: Module.ID, of p: inout Program) {
+    for f in p[m].sourceFileIdentities {
+      var v = Visitor(p[f])
+      for n in p[f].roots {
+        p.visit(n, calling: &v)
       }
-    }
-
-    for (i, t) in ts.enumerated() {
-      let f = SourceFile.ID(module: m, offset: i)
-      var v = await t.value
       modify(&p[f]) { (w) in
         swap(&w.topLevelDeclarations, &v.topLevelDeclarations)
         swap(&w.syntaxToParent, &v.syntaxToParent)
@@ -34,7 +25,7 @@ public struct Scoper {
   }
 
   /// The computation of the scoping relationships in a single source file.
-  private struct Visitor: SyntaxVisitor, Sendable {
+  private struct Visitor: SyntaxVisitor {
 
     /// The top-level declarations in the file.
     var topLevelDeclarations: [DeclarationIdentity]

@@ -10,7 +10,7 @@ import Utilities
 @main
 struct FrontEndSmokeTest {
 
-  static func main() async throws {
+  static func main() throws {
     guard CommandLine.arguments.count == 2 else {
       print("usage: frontend-smoke-test <standard-library-sources>")
       exit(2)
@@ -38,7 +38,7 @@ struct FrontEndSmokeTest {
       """)
 
     for m in p.moduleIdentities {
-      await p.assignScopes(m)
+      p.assignScopes(m)
     }
     for m in p.moduleIdentities {
       p.assignTypes(m, loggingInferenceWhere: nil)
