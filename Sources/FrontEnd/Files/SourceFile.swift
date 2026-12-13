@@ -1,10 +1,6 @@
 import Algorithms
 import Archivist
-#if canImport(FoundationEssentials)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+import FoundationShim
 import Utilities
 
 /// A source file.
