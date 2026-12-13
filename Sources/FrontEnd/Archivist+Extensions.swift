@@ -1,6 +1,10 @@
 import Archivist
 import BigInt
-import Foundation
+#if canImport(FoundationEssentials)
+  import FoundationEssentials
+#else
+  import Foundation
+#endif
 import StableCollections
 import Utilities
 
