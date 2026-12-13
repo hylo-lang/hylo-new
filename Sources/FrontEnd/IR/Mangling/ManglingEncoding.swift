@@ -1225,7 +1225,7 @@ internal struct ManglingEncoding: Sendable {
   private static func takeTupleBufferType(from source: inout DemanglingContext) -> DemangledType {
     guard let n = source.takeInt() else { return .error }
     let e = takeType(from: &source)
-    return .tupleType(.init(repeating: e, count: n))
+    return .tupleBufferType(element: e, count: n)
   }
 
   /// Writes the mangled representation of `t` to `output`.
