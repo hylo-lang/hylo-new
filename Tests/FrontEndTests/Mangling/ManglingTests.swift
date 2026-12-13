@@ -626,6 +626,24 @@ final class ManglingTests: XCTestCase {
 
     let t3 = program.types.demand(Tuple([bool.erased, int.erased, .void]))
     assertManglingOf(type: t3.erased, in: program, is: "{Hylo.Bool, Hylo.Int, Void}")
+
+    // Homogeneous tuples are represented as buffers, possibly nested in or containing products.
+    let b3 = Tuple(repeating: int.erased, count: 3)
+    let buffers: [(Tuple, String)] = [
+      (Tuple([bool.erased]), "Hylo.Bool[1]"),
+      (b3, "Hylo.Int[3]"),
+      (Tuple([program.types.demand(b3).erased, bool.erased]), "{Hylo.Int[3], Hylo.Bool}"),
+      (Tuple(repeating: t2.erased, count: 10_000), "{Hylo.Bool, Void}[10000]"),
+    ]
+    for (t, expected) in buffers {
+      assertManglingOf(type: program.types.demand(t).erased, in: program, is: expected)
+    }
+
+    // The element of a buffer is mangled once, regardless of the buffer's size.
+    let pair = program.types.demand(Tuple(repeating: t2.erased, count: 2))
+    let many = program.types.demand(buffers.last!.0)
+    let (small, large) = (program.mangled(pair), program.mangled(many))
+    XCTAssertLessThanOrEqual(large.count - small.count, 4, "\(small) vs. \(large)")
   }
 
   /// Tests the mangling and demangling of type application types in `program`.

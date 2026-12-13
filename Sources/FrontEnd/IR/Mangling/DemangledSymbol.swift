@@ -308,8 +308,11 @@ internal indirect enum DemangledType: Hashable, Sendable {
   /// A trait type.
   case traitType(DemangledEntity)
 
-  /// A tuple type.
+  /// A heterogeneous tuple type.
   case tupleType([DemangledType])
+
+  /// A homogeneous tuple type with `count` elements of type `element`.
+  case tupleBufferType(element: DemangledType, count: Int)
 
   /// A type alias type.
   case typeAlias(declaration: DemangledEntity, aliasee: DemangledType)
@@ -405,6 +408,9 @@ extension DemangledType: CustomStringConvertible {
 
     case .tupleType(let ms):
       return if let m = ms.uniqueElement { "{\(m),}" } else { "{\(list: ms)}" }
+
+    case .tupleBufferType(let e, let n):
+      return "\(e)[\(n)]"
 
     case .typeAlias(let declaration, let aliasee):
       return "typealias \(declaration) = \(aliasee)"
