@@ -127,8 +127,8 @@ public struct Driver {
   @discardableResult
   public mutating func assignScopes(of module: Module.ID) async -> PhaseResult {
     let clock = ContinuousClock()
-    let elapsed = await clock.measure {
-      await program.assignScopes(module)
+    let elapsed = clock.measure {
+      program.assignScopes(module)
     }
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }

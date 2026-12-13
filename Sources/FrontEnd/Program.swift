@@ -81,8 +81,8 @@ public struct Program: Sendable {
   }
 
   /// Computes the scoping relationships in `m`.
-  public mutating func assignScopes(_ m: Module.ID) async {
-    await Scoper().visit(m, of: &self)
+  public mutating func assignScopes(_ m: Module.ID) {
+    Scoper().visit(m, of: &self)
   }
 
   /// Re-compute the scoping relationships of `n`'s immediate children.

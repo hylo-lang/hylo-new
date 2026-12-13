@@ -184,7 +184,7 @@ final class RuntimeValueTests: XCTestCase {
     let name = UUID().uuidString
     let m = p.demandModule(Module.Name(name))
     _ = p[m].addSource(s)
-    await p.assignScopes(m)
+    p.assignScopes(m)
     p.assignTypes(m) { _, _ in false }
   }
 
