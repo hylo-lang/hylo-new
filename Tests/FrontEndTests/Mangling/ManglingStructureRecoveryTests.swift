@@ -134,6 +134,33 @@ final class ManglingStructureRecoveryTests: XCTestCase {
       "demangling of a tuple is incorrect\n(mangled: \(m))")
   }
 
+  /// Tests that a type occurring in its own qualification is looked up as its complete demangling
+  /// when it occurs again after having been mangled.
+  func testLookupOfTypeOccurringInItsQualification() async {
+    var (p, m0) = await typeCheckedWithMinimalStandardLibrary(
+      .init(contents: program + "fun generic<T>(x: T) {}\n"))
+    let f = p.firstDeclaration(FunctionDeclaration.self, in: m0) { $0.hasPrefix("generic(") }!
+    let a = p.firstDeclaration(StructDeclaration.self, named: "A", in: m0)!
+
+    // `T` occurs in the type of `generic`, which is part of the qualification of `T`.
+    let t = p.types.demand(GenericParameter.user(p[f].contextParameters.types[0], .proper)).erased
+    let u = p.types.demand(Struct(declaration: a)).erased
+    guard let x = type(p.mangled(t)), let y = type(p.mangled(u)) else { return }
+
+    // The occurrences of `T` after the first are mangled as lookups.
+    let arrow = p.types.demand(
+      Arrow(
+        environment: u,
+        inputs: [.init(label: "a", access: .let, type: t), .init(label: "b", access: .let, type: t)],
+        output: t))
+    let expected = DemangledType.arrow(
+      style: .parenthesized, effect: .let, environment: y,
+      inputs: [.init(label: "a", type: x), .init(label: "b", type: x)], output: x)
+
+    let m = p.mangled(arrow)
+    XCTAssertEqual(type(m), expected, "demangling of a lookup is incorrect\n(mangled: \(m))")
+  }
+
   /// Tests that the name of the implementation of a requirement by a generic conformance, built
   /// as the IR emitter does (i.e., from the declaration of the requirement in the trait),
   /// demangles to the entities and type arguments it denotes.
