@@ -1,9 +1,5 @@
 import Archivist
-#if canImport(FoundationEssentials)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+import FoundationShim
 
 /// The name of a file.
 @Archivable

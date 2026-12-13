@@ -1,23 +1,14 @@
+import FoundationShim
 import FrontEnd
 import Utilities
 
-#if canImport(FoundationEssentials)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+/// An error reported by the front-end smoke test.
+private struct SmokeTestError: Error, CustomStringConvertible {
 
-#if canImport(Darwin)
-  import Darwin
-#elseif canImport(Glibc)
-  import Glibc
-#elseif canImport(Musl)
-  import Musl
-#elseif canImport(WASILibc)
-  import WASILibc
-#elseif canImport(ucrt)
-  import ucrt
-#endif
+  /// The error message.
+  let description: String
+
+}
 
 /// A minimal test runner verifying that the compiler's front-end works.
 ///
@@ -29,8 +20,7 @@ struct FrontEndSmokeTest {
 
   static func main() throws {
     guard CommandLine.arguments.count == 2 else {
-      print("usage: frontend-smoke-test <standard-library-sources>")
-      exit(2)
+      throw SmokeTestError(description: "usage: frontend-smoke-test <standard-library-sources>")
     }
 
     var p = Program(forTesting: true)
@@ -66,8 +56,8 @@ struct FrontEndSmokeTest {
 
     let ds = Array(p.diagnostics)
     if !ds.isEmpty {
-      print("FAILURE: \(ds.count) diagnostic(s) reported: \(ds.descriptions(joinedBy: "\n"))")
-      exit(1)
+      throw SmokeTestError(
+        description: "FAILURE: \(ds.count) diagnostic(s) reported: \(ds.descriptions(joinedBy: "\n"))")
     }
   }
 

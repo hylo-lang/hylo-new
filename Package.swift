@@ -78,7 +78,9 @@ let package = Package(
     .executableTarget(
       name: "frontend-smoke-test",
       dependencies: [
-        .target(name: "FrontEnd")
+        .target(name: "FoundationShim"),
+        .target(name: "FrontEnd"),
+        .target(name: "Utilities"),
       ],
       swiftSettings: commonSwiftSettings,
       linkerSettings: [
@@ -124,6 +126,7 @@ let package = Package(
     .target(
       name: "FrontEnd",
       dependencies: [
+        .target(name: "FoundationShim"),
         .target(name: "Utilities"),
         .target(name: "StableCollections"),
         .product(name: "Archivist", package: "archivist"),
@@ -148,8 +151,13 @@ let package = Package(
       plugins: ["GenerateStandardLibraryPlugin"]),
 
     .target(
+      name: "FoundationShim",
+      swiftSettings: commonSwiftSettings),
+
+    .target(
       name: "Utilities",
       dependencies: [
+        .target(name: "FoundationShim"),
         .product(name: "Algorithms", package: "swift-algorithms"),
         .product(name: "Collections", package: "swift-collections"),
       ],
