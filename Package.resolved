@@ -1,13 +1,12 @@
 {
-  "originHash" : "d9537a6383d1cdbd447941a5ab814afd3900b56cfaa4f8051e7429a351719a2a",
+  "originHash" : "96c44b7b490055cb3362a20b070a51568779f254bcc61cecf163a62f21fca390",
   "pins" : [
     {
       "identity" : "archivist",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kyouko-taiga/Archivist.git",
       "state" : {
-        "revision" : "8f983a115222c8eb944b36cdde9d45449e604fda",
-        "version" : "1.0.0"
+        "revision" : "95a0ebdd1869041434a398ec9b7ce1f9e590c522"
       }
     },
     {

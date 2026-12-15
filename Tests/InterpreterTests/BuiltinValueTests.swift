@@ -17,7 +17,7 @@ final class BuiltinValueTests: XCTestCase {
   }
 
   func testBooleanValueWithLsbFirstOrderingABI() {
-    var l = LayoutComputer(for: UnrealABI(byteOrder: .little))
+    var l = LayoutComputer(for: UnrealABI(byteOrder: .lsbFirst))
     XCTAssertEqual(
       BuiltinValue(true).bytes(laidOutUsing: &l),
       [1]
@@ -30,7 +30,7 @@ final class BuiltinValueTests: XCTestCase {
   }
 
   func testBooleanValueWithMsbFirstOrderingABI() {
-    var l = LayoutComputer(for: UnrealABI(byteOrder: .big))
+    var l = LayoutComputer(for: UnrealABI(byteOrder: .msbFirst))
     XCTAssertEqual(
       BuiltinValue(true).bytes(laidOutUsing: &l),
       [1]
@@ -54,7 +54,7 @@ final class BuiltinValueTests: XCTestCase {
   }
 
   func testIntegersForLsbFirst() {
-    var l = LayoutComputer(for: UnrealABI(byteOrder: .little))
+    var l = LayoutComputer(for: UnrealABI(byteOrder: .lsbFirst))
     XCTAssertEqual(
       BuiltinValue(2, bitWidth: 8).bytes(laidOutUsing: &l),
       [2]
@@ -83,7 +83,7 @@ final class BuiltinValueTests: XCTestCase {
   }
 
   func testIntegersForMsbFirst() {
-    var l = LayoutComputer(for: UnrealABI(byteOrder: .big))
+    var l = LayoutComputer(for: UnrealABI(byteOrder: .msbFirst))
     XCTAssertEqual(
       BuiltinValue(2, bitWidth: 8).bytes(laidOutUsing: &l),
       [2]
@@ -111,7 +111,7 @@ final class BuiltinValueTests: XCTestCase {
   }
 
   func testByteConversionPreserveValue() {
-    var l = LayoutComputer(for: UnrealABI(byteOrder: .big))
+    var l = LayoutComputer(for: UnrealABI(byteOrder: .msbFirst))
 
     XCTAssertEqual(
       BuiltinValue(
