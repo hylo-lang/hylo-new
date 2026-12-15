@@ -1,0 +1,75 @@
+/// A traversal of contiguous storage, in either direction.
+///
+/// - Invariant: the positions between `next` and `end` (excluded), stepping by `step`, hold
+///   initialized instances of `T` relative to `base`.
+struct SpanContext<T> {
+
+  /// The address of the first element of the storage.
+  var base: Pointer<T>
+
+  /// The position of the next element to visit.
+  var next: Int
+
+  /// The position at which the traversal ends.
+  var end: Int
+
+  /// `1` for a forward traversal, `-1` for a backward one.
+  var step: Int
+
+  memberwise init
+
+}
+
+given <T> => SpanContext<T> is Deinitializable {}
+
+given <T> => SpanContext<T> is IterationContext<T> {
+  fun run_while<P is Callable<T, Bool>>(pred: inout P) inout -> IterationResult {
+    while self.next != self.end {
+      let p = self.base.advanced(by: self.next)
+      &self.next += self.step
+      if !pred.run(p.unsafe[]) { return .incomplete() }
+    }
+    return .complete()
+  }
+}
+
+given <T> => SpanContext<T> is MutableIterationContext<T> {
+  fun run_while_mut<P is MutatingCallable<T, Bool>>(pred: inout P) inout -> IterationResult {
+    while self.next != self.end {
+      var p = self.base.advanced(by: self.next)
+      &self.next += self.step
+      if !pred.run(&p.unsafe[]) { return .incomplete() }
+    }
+    return .complete()
+  }
+}
+
+given <T> => Array<T> is Iterable<ReadOnly<SpanContext<T>, T>> {
+  static subscript iterate(of s: Self) inout -> ReadOnly<SpanContext<T>, T> {
+    var c = ReadOnly<SpanContext<T>, T>(
+      base: SpanContext<T>(base: s.base.copy(), next: 0, end: s.size.copy(), step: 1))
+    yield &c
+  }
+}
+
+given <T> => Array<T> is ReverseIterable<ReadOnly<SpanContext<T>, T>> {
+  static subscript reverse_iterate(of s: Self) inout -> ReadOnly<SpanContext<T>, T> {
+    var c = ReadOnly<SpanContext<T>, T>(
+      base: SpanContext<T>(base: s.base.copy(), next: s.size - 1, end: -1, step: -1))
+    yield &c
+  }
+}
+
+given <T> => Array<T> is MutableIterable<SpanContext<T>> {
+  static subscript iterate_mut(of s: inout Self) inout -> SpanContext<T> {
+    var c = SpanContext<T>(base: s.base.copy(), next: 0, end: s.size.copy(), step: 1)
+    yield &c
+  }
+}
+
+given <T> => Array<T> is MutableReverseIterable<SpanContext<T>> {
+  static subscript reverse_iterate_mut(of s: inout Self) inout -> SpanContext<T> {
+    var c = SpanContext<T>(base: s.base.copy(), next: s.size - 1, end: -1, step: -1)
+    yield &c
+  }
+}

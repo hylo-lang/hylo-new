@@ -1,0 +1,96 @@
+// A trait requirement can introduce its own generic parameters, which may be constrained.
+
+trait Callable<From, To> {
+  fun run(x: From) inout -> To
+}
+
+trait Source<E> {
+  fun feed<P is Callable<E, Int>>(p: inout P) -> Int
+  fun feed_twice<P is Callable<E, Int>>(p: inout P) -> Int {
+    _ = self.feed(&p)
+    return self.feed(&p)
+  }
+  fun count<T, U>(x: T, y: U) -> Int
+}
+
+struct Adder is Deinitializable {
+  var total: Int
+  memberwise init
+}
+
+given Adder is Callable<Int, Int> {
+  fun run(x: Int) inout -> Int {
+    &self.total += x
+    return self.total.copy()
+  }
+}
+
+// Implementations are declared in the conformance.
+struct Fours is Deinitializable {
+  memberwise init
+}
+
+given Fours is Source<Int> {
+  fun feed<P is Callable<Int, Int>>(p: inout P) -> Int { p.run(4) }
+  fun count<T, U>(x: T, y: U) -> Int { 2 }
+}
+
+// Implementations are declared in the conforming type.
+struct Fives is Deinitializable & Source<Int> {
+  memberwise init
+  fun feed<P is Callable<Int, Int>>(p: inout P) -> Int { p.run(5) }
+  fun count<T, U>(x: T, y: U) -> Int { 2 }
+}
+
+// Implementations are declared in an extension.
+struct Sixes is Deinitializable {
+  memberwise init
+}
+
+extension Sixes {
+  fun feed<P is Callable<Int, Int>>(p: inout P) -> Int { p.run(6) }
+  fun count<T, U>(x: T, y: U) -> Int { 2 }
+}
+
+given Sixes is Source<Int> {}
+
+// The conformance is generic.
+struct Box<T> {
+  var value: T
+  memberwise init
+}
+
+given Box<Void> is Deinitializable {}
+
+given <T> => Box<T> is Source<Int> {
+  fun feed<P is Callable<Int, Int>>(p: inout P) -> Int { p.run(10) }
+  fun count<A, B>(x: A, y: B) -> Int { 2 }
+}
+
+fun drive<S is Source<Int>, P is Callable<Int, Int>>(s: S, p: inout P) -> Int {
+  s.feed_twice(&p) + s.count(true, ())
+}
+
+public fun main() {
+  var a = Adder(total: 0)
+
+  let s0 = Fours()
+  precondition(s0.feed(&a) == 4)
+  precondition(s0.feed<Adder>(&a) == 8)
+  precondition(s0.feed_twice(&a) == 16)
+  precondition(s0.count(true, 1) == 2)
+  precondition(drive(s0, &a) == 26)
+
+  let s1 = Fives()
+  precondition(s1.feed(&a) == 29)
+  precondition(drive(s1, &a) == 41)
+
+  let s2 = Sixes()
+  precondition(s2.feed(&a) == 45)
+  precondition(drive(s2, &a) == 59)
+
+  let s3 = Box<Void>(value: ())
+  precondition(s3.feed(&a) == 67)
+  precondition(s3.feed_twice(&a) == 87)
+  precondition(drive(s3, &a) == 109)
+}

@@ -3310,6 +3310,11 @@ public struct Typer {
   /// skolem is substituted for each generic parameter of the requiring trait. This substitution
   /// ensures that abstract parts are properly existentialized during lowering.
   ///
+  /// If `requirement` is generic, its interface is generic over the same type parameters and its
+  /// usings are presented as ordinary parameters that follow the witness table, in the order in
+  /// which they are declared. For example, the interface of `fun f<T is Q>(x: T)` in a trait `P`
+  /// has type `<T> [](let P<Self>, let Q<T>, self: let Self, x: let T) -> Void`.
+  ///
   /// - Requires: `requirement` is a function requirement in a trait declaration.
   internal mutating func typeOfInterface(
     presenting requirement: DeclarationIdentity
@@ -3320,11 +3325,14 @@ public struct Typer {
     let (c, h) = program.types.contextAndHead(implementation)
     let s = typeOfTraitSelf(in: program.traitRequiring(requirement)!)
     let a = (program.types[h] as! Arrow).withInputsModified { (ps) in
-      .init(Parameter(access: .let, type: s), prependedTo: ps)
+      var qs = [Parameter(access: .let, type: s)]
+      qs.append(contentsOf: c.usings.map({ (u) in Parameter(access: .let, type: u) }))
+      qs.append(contentsOf: ps)
+      return qs
     }
 
     let sansContext = program.types.demand(a)
-    return program.types.introduce(c, into: sansContext.erased)
+    return program.types.introduce(parameters: c.parameters, into: sansContext.erased)
   }
 
   /// Returns the context parameters of the type of an instance of `Self` in `s`.
@@ -4353,8 +4361,7 @@ public struct Typer {
     return resolve(n, declaredIn: es, applyingTo: q, in: scopeOfUse, statically: selectionIsStatic)
   }
 
-  /// For each declaration in `es` that applies to `q`, adds to `result` the members of that
-  /// declaration that are named `n`.
+  /// Returns the members named `n` of the declarations in `extensions` that apply to `q`.
   private mutating func resolve<S: Sequence<ExtensionDeclaration.ID>>(
     _ n: Name,
     declaredIn extensions: S, applyingTo q: AnyTypeIdentity, in scopeOfUse: ScopeIdentity,
@@ -4362,11 +4369,20 @@ public struct Typer {
   ) -> [NameResolutionCandidate] {
     var candidates: [NameResolutionCandidate] = []
     for e in extensions where !declarationsOnStack.contains(.init(e)) {
+      // The type of the extendee is computed even if the extension is skipped below, so that the
+      // order in which extensions are typed does not depend on the name being resolved.
+      _ = extendeeType(e)
+
+      // Deciding whether an extension applies may involve implicit resolution, which is costly.
+      // There is no need to do it if the extension declares no member named `n`.
+      let ms = declarations(lexicallyIn: .init(node: e))[n.identifier] ?? []
+      if ms.isEmpty { continue }
+
       if let a = applies(e, to: q, in: scopeOfUse) {
         let w = program.types.reify(
           a.witness, applying: a.substitutions, withVariables: .substitutedByError)
 
-        for m in declarations(lexicallyIn: .init(node: e))[n.identifier] ?? [] {
+        for m in ms {
           if !resolvableWithQualification(m) { continue }
           if !isSelectable(m, statically: selectionIsStatic) { continue }
           var member = typeOfName(referringTo: m, statically: selectionIsStatic)

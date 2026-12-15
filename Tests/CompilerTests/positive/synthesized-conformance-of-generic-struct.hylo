@@ -1,0 +1,59 @@
+// Conformances to `Deinitializable` and `Movable` are synthesized for generic structs.
+
+/// A value adding `n` to a counter stored elsewhere when it is deinitialized.
+struct Loud {
+  var log: Builtin.ptr
+  var n: Int
+  memberwise init
+}
+
+given Loud is Deinitializable {
+  fun deinit() sink {
+    &(self.log as* (inout Int)) += self.n
+    _ = &self.log
+    _ = &self.n
+  }
+}
+
+given Loud is Movable {}
+
+struct Box<T> {
+  var value: T
+  var tag: Int
+  memberwise init
+}
+
+given <T is Deinitializable> => Box<T> is Deinitializable {}
+given <T is Movable> => Box<T> is Movable {}
+
+struct Pair<A, B> {
+  var a: A
+  var b: Box<B>
+  memberwise init
+}
+
+given <A is Deinitializable, B is Deinitializable> => Pair<A, B> is Deinitializable {}
+given <A is Movable, B is Movable> => Pair<A, B> is Movable {}
+
+fun pass<T is Movable>(x: sink T) -> T { x }
+
+fun scenario(log: inout Int) {
+  let l = Builtin.address(of: log)
+
+  var b = Box<Int>(value: 1, tag: 2)
+  var c = pass(b)
+  precondition(c.value == 1)
+  precondition(c.tag == 2)
+
+  var p = Pair<Loud, Loud>(
+    a: Loud(log: l, n: 1), b: Box<Loud>(value: Loud(log: l, n: 10), tag: 3))
+  var q = pass(p)
+  precondition(q.b.value.n == 10)
+  precondition(log == 0)
+}
+
+public fun main() {
+  var log = 0
+  scenario(&log)
+  precondition(log == 11)
+}

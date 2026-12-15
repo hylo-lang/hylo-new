@@ -1,0 +1,166 @@
+/// A predicate applying an action to the first element it visits and then stopping.
+struct Once<F, E> {
+  /// The address of a live `F: Callable<E, Void>` (`fun run(x: E) inout -> Void`), accessible as
+  /// `inout` for the lifetime of `self`.
+  var f_ptr: Builtin.ptr
+
+  /// `true` iff an element was visited.
+  var found: Bool
+
+  /// Creates an instance from the address of its action and an initial `found` flag.
+  memberwise init
+
+  /// Projects a `Once` predicate applying `f` to the first element it visits.
+  ///
+  /// `f` remains borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(f: inout F) inout -> Self {
+    var s = Self(f_ptr: Builtin.address(of: f), found: false)
+    yield &s
+  }
+
+  /// The `F` action applied to the first visited element.
+  public subscript f() inout -> F {
+    yield &(self.f_ptr as* (inout F))
+  }
+
+  /// Returns `true` iff an element was visited.
+  fun is_found() inout -> Bool { self.found.copy() }
+}
+
+/// `Once` is trivially deinitializable.
+given <F, E> => Once<F, E> is Deinitializable {}
+
+/// `Once` is a `Callable` from `E` to `Bool` when `F` is a `Callable` from `E` to `Void`.
+given <E, F is Callable<E, Void>> => Once<F, E> is Callable<E, Bool> {
+  /// Applies `F` to `x`, marks `found` as `true`, and returns `false` to stop traversal.
+  fun run(x: E) inout -> Bool {
+    self.f[].run(x)
+    &self.found = true
+    return false
+  }
+}
+
+/// A predicate applying an action to every element it visits.
+struct Each<F, E> {
+  /// The address of a live `F: Callable<E, Void>` (`fun run(x: E) inout -> Void`) or
+  /// `MutatingCallable<E, Void>` (`fun run(x: inout E) inout -> Void`), accessible as `inout` for
+  /// the lifetime of `self`.
+  var f_ptr: Builtin.ptr
+
+  /// Creates an instance from the address of its action.
+  memberwise init
+
+  /// Projects an `Each` predicate applying `f` to every element it visits.
+  ///
+  /// `f` remains borrowed `inout` for as long as the projected predicate is in use.
+  public static subscript of(f: inout F) inout -> Self {
+    var s = Self(f_ptr: Builtin.address(of: f))
+    yield &s
+  }
+
+  /// The `F` action applied to each visited element.
+  public subscript f() inout -> F {
+    yield &(self.f_ptr as* (inout F))
+  }
+}
+
+/// `Each` is trivially deinitializable.
+given <F, E> => Each<F, E> is Deinitializable {}
+
+/// `Each` is a `Callable` from `E` to `Bool` when `F` is a `Callable` from `E` to `Void`.
+given <E, F is Callable<E, Void>> => Each<F, E> is Callable<E, Bool> {
+  /// Applies `F` to `x` and returns `true` to continue traversal.
+  fun run(x: E) inout -> Bool {
+    self.f[].run(x)
+    return true
+  }
+}
+
+/// `Each` is a `MutatingCallable` from `E` to `Bool` when `F` is a `MutatingCallable` from `E`
+/// to `Void`.
+given <E, F is MutatingCallable<E, Void>> => Each<F, E> is MutatingCallable<E, Bool> {
+  /// Applies `F` to `&x` and returns `true` to continue traversal.
+  fun run(x: inout E) inout -> Bool {
+    self.f[].run(&x)
+    return true
+  }
+}
+
+/// A predicate counting the elements it visits.
+struct Counter<E> {
+  /// The number of elements visited so far.
+  var n: Int
+
+  /// Creates an instance with the given initial count.
+  memberwise init
+}
+
+/// `Counter` is trivially deinitializable.
+given <E> => Counter<E> is Deinitializable {}
+
+/// `Counter` is a `Callable` from `E` to `Bool`.
+given <E> => Counter<E> is Callable<E, Bool> {
+  /// Increments `n` and returns `true` to continue traversal.
+  fun run(x: E) inout -> Bool {
+    &self.n += 1
+    return true
+  }
+}
+
+/// An action doing nothing.
+struct Ignore<E> {
+  /// Creates an instance.
+  memberwise init
+}
+
+/// `Ignore` is trivially deinitializable.
+given <E> => Ignore<E> is Deinitializable {}
+
+/// `Ignore` is a `Callable` from `E` to `Void`.
+given <E> => Ignore<E> is Callable<E, Void> {
+  /// Does nothing.
+  fun run(x: E) inout -> Void {}
+}
+
+/// Algorithms for `IterationContext`s.
+extension <E, C is IterationContext<E>> C {
+
+  /// Consumes the next element, if any, and applies `action` to it, returning `true` iff there
+  /// was a next element.
+  fun step<F is Callable<E, Void>>(action: inout F) inout -> Bool {
+    inout o = &Once<F, E>.of[&action]
+    _ = self.run_while(&o)
+    return o.is_found()
+  }
+
+  /// Consumes the remaining elements, applying `action` to each of them.
+  fun for_each<F is Callable<E, Void>>(action: inout F) inout {
+    inout o = &Each<F, E>.of[&action]
+    _ = self.run_while(&o)
+  }
+
+  /// Consumes the remaining elements, returning how many there were.
+  fun count() inout -> Int {
+    var k = Counter<E>(n: 0)
+    _ = self.run_while(&k)
+    return k.n
+  }
+
+  /// Returns `true` iff `p` accepts all the remaining elements, consuming them up to the first
+  /// one that is rejected.
+  fun all<P is Callable<E, Bool>>(satisfy p: inout P) inout -> Bool {
+    self.run_while(&p).is_complete()
+  }
+
+}
+
+/// Algorithms for `MutableIterationContext`s.
+extension <E, C is MutableIterationContext<E>> C {
+
+  /// Consumes the remaining elements, applying `action` to each of them.
+  fun update_each<F is MutatingCallable<E, Void>>(action: inout F) inout {
+    inout o = &Each<F, E>.of[&action]
+    _ = self.run_while_mut(&o)
+  }
+
+}

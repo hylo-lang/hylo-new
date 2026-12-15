@@ -1,0 +1,33 @@
+/// Returns the address of `size` bytes of uninitialized storage aligned to `alignment`,
+/// terminating the program if allocation fails.
+///
+/// - Requires: `size >= 0` and `alignment` is a positive power of two.
+/// - Ensures: the result is a non-null multiple of `alignment` addressing at least `size` bytes of
+///   uninitialized storage.
+/// - Note: the caller owns the storage and must release it with `aligned_free` exactly once.
+@extern_c_indirect("hylo_aligned_malloc_indirect")
+fun aligned_malloc(size: Int, _ alignment: Int) -> Pointer<UInt8>
+
+/// Deallocates the storage at `address`; does nothing if `address` is null.
+///
+/// - Requires: `address` is null or was returned by `aligned_malloc` and has not been
+///   deallocated yet.
+@extern_c_indirect("hylo_aligned_free_indirect")
+fun aligned_free(address: Pointer<UInt8>)
+
+@extern_c_indirect("hylo_print_int_indirect")
+fun print(x: Int)
+
+public fun main() {
+  test_append()
+  test_move_array()
+  test_sources()
+  test_mutation()
+  test_adaptors()
+  test_algorithms()
+  test_filtered_mutation()
+  test_equal()
+  test_focus()
+  test_equal_elements()
+  test_sum()
+}

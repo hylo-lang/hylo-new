@@ -1,0 +1,11 @@
+/// A value that can be applied to an immutable `From` to produce a `To`.
+///
+/// Stands in for lambdas, which cannot be lowered yet.
+trait Callable<From, To> {
+  fun run(x: From) inout -> To
+}
+
+/// A value that can be applied to a mutable `From` to produce a `To`.
+trait MutatingCallable<From, To> {
+  fun run(x: inout From) inout -> To
+}

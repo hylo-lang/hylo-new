@@ -1,0 +1,24 @@
+given <K is Movable, V is Movable> => {K, V} is Movable {
+  fun take_value(from source: sink {K, V}) auto {
+    set {
+      &self.0 = source.0
+      &self.1 = source.1
+    }
+    inout {
+      &self.0 = source.0
+      &self.1 = source.1
+    }
+  }
+}
+
+public trait Hashable refines Equatable {
+  fun hash_value() -> Int
+}
+
+subscript max<T where T is Comparable>(a: T, b: T) -> T {
+  if a > b {
+    yield a
+  } else {
+    yield b
+  }
+}

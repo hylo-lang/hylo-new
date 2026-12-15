@@ -1,0 +1,62 @@
+// A projection that starts in the plateau of another one may transfer control out of that
+// plateau, e.g., to the head of an enclosing loop.
+
+trait P {
+  fun f() inout -> Bool
+}
+
+struct C is Deinitializable {
+  var n: Int
+  memberwise init
+}
+
+given C is P {
+  fun f() inout -> Bool {
+    &self.n -= 1
+    return self.n > 0
+  }
+}
+
+// Calling this function requires projecting the witness of `T is P`.
+@inline(never)
+fun g<T is P>(x: inout T) -> Bool {
+  x.f()
+}
+
+// The same situation with overlapping projections of explicit subscripts.
+
+subscript s(x: inout Int) inout -> Int { yield &x }
+
+fun increment(x: inout Int) { &x += 1 }
+
+fun h(a: inout Int, n: Int) {
+  var i = 0
+  while i < n {
+    inout k = s[&a]
+    inout l = s[&k]
+    increment(&l)
+    &i += 1
+  }
+}
+
+public fun main() {
+  var c = C(n: 3)
+  var d = C(n: 5)
+  var i = 0
+  var done = false
+  while !done {
+    let m = g(&c)
+    let k = g(&d)
+    if !m {
+      &done = true
+    } else if k {
+      &i += 1
+    }
+  }
+  precondition(i == 2)
+  precondition(d.n == 2)
+
+  var a = 0
+  h(&a, 3)
+  precondition(a == 3)
+}

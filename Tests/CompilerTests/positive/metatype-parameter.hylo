@@ -1,0 +1,15 @@
+// A metatype is passed as a witness of its inhabitant.
+
+@inline(never)
+fun size_of<T>(x: Metatype<T>) -> Int {
+  Metatype<T>.size()
+}
+
+@inline(never)
+fun f(x: Metatype<Int>) {}
+
+public fun main() {
+  f(Int)
+  precondition(size_of(Int) == 8)
+  precondition(size_of(Bool) == 1)
+}
