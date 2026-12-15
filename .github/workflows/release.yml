@@ -66,8 +66,8 @@ jobs:
         shell: pwsh
 
       - name: Build distributable
-        # On Linux, link FoundationEssentials only, leaving out ICU and its data. macOS needs Foundation
-        # for `Bundle.module`.
+        # On Linux, link FoundationEssentials only, so that using the rest of Foundation fails the build
+        # instead of adding ICU and its data. macOS needs Foundation for `Bundle.module`.
         run: |
           $toolset = if ($env:RUNNER_OS -eq 'Linux') {
             @('--toolset', 'foundation-essentials.toolset.json')
