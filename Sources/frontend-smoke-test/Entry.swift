@@ -57,7 +57,8 @@ struct FrontEndSmokeTest {
     let ds = Array(p.diagnostics)
     if !ds.isEmpty {
       throw SmokeTestError(
-        description: "FAILURE: \(ds.count) diagnostic(s) reported: \(ds.descriptions(joinedBy: "\n"))")
+        description:
+          "FAILURE: \(ds.count) diagnostic(s) reported: \(ds.descriptions(joinedBy: "\n"))")
     }
   }
 
