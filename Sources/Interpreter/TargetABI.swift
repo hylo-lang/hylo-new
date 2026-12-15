@@ -49,7 +49,7 @@ struct UnrealABI: TargetABI {
   let byteOrder: Endianness
 
   /// Creates an ABI with the specified byte order.
-  public init(byteOrder: Endianness = .little) {
+  public init(byteOrder: Endianness = .lsbFirst) {
     self.byteOrder = byteOrder
   }
 

@@ -475,12 +475,12 @@ extension Module: Archivable {
 
     /// Reads an instance of `self` from `archive`.
     internal init<A>(from archive: inout ReadableArchive<A>, in _: inout Any) throws {
-      self.rawValue = try archive.read(UInt32.self, endianness: .little)
+      self.rawValue = try archive.read(UInt32.self, endianness: .lsbFirst)
     }
 
     /// Serializes `self` to `archive`.
     internal func write<A>(to archive: inout WriteableArchive<A>, in _: inout Any) throws {
-      archive.write(rawValue, endianness: .little)
+      archive.write(rawValue, endianness: .lsbFirst)
     }
 
     /// Returns `true` iff `self` is compatible with an archive compiled with `other`.
@@ -527,13 +527,13 @@ extension Module: Archivable {
   public init<A>(from archive: inout ReadableArchive<A>, in context: inout Any) throws {
     // Magic number and version.
     guard
-      try archive.read(UInt32.self, endianness: .little) == Module.serializationMagicNumber,
+      try archive.read(UInt32.self, endianness: .lsbFirst) == Module.serializationMagicNumber,
       try archive.read(SerializationVersion.self).compatible(with: .current)
     else { throw ArchiveError.invalidInput }
 
     // <fingerprint> <module name>
     let name = try archive.read(Name.self)
-    let hash = try archive.read(UInt64.self, endianness: .little)
+    let hash = try archive.read(UInt64.self, endianness: .lsbFirst)
 
     self = try modify(&context, as: SerializationContext.self) { (ctx) in
       ctx.modules[0] = ctx.identities[name]!
@@ -609,12 +609,12 @@ extension Module: Archivable {
     var unwrappedContext = context as? SerializationContext ?? fatalError("bad context")
 
     // Magic number and version.
-    archive.write(Module.serializationMagicNumber, endianness: .little)
+    archive.write(Module.serializationMagicNumber, endianness: .lsbFirst)
     try archive.write(Module.SerializationVersion.current)
 
     // <module name> <fingerprint>
     try archive.write(name)
-    archive.write(fingerprint, endianness: .little)
+    archive.write(fingerprint, endianness: .lsbFirst)
     unwrappedContext.modules[identity] = 0
     unwrappedContext.sources = .init(uniqueKeysWithValues: sources.mapValues(\.source))
 
@@ -671,13 +671,13 @@ extension Module: Archivable {
   ) throws -> (Module.Name, UInt64) {
     // Magic number and version.
     guard
-      try archive.read(UInt32.self, endianness: .little) == Module.serializationMagicNumber,
+      try archive.read(UInt32.self, endianness: .lsbFirst) == Module.serializationMagicNumber,
       try archive.read(SerializationVersion.self).compatible(with: .current)
     else { throw ArchiveError.invalidInput }
 
     // <module name> <fingerprint>
     let name = try archive.read(Name.self)
-    let hash = try archive.read(UInt64.self, endianness: .little)
+    let hash = try archive.read(UInt64.self, endianness: .lsbFirst)
     return (name, hash)
   }
 

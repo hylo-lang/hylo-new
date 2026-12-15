@@ -32,7 +32,7 @@ let package = Package(
       revision: "ddf7f7e9680a8db0a039467a4ff9d88686b263cf"),
     .package(
       url: "https://github.com/kyouko-taiga/Archivist.git",
-      from: "1.0.0"),
+      revision: "95a0ebdd1869041434a398ec9b7ce1f9e590c522"),
     .package(
       url: "https://github.com/apple/swift-algorithms.git",
       from: "1.2.0"),
