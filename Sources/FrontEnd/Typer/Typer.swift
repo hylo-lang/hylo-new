@@ -253,7 +253,7 @@ public struct Typer {
   }
 
   /// Returns the types of the fields of `t`.
-  private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity]? {
+  private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity] {
     program.types[t].map({ (u) in program.types.dealiased(u) })
   }
 

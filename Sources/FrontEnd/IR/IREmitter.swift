@@ -44,7 +44,7 @@ internal struct IREmitter {
     for f in program[module].ir.functions.values.indices {
       guard case .synthesized(let d, let a) =  program[module].ir[f].name else { continue }
 
-      // `f` is the implementation a trait requirement. The first parameter of `f` witnesses the
+      // `f` is the implementation of a trait requirement. The first parameter of `f` witnesses the
       // conformance of the operation's receiver (i.e., `self` in sources) to the trait defining
       // the requirement whereas the receiver is the second operator.
       switch d {
@@ -170,8 +170,7 @@ internal struct IREmitter {
         let u = me.program.types.castUnchecked(base, to: Tuple.self)
         me._emitCopyParts(.init(source, instanceOf: u), to: target)
       default:
-        unimplemented(
-          "synthetic implementation of 'Movable.take_value(:)' for '\(me.program.show(t))'")
+        unimplemented("synthetic implementation of 'Copyable.copy(:)' for '\(me.program.show(t))'")
       }
 
       me._return()
@@ -192,7 +191,7 @@ internal struct IREmitter {
   }
 
   /// Returns a witness of the conformance of `t` to `p` if the function being lowered implements a
-  /// trait requirement for a built-in tuple conforance.
+  /// trait requirement for a built-in tuple conformance.
   ///
   /// The result is `nil` unless `self.currentFunction` is a synthesized implementation of a trait
   /// requirement for a built-in conformance and `t` is a type parameter of that implementation.
@@ -3569,7 +3568,7 @@ internal struct IREmitter {
   ) {
     unimplemented(
       if: !program.types[source.type].isEmpty,
-      "synthetic implementation of 'Movable.copy(:)' for '\(program.show(source.type))'")
+      "synthetic implementation of 'Copyable.copy(:)' for '\(program.show(source.type))'")
     _assume_state(target, initialized: true)
   }
 
