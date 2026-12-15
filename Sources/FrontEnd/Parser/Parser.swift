@@ -1479,7 +1479,9 @@ public struct Parser {
     if take(.dot) == nil { return nil }
 
     if let i = take(.integerLiteral) {
-      let n = try Int(i.text) ?? illegalTupleMemberIndex(i)
+      guard !i.text.hasPrefix("-"), let n = Int(i.text) else {
+        throw illegalTupleMemberIndex(i)
+      }
       let s = span(from: file[head].site.start)
       let m = file.insert(TupleMember(parent: head, member: .init(n, at: i.site), site: s))
       return .init(m)
@@ -1577,7 +1579,7 @@ public struct Parser {
     case .true, .false:
       return .init(file.insert(BooleanLiteral(site: take()!.site)))
     case .integerLiteral:
-      return .init(file.insert(IntegerLiteral(site: take()!.site)))
+      return try parseIntegerOrFloatingPointLiteral(in: &file)
     case .floatingPointLiteral:
       return .init(file.insert(FloatingPointLiteral(site: take()!.site)))
     case .stringLiteral:
@@ -1605,6 +1607,30 @@ public struct Parser {
     default:
       throw expected("expression")
     }
+  }
+
+  /// Parses an integer or floating-point literal.
+  private mutating func parseIntegerOrFloatingPointLiteral(
+    in file: inout Module.SourceContainer
+  ) throws -> ExpressionIdentity {
+    let whole = try take(.integerLiteral) ?? expected("integer literal")
+
+    if
+      whole.isDecimalIntegerLiteral,
+      let dot = peek(), (dot.tag == .dot) && (dot.site.start == whole.site.end)
+      {
+        var backup = self
+        _ = take()
+
+        if let fraction = peek(), fraction.isFractionalPart && (fraction.site.start == dot.site.end) {
+          _ = take()
+          return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
+        } else {
+          swap(&self, &backup)
+        }
+      }
+
+      return .init(file.insert(IntegerLiteral(site: whole.site)))
   }
 
   /// Parses the expression of an arrow type.
@@ -2928,6 +2954,19 @@ extension Parsed<Name> {
 }
 
 extension Token {
+
+  /// `true` iff `self` is a decimal integer literal.
+  fileprivate var isDecimalIntegerLiteral: Bool {
+    guard tag == .integerLiteral else { return false }
+    let digits = text.hasPrefix("-") ? text.dropFirst() : text
+    return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
+  }
+
+  /// `true` iff `self` can serve as the fractional part of a floating-point literal.
+  fileprivate var isFractionalPart: Bool {
+    guard !text.hasPrefix("-") else { return false }
+    return (tag == .floatingPointLiteral) || isDecimalIntegerLiteral
+  }
 
   /// Returns a predicate that holds for a token iff that token's tag is in `ks`.
   fileprivate static func oneOf<T: Collection<Token.Tag>>(_ ks: T) -> (Token) -> Bool {

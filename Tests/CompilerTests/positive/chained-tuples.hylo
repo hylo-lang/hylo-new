@@ -1,0 +1,8 @@
+public fun main() {
+  let a = ((42, 1.0), 2.3, 3)
+  precondition((a.0).1 == 1.0)
+  precondition(a.0.1 == 1.0)
+
+  let b = (42, 1)
+  precondition(b.0 == 42)
+}

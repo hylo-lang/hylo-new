@@ -86,14 +86,6 @@ public struct Lexer: IteratorProtocol, Sequence {
     // Read the integer part.
     let q = take(while: { (c) in c.isDecimalDigit || (c == "_") }).endIndex
 
-    // Is there a fractional part?
-    if let i = take(".") {
-      if takeDigitSequence(\.isDecimalDigit).isEmpty {
-        position = i
-        return .init(tag: .integerLiteral, site: span(p ..< q))
-      }
-    }
-
     // Is there an exponent?
     if let i = take("e") ?? take("E") {
       _ = take("+") ?? take("-")
@@ -102,7 +94,7 @@ public struct Lexer: IteratorProtocol, Sequence {
       }
     }
 
-    // No fractional part and no exponent.
+    // No exponent.
     if position == q {
       return .init(tag: .integerLiteral, site: span(p ..< position))
     } else {

@@ -1,0 +1,18 @@
+negative/invalid-tuples-index.hylo:3.14-16: error: cannot parse '-1' as a tuple member index
+fun f0() { t.-1 }
+             ~~
+negative/invalid-tuples-index.hylo:4.14-17: error: cannot parse '0_1' as a tuple member index
+fun f1() { t.0_1 }
+             ~~~
+negative/invalid-tuples-index.hylo:5.14: error: consecutive statements on the same line must be separated by ';'
+fun f2() { t.1e2 }
+             ^
+negative/invalid-tuples-index.hylo:5.14: error: expected name
+fun f2() { t.1e2 }
+             ^
+negative/invalid-tuples-index.hylo:6.14-17: error: cannot parse '0x2' as a tuple member index
+fun f3() { t.0x2 }
+             ~~~
+negative/invalid-tuples-index.hylo:7.16-19: error: cannot parse '0b1' as a tuple member index
+fun f4() { t.1.0b1 }
+               ~~~
