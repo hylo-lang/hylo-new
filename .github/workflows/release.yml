@@ -66,10 +66,11 @@ jobs:
         shell: pwsh
 
       - name: Build distributable
-        # On Linux, link FoundationEssentials only, so that using the rest of Foundation fails the build
-        # instead of adding ICU and its data. macOS needs Foundation for `Bundle.module`.
+        # Link FoundationEssentials only, which leaves Foundation's DLLs and ICU's data out of the Windows
+        # bundle, and makes using the rest of Foundation fail the build. macOS needs Foundation for
+        # `Bundle.module`.
         run: |
-          $toolset = if ($env:RUNNER_OS -eq 'Linux') {
+          $toolset = if ($env:RUNNER_OS -ne 'macOS') {
             @('--toolset', 'foundation-essentials.toolset.json')
           } else { @() }
           swift build -c release --verbose --product hc --static-swift-stdlib @toolset -Xswiftc -DUSE_BUNDLED_STANDARD_LIBRARY -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -Xswiftc -cross-module-optimization
