@@ -1896,24 +1896,28 @@ internal struct IREmitter {
   /// Returns a reference to a function implementing a built-in tuple conformance of type `t`.
   ///
   /// `t` has the form `<T...> P<T> => ... => P<A>` where `A` is the type of a tuple whose members
-  /// are instances of the types in `T...`.
+  /// are instances of the types in `T...` and `P` is a trait for which the conformance of a whole
+  /// can be synthesized from the conformance of its parts.
   private mutating func demandBuiltinTupleConformanceReference(_ t: AnyTypeIdentity) -> IRValue {
     let (context, witness) = program.types.contextAndHead(t)
-    let (concept, a) = program.types.seenAsTraitApplication(witness)!
+    let (concept, witnessArguments) = program.types.seenAsTraitApplication(witness)!
     let d = program.types[concept].declaration
-    let n = IRFunction.Name.synthesized(.init(d), a)
+    let n = IRFunction.Name.synthesized(.init(d), witnessArguments)
 
-    // Did we already declare the function?
+    // Did we already declare the conformance?
     if let i = program[module].ir.functions.index(forKey: n) {
       return .function(n, program.types.demand(program[module].ir[i].signature))
     }
 
+    // The conformance has type `<T...> P<T> => ... => P<A>`.
+    assert(program.isStructurallySynthesizable(conformanceTo: d))
     let conformanceSignature = IRFunction.Signature(
       typeParameters: context.parameters,
       termParameters: context.usings
         .map({ (u) in IRParameter(type: u, access: .let, declaration: nil) }),
       output: .remote(.let, witness))
 
+    // Define the conformance in the current module. Identical definitions will be fused later.
     let k = program.anchor(at: program[d].site, in: program.parent(containing: d))
     let i = program[module].ir.addFunction(
       IRFunction(name: n, anchor: k, signature: conformanceSignature))
@@ -1922,17 +1926,18 @@ internal struct IREmitter {
       let requirements = me.program.requirements(of: concept)
       var entries: [IRValue] = .init(minimumCapacity: requirements.all.count)
 
+      for r in requirements.conformances {
+        let w = me.demandBuiltinTupleRefinement(
+          implementing: r, forConformanceParameterizedBy: context,
+          declaringWitnessInstantiatedWith: witnessArguments)
+        entries.append(w)
+      }
+
       for r in requirements.members {
-        let s = me.prototype(functionOrConformance: r)
-        let signatureWithContext = IRFunction.Signature(
-          typeParameters: context.parameters,
-          termParameters: s.termParameters,
-          output: s.output)
-        let implementation = me.program[me.module].ir.addFunction(
-          IRFunction(
-            name: .synthesized(r, a), anchor: me.currentAnchor,
-            signature: signatureWithContext))
-        entries.append(me.functionReference(to: implementation))
+        let w = me.demandBuiltinTupleMember(
+          implementing: r, forConformanceParameterizedBy: context,
+          declaringWitnessInstantiatedWith: witnessArguments)
+        entries.append(w)
       }
 
       // Capture the conformance's term parameters in the witness table.
@@ -1953,6 +1958,46 @@ internal struct IREmitter {
     }
 
     return .function(n, program.types.demand(conformanceSignature))
+  }
+
+  /// Generates IR projecting a witness implementing the requirement `r` for a built-in tuple
+  /// conformance parameterized by `c` and producing instances of a trait instantiated with `a`.
+  private mutating func demandBuiltinTupleRefinement(
+    implementing r: ConformanceDeclaration.ID,
+    forConformanceParameterizedBy c: ContextClause,
+    declaringWitnessInstantiatedWith a: TypeArguments
+  ) -> IRValue {
+    let base = program.type(assignedTo: r)
+    let u = program.types.substitute(a, in: base)
+    let v = program.types.introduce(c, into: u)
+    let f = demandBuiltinTupleConformanceReference(v)
+
+    let x = c.parameters.enumerated().map { (i, p) in
+      let y = program.types.substitute([a.parameters[0]: p.erased], in: base)
+      return _implementation(.init(r), in: .parameter(i), as: y)
+    }
+
+    let g = _type_apply(f, to: .init(mapping: c.parameters, to: \.erased))
+    return _project(g, x, afterFormingAccesses: true)
+  }
+
+  /// Generates a reference to a function implementing the requirement `r` for a built-in tuple
+  /// conformance parameterized by `c` and producing instances of a trait instantiated with `a`.
+  private mutating func demandBuiltinTupleMember(
+    implementing r: DeclarationIdentity,
+    forConformanceParameterizedBy c: ContextClause,
+    declaringWitnessInstantiatedWith a: TypeArguments
+  ) -> IRValue {
+    let signature = prototype(functionOrConformance: r)
+    let signatureWithContext = IRFunction.Signature(
+      typeParameters: c.parameters,
+      termParameters: signature.termParameters,
+      output: signature.output)
+    let implementation = program[module].ir.addFunction(
+      IRFunction(
+        name: .synthesized(r, a), anchor: currentAnchor,
+        signature: signatureWithContext))
+    return functionReference(to: implementation)
   }
 
   /// Returns the term parameters and return type of `d`'s lowered representation.
