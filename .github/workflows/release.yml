@@ -73,7 +73,7 @@ jobs:
           $toolset = if ($env:RUNNER_OS -ne 'macOS') {
             @('--toolset', 'foundation-essentials.toolset.json')
           } else { @() }
-          swift build -c release --verbose --product hc --static-swift-stdlib @toolset -Xswiftc -DUSE_BUNDLED_STANDARD_LIBRARY -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -Xswiftc -cross-module-optimization
+          swift build --build-system native -c release --verbose --product hc --static-swift-stdlib @toolset -Xswiftc -DUSE_BUNDLED_STANDARD_LIBRARY -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED -Xswiftc -cross-module-optimization
         shell: pwsh
 
       - name: Assemble portable bundle
