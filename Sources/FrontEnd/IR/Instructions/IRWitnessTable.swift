@@ -3,9 +3,9 @@ import Archivist
 /// Creates a witness table.
 ///
 ///     witness_table
-///       ['<' <arguments... : type> '>']
-///       ['[' <captures... : value> ']']
-///       (<entries... : value>) as <witness : type>
+///       ['<' <arguments... : type> '>'] '{' <entries... : value> '}'
+///       ['+' '[' <captures... : value> ']']
+///       'as' <witness : type>
 ///
 /// `witness_table` assembles an object witnessing the conformance of a type to some trait by
 /// gathering `entries`, `arguments`, and `captures`, which list the implementations the trait's
