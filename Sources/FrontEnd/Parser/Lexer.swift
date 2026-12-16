@@ -49,6 +49,15 @@ public struct Lexer: IteratorProtocol, Sequence {
   }
 
   /// Consumes and returns a numeric literal iff one can be scanned from the character stream.
+  ///
+  /// - `.integerLiteral`: `'-'? ('0x' hex | '0o' oct | '0b' bin | dec)`
+  ///   (e.g., `0x1a`, `-0o7`, `0b10`, `-1_0`)
+  /// - `.floatingPointLiteral`: `'-'? dec ('e' | 'E') ('+' | '-')? dec`
+  ///   (e.g., `1e1_000`, `-1e2`, `45E-6`)
+  ///
+  /// Fractional floating-point literals are assembled by the parser from adjacent
+  /// `.integerLiteral .dot .integerLiteral` or `.integerLiteral .dot .floatingPointLiteral`
+  /// tokens.`
   private mutating func takeNumericLiteral() -> Token? {
     let p = take("-") ?? position
 

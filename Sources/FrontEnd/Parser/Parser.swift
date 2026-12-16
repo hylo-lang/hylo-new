@@ -1479,9 +1479,7 @@ public struct Parser {
     if take(.dot) == nil { return nil }
 
     if let i = take(.integerLiteral) {
-      guard !i.text.hasPrefix("-"), let n = Int(i.text) else {
-        throw illegalTupleMemberIndex(i)
-      }
+      let n = try tupleMemberIndex(i.text) ?? illegalTupleMemberIndex(i)
       let s = span(from: file[head].site.start)
       let m = file.insert(TupleMember(parent: head, member: .init(n, at: i.site), site: s))
       return .init(m)
@@ -1579,7 +1577,7 @@ public struct Parser {
     case .true, .false:
       return .init(file.insert(BooleanLiteral(site: take()!.site)))
     case .integerLiteral:
-      return try parseIntegerOrFloatingPointLiteral(in: &file)
+      return try parseNumericLiteral(in: &file)
     case .floatingPointLiteral:
       return .init(file.insert(FloatingPointLiteral(site: take()!.site)))
     case .stringLiteral:
@@ -1610,19 +1608,19 @@ public struct Parser {
   }
 
   /// Parses an integer or floating-point literal.
-  private mutating func parseIntegerOrFloatingPointLiteral(
+  private mutating func parseNumericLiteral(
     in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
     let whole = try take(.integerLiteral) ?? expected("integer literal")
 
     if
       whole.isDecimalIntegerLiteral,
-      let dot = peek(), (dot.tag == .dot) && (dot.site.start == whole.site.end)
+      next(is: .dot) && !whitespaceBeforeNextToken()
       {
         var backup = self
         _ = take()
 
-        if let fraction = peek(), fraction.isFractionalPart && (fraction.site.start == dot.site.end) {
+        if next(satisfies: \.isFloatingPointFractionalPart) && !whitespaceBeforeNextToken() {
           _ = take()
           return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
         } else {
@@ -2891,6 +2889,11 @@ public struct Parser {
     .init("unary operator '\(o.text)' cannot be separated from its operand", at: o)
   }
 
+  /// Returns the tuple member index denoted by `s`, or `nil` if `s` is not a valid index.
+  private func tupleMemberIndex(_ s: Substring) -> Int? {
+    s.hasPrefix("-") ? nil : Int(s)
+  }
+
   /// Returns a parse error reporting a failure to parse a tuple member index.
   private func illegalTupleMemberIndex(_ i: Token) -> ParseError {
     .init("cannot parse '\(i.text)' as a tuple member index", at: i.site)
@@ -2958,12 +2961,12 @@ extension Token {
   /// `true` iff `self` is a decimal integer literal.
   fileprivate var isDecimalIntegerLiteral: Bool {
     guard tag == .integerLiteral else { return false }
-    let digits = text.hasPrefix("-") ? text.dropFirst() : text
+    let digits = text.first == "-" ? text.dropFirst() : text
     return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
   }
 
   /// `true` iff `self` can serve as the fractional part of a floating-point literal.
-  fileprivate var isFractionalPart: Bool {
+  fileprivate var isFloatingPointFractionalPart: Bool {
     guard !text.hasPrefix("-") else { return false }
     return (tag == .floatingPointLiteral) || isDecimalIntegerLiteral
   }
