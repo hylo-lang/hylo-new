@@ -209,31 +209,31 @@ public struct Driver {
     withCSources cSources: [URL] = [],
     writingTo output: URL
   ) async throws -> PhaseResult {
-    // FIXME: Enable this after we can lower the standard library
-    // modulesToLink.append(program.modules[.standardLibrary]!.identity)
-    let shimObject: URL? = if usesStandardLibrary {
-      try await StandardLibraryShimCache.shared.object(compiledWith: relocation, for: target)
+    var modulesToLink: [Module.ID] = []
+    let shimObject: URL?
+
+    if usesStandardLibrary {
+      shimObject = try await StandardLibraryShimCache.shared.object(
+        compiledWith: relocation, for: target)
     } else {
-      nil
+      shimObject = nil
     }
 
-    let elapsed = try await ContinuousClock().measure {
-      let modulesToLink = [module]
-      // FIXME: link the dependencies of `module`.
+    // TODO: link the dependencies of `module`.
+    modulesToLink.append(module)
 
+    let elapsed = try await ContinuousClock().measure {
       try await FileManager.default.withUniqueTemporaryDirectory { (d) in
         let hyloObjects = try emitObjectFiles(for: modulesToLink, into: d)
-        var cObjects: [URL] = []
-        for s in cSources {
-          cObjects.append(
-            try await Self.compileCToObject(source: s, destinationDirectory: d, relocation, target))
-        }
+        var cObjects = try await Self.compileToObjects(
+          cSources: cSources, inDirectory: d, relocation, target)
         if let o = shimObject {
           cObjects.append(o)
         }
         try await linkExecutable(from: hyloObjects + cObjects, writingTo: output)
       }
     }
+
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
@@ -270,6 +270,29 @@ public struct Driver {
   /// - Requires: `module` has been already lowered to LLVM.
   public func emitObjectFile(of module: Module.ID, to output: URL) throws {
     try llvmModules[module]!.module.write(.objectFile, to: output.path)
+  }
+
+  /// Compiles `sources` using `clang` to object files and writes them in `d`, returning the path
+  /// of each compiled object.
+  private static func compileToObjects(
+    cSources sources: [URL], inDirectory d: URL,
+    _ relocation: RelocationModel,
+    _ target: TargetSpecification
+  ) async throws -> ContiguousArray<URL> {
+    try await withThrowingTaskGroup(of: (Int, URL).self) { (g) in
+      for (i, s) in sources.enumerated() {
+        g.addTask {
+          let o = try await compileCToObject(
+            source: s, destinationDirectory: d, relocation, target)
+          return (i, o)
+        }
+      }
+
+      let s = try await g.reduce(into: SortedDictionary<Int, URL>()) { (urls, u) in
+        urls[u.0] = .some(u.1)
+      }
+      return s.values
+    }
   }
 
   /// Compiles `source` using `clang` to an object file.
