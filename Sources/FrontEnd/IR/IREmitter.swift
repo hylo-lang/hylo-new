@@ -1886,7 +1886,7 @@ internal struct IREmitter {
       return g
     }
 
-    let w = program.types.demand(TypeWitness())
+    let w = program.types.demand(Metatype(inhabitant: u))
     let g = IRGlobal(
       name: name, storageType: w.erased, alignment: .preferred, initializer: .typeWitness(u))
     program[module].ir.addGlobal(g)
@@ -2699,9 +2699,9 @@ internal struct IREmitter {
 
   /// Inserts a `type_witness` instruction projecting the witness of `t`.
   internal mutating func _type_witness(_ t: AnyTypeIdentity) -> IRValue {
-    let w = program.types.demand(TypeWitness())
+    let w = program.types.demand(any: Metatype(inhabitant: t))
     let s = IRTypeWitness(
-      constructor: t, arguments: [], typeOfApplication: w,
+      constructor: t, arguments: [], typeOfApplication: w.erased,
       anchor: currentAnchor)
     return insert(s)!
   }
@@ -2712,9 +2712,14 @@ internal struct IREmitter {
     _ constructor: UniversalType.ID, _ arguments: [IRValue]
   ) -> IRValue {
     assert(program.types[constructor].parameters.count == arguments.count)
-    let w = program.types.demand(TypeWitness())
+    let a = TypeArguments(mapping: program.types[constructor].parameters) { (p) in
+      program.types.demand(any: Metatype(inhabitant: p.erased))
+    }
+
+    let t = program.types.application(of: constructor, to: a)
+    let w = program.types.demand(any: Metatype(inhabitant: t))
     let s = IRTypeWitness(
-      constructor: constructor.erased, arguments: arguments, typeOfApplication: w,
+      constructor: constructor.erased, arguments: arguments, typeOfApplication: w.erased,
       anchor: currentAnchor)
     return insert(s)!
   }
@@ -3771,7 +3776,7 @@ internal struct IREmitter {
     switch program.types.tag(of: t) {
     case MachineType.self:
       return .trivial
-    case TypeWitness.self:
+    case Metatype.self:
       return .trivial
     case _ where program.types.seenAsTraitApplication(t) != nil:
       return .trivial

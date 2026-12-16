@@ -2037,14 +2037,14 @@ extension Program {
       ctx.opaqueTypeMetadata
     case MachineType.self:
       metadata(of: types.castUnchecked(t, to: MachineType.self), in: &ctx)
+    case Metatype.self:
+      ctx.opaqueTypeMetadata
     case Struct.self:
       metadata(of: types.castUnchecked(t, to: Struct.self), in: &ctx)
     case Tuple.self:
       metadata(of: types.castUnchecked(t, to: Tuple.self), in: &ctx)
     case TypeApplication.self:
       metadata(of: types.castUnchecked(t, to: TypeApplication.self), in: &ctx)
-    case TypeWitness.self:
-      ctx.opaqueTypeMetadata
     case UniversalType.self:
       metadata(of: types.castUnchecked(t, to: UniversalType.self), in: &ctx)
     default:

@@ -156,10 +156,10 @@ final class RuntimeValueTests: XCTestCase {
 
   func testTypeWitness() async throws {
     let i1 = id(MachineType.i(1))
-    let witness = id(TypeWitness())
+    let t = id(Metatype(inhabitant: i1.underlying))
     let w = RuntimeValue(witnessOf: i1)
     let bs = w.bytes(laidOutUsing: &l, for: &p)
-    XCTAssertEqual(w, RuntimeValue(bs[...], type: witness, definedIn: &p, layouts: &l))
+    XCTAssertEqual(w, RuntimeValue(bs[...], type: t, definedIn: &p, layouts: &l))
   }
 
   /// Returns the type erased identity of `t`.

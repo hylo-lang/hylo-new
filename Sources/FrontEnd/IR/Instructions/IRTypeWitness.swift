@@ -19,11 +19,11 @@ public struct IRTypeWitness: Instruction {
   public var constructor: AnyTypeIdentity
 
   /// The type of the type witness being constructed.
-  public let typeOfApplication: TypeWitness.ID
+  public let typeOfApplication: AnyTypeIdentity
 
   /// Creates an instance with the given properties.
   public init(
-    constructor: AnyTypeIdentity, arguments: [IRValue], typeOfApplication: TypeWitness.ID,
+    constructor: AnyTypeIdentity, arguments: [IRValue], typeOfApplication: AnyTypeIdentity,
     anchor: Anchor
   ) {
     self.operands = arguments

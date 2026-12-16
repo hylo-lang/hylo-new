@@ -93,7 +93,7 @@ extension RuntimeValue {
       self = .init(record: storage, type: t, definedIn: &p, layouts: &layouts)
     case Enum.self:
       self = .init(enum: storage, type: t, definedIn: &p, layouts: &layouts)
-    case TypeWitness.self:
+    case Metatype.self:
       let v = BuiltinValue(storage, type: .i(64), layouts: &layouts)
       self = .typeWitness(MonomorphicTypeIdentity(bits: v.i64!))
     default: unreachable()
@@ -243,9 +243,12 @@ extension Program {
   /// Returns the type of `v` in `self`.
   fileprivate mutating func type(_ v: RuntimeValue) -> MonomorphicTypeIdentity {
     switch v {
-    case .scalar(let value): .init(types.demand(value.type).erased)
-    case .composite(_, let type): type
-    case .typeWitness(_): .init(types.demand(TypeWitness()).erased)
+    case .scalar(let value):
+      return .init(types.demand(value.type).erased)
+    case .composite(_, let t):
+      return t
+    case .typeWitness(let t):
+      return .init(types.demand(Metatype(inhabitant: t.underlying)).erased)
     }
   }
 
