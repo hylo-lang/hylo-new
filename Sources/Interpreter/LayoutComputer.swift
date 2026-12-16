@@ -40,11 +40,10 @@ struct LayoutComputer {
       return computeLayout(recordType: t, in: &p)
     case Enum.self:
       return computeLayout(enum: t, in: &p)
-    case TypeWitness.self:
+    case Metatype.self:
       return TypeLayout(
         footprint: abi.footprint(.i(64)),
-        type: t, parts: [], isEnumLayout: false
-      )
+        type: t, parts: [], isEnumLayout: false)
     default:
       unreachable("\(p.show(t.underlying)) doesn't have any layout)")
     }

@@ -291,9 +291,9 @@ extension IREmitter {
     // the term parameters of the polymorphic form.
     var ps: [IRParameter] = .init(
       minimumCapacity: poly.signature.typeParameters.count + poly.signature.termParameters.count)
-    let t = program.types.demand(TypeWitness()).erased
     for p in poly.signature.typeParameters {
       let d = program.types[p].declaration.map(DeclarationIdentity.init(_:))
+      let t = program.types.demand(any: Metatype(inhabitant: p.erased))
       ps.append(.init(type: t, access: .let, declaration: d))
     }
 
@@ -338,9 +338,9 @@ extension IREmitter {
     lowering(.end(of: entry), anchoredTo: poly.anchor, in: &applied) { (me) in
       var arguments: [IRValue] = []
 
-      let w = me.program.types.demand(TypeWitness()).erased
       let n = table.captures.count
       for i in 0 ..< types.count {
+        let w = me.program.types.demand(any: Metatype(inhabitant: types[i].erased))
         arguments.append(me._witness_table_capture(n + i, of: .parameter(0), as: w))
       }
       for i in 0 ..< terms.count {

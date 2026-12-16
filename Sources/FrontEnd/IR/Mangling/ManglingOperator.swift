@@ -178,9 +178,6 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
   /// Starts a type application type.
   case typeApplicationType = "pT"
 
-  /// Starts a type witness type.
-  case typeWitnessType = "wT"
-
   /// Starts a universal type.
   case universalType = "uT"
 
@@ -294,7 +291,6 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
     .tupleBufferType,
     .typeAliasType,
     .typeApplicationType,
-    .typeWitnessType,
     .universalType,
   ]
 
