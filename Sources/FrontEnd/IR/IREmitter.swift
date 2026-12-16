@@ -1811,7 +1811,7 @@ internal struct IREmitter {
       termParameters: signature.termParameters,
       output: signature.output)
 
-    let a = program.anchorForDiagnostics(about: conformance)
+    let a = program.anchor(introducerOf: conformance)
     return program[module].ir.addFunction(
       IRFunction(name: name, anchor: a, signature: signatureWithContext))
   }
