@@ -627,7 +627,7 @@ final class ManglingTests: XCTestCase {
     let t3 = program.types.demand(Tuple([bool.erased, int.erased, .void]))
     assertManglingOf(type: t3.erased, in: program, is: "{Hylo.Bool, Hylo.Int, Void}")
 
-    // Homogeneous tuples are represented as buffers.
+    // Homogeneous tuples are mangled in their compact form.
     let b3 = Tuple(repeating: int.erased, count: 3)
     let buffers: [(Tuple, String)] = [
       (Tuple([bool.erased]), "Hylo.Bool[1]"),

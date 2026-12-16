@@ -311,7 +311,7 @@ internal indirect enum DemangledType: Hashable, Sendable {
   /// A heterogeneous tuple type.
   case tupleType([DemangledType])
 
-  /// A homogeneous tuple type with `count` elements of type `element`.
+  /// The type of a buffer of `count` elements of type `element`.
   case tupleBufferType(element: DemangledType, count: Int)
 
   /// A type alias type.
