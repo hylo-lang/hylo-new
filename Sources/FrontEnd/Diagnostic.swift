@@ -263,16 +263,6 @@ extension Program {
     .init(.error, "not enough context to infer a type", at: spanForDiagnostic(about: n))
   }
 
-  /// Returns the error diagnosing when a synthetic trait implementation cannot be emitted.
-  internal func noSyntheticImplementationYet<T: TypeIdentity>(
-    of requirement: String, for t: T, at site: SourceSpan
-  )  -> Diagnostic {
-    .init(.error, """
-      manual implementation of '\(requirement)' required for '\(show(t))';\
-       automatic synthesis not supported yet.
-      """, at: site)
-  }
-
   /// Returns a error diagnosing that `f` is not inlinable due to recursion starting at `i`.
   internal func notInlinable(
     dueToRecursiveCall i: AnyInstructionIdentity, in f: IRFunction

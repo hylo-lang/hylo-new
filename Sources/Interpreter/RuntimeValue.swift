@@ -76,10 +76,10 @@ extension RuntimeValue {
 
 extension RuntimeValue {
 
-  /// Creates a value of type `t` (as defined in `p`) by interpreting its byte
-  /// representation `storage` according to the layout provided by `layouts`.
-  public init(
-    _ storage: ArraySlice<UInt8>,
+  /// Creates a value of type `t` (as defined in `p`) by interpreting its byte representation
+  /// `storage` according to the layout provided by `layouts`.
+  public init<Bytes: Collection<UInt8>>(
+    _ storage: Bytes,
     type t: MonomorphicTypeIdentity,
     definedIn p: inout Program,
     layouts: inout LayoutComputer
@@ -105,10 +105,10 @@ extension RuntimeValue {
     self = .typeWitness(t)
   }
 
-  /// Creates a value for record type `t`, defined in `p`, by interpreting its
-  /// byte representation `storage` according to the layout provided by `layouts`.
-  private init(
-    record storage: ArraySlice<UInt8>,
+  /// Creates a value for record type `t`, defined in `p`, by interpreting its byte representation
+  /// `storage` according to the layout provided by `layouts`.
+  private init<Bytes: Collection<UInt8>>(
+    record storage: Bytes,
     type t: MonomorphicTypeIdentity,
     definedIn p: inout Program,
     layouts: inout LayoutComputer
@@ -123,8 +123,8 @@ extension RuntimeValue {
 
   /// Creates a value of enum type `t`, defined in `p`, by interpreting its
   /// byte representation `storage` according to the layout provided by `layouts`.
-  private init(
-    enum storage: ArraySlice<UInt8>,
+  private init<Bytes: Collection<UInt8>>(
+    enum storage: Bytes,
     type t: MonomorphicTypeIdentity,
     definedIn p: inout Program,
     layouts: inout LayoutComputer
@@ -142,17 +142,18 @@ extension RuntimeValue {
     self = .composite([activeCase, discriminator], ofType: t)
   }
 
-  /// Creates a value for `part` by interpreting the byte representation of its
-  /// parent according to the layout provided by `layouts` in `program`.
-  private init(
+  /// Creates a value for `part` by interpreting the byte representation of its parent according to
+  /// the layout provided by `layouts` in `program`.
+  private init<Bytes: Collection<UInt8>>(
     _ part: TypeLayout.Part,
-    parentRepresentation storage: ArraySlice<UInt8>,
+    parentRepresentation storage: Bytes,
     program: inout Program,
     layouts: inout LayoutComputer
   ) {
-    let partStart = storage.startIndex + part.offset
+    let partStart = storage.index(storage.startIndex, offsetBy: part.offset)
     let partSize = layouts.layout(part.type, in: &program).size
-    let bytes = storage[partStart..<partStart + partSize]
+    let partEnd = storage.index(partStart, offsetBy: partSize)
+    let bytes = storage[partStart ..< partEnd]
     self = .init(bytes, type: part.type, definedIn: &program, layouts: &layouts)
   }
 

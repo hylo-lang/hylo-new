@@ -125,13 +125,11 @@ final class ManglingStructureRecoveryTests: XCTestCase {
     guard let x = type(p.mangled(t)), let y = type(p.mangled(u)) else { return }
 
     // The second occurrence of `A` in `{T, A, A}` is mangled as a lookup.
-    let single = p.types.demand(Tuple.cons(head: u, tail: .void)).erased
-    let pair = p.types.demand(Tuple.cons(head: u, tail: single)).erased
-    let triple = p.types.demand(Tuple.cons(head: t, tail: pair)).erased
+    let triple = p.types.demand(Tuple([t, u, u])).erased
     let m = p.mangled(triple)
+
     XCTAssertEqual(
-      type(m), .tupleConsType(x, .tupleConsType(y, .tupleConsType(y, .void))),
-      "demangling of a tuple is incorrect\n(mangled: \(m))")
+      type(m), .tupleType([x, y, y]), "demangling of a tuple is incorrect\n(mangled: \(m))")
   }
 
   /// Tests that the name of the implementation of a requirement by a generic conformance, built

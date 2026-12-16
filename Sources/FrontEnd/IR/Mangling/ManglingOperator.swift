@@ -166,11 +166,11 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
   /// Starts a trait type.
   case traitType = "cT"
 
-  /// Starts a tuple cons type.
-  case tupleConsType = "tT"
+  /// Starts a tuple product type.
+  case tupleProductType = "tP"
 
-  /// Starts a tuple empty type.
-  case tupleEmptyType = "teT"
+  /// Starts a tuple buffer type.
+  case tupleBufferType = "tB"
 
   /// Starts a type alias type.
   case typeAliasType = "aT"
@@ -290,8 +290,8 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
     .remoteType,
     .structType,
     .traitType,
-    .tupleConsType,
-    .tupleEmptyType,
+    .tupleProductType,
+    .tupleBufferType,
     .typeAliasType,
     .typeApplicationType,
     .typeWitnessType,

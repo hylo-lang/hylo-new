@@ -1596,7 +1596,7 @@ extension Program {
     in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
     let bool = types.demand(MachineType.i(1))
-    let pair = types.tuple(of: [integer.erased, bool.erased])
+    let pair = types.demand(Tuple([integer.erased, bool.erased]))
 
     let m = metadata(of: integer, in: &ctx.module)
     let n = metadata(of: pair, in: &ctx.module)
@@ -2125,8 +2125,7 @@ extension Program {
     of t: Tuple.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      let (fields, isOpenEnded) = program.types.members(of: t)
-      precondition(!isOpenEnded, "no LLVM representation of type '\(program.show(t))'")
+      let fields = Array(program.types[t])
       return program.metadata(record: n, fields: fields, in: &ctx)
     }
   }

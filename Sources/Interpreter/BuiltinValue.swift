@@ -124,8 +124,8 @@ extension BuiltinValue {
 
   /// Creates a value of type `t` by interpreting its byte representation `storage`
   /// according to the layout provided by `layouts`.
-  public init(
-    _ storage: ArraySlice<UInt8>,
+  public init<Bytes: Collection<UInt8>>(
+    _ storage: Bytes,
     type t: MachineType,
     layouts: inout LayoutComputer
   ) {
