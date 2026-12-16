@@ -299,7 +299,18 @@ public struct Driver {
 
     if let r = relocation.asClangArgument { a.append(r) }
 
+    if Host.operatingSystem == .macOS {
+      a += ["-isysroot", try await macOSSDKPath()]
+    }
+
     _ = try await subprocessOutput(of: .name("clang"), arguments: a)
+  }
+
+  /// Returns the path of the macOS SDK.
+  private static func macOSSDKPath() async throws -> String {
+    try await subprocessOutput(
+      of: .name("xcrun"), arguments: ["--sdk", "macosx", "--show-sdk-path"]
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// Loads `module`, whose sources are at `root`, into `program`.
@@ -524,16 +535,13 @@ public struct Driver {
     arguments += librariesToLink.map({ "-l\($0)" })
     arguments += objectFiles.map(\.path)
 
-    #if os(macOS)
-    let sdk = try await subprocessOutput(
-      of: .name("xcrun"), arguments: ["--sdk", "macosx", "--show-sdk-path"])
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    arguments += ["-isysroot", sdk, "-lSystem"]
-    #endif
-    #if os(Linux)
-    // Instruction selection may lower some instructions (e.g., `frem`) to libm calls.
-    arguments += ["-lm"]
-    #endif
+    if Host.operatingSystem == .macOS {
+      arguments += ["-isysroot", try await Self.macOSSDKPath(), "-lSystem"]
+    }
+    if Host.operatingSystem == .linux {
+      // Instruction selection may lower some instructions (e.g., `frem`) to libm calls.
+      arguments += ["-lm"]
+    }
 
     _ = try await subprocessOutput(of: .name("clang"), arguments: arguments)
   }
