@@ -111,6 +111,18 @@ public struct Float64 is Deinitializable {
     &self.value = Builtin.fmul_float64(self.value, other.value)
   }
 
+  /// Returns `self` divided by `other`.
+  @inline(always)
+  public fun infix/ (other: Self) -> Self {
+    .new(value: Builtin.fdiv_float64(self.value, other.value))
+  }
+
+  /// Divides `self` by `other`.
+  @inline(always)
+  public fun infix/= (other: Self) inout {
+    &self.value = Builtin.fdiv_float64(self.value, other.value)
+  }
+
 }
 
 public given Float64 is ExpressibleByFloatingPointLiteral { /* built-in */ }
