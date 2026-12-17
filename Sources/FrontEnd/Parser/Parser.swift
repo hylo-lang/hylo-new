@@ -1613,22 +1613,19 @@ public struct Parser {
   ) throws -> ExpressionIdentity {
     let whole = try take(.integerLiteral) ?? expected("integer literal")
 
-    if
-      whole.isDecimalIntegerLiteral,
-      next(is: .dot) && !whitespaceBeforeNextToken()
-      {
-        var backup = self
+    if whole.isDecimalIntegerLiteral, next(is: .dot) && !whitespaceBeforeNextToken() {
+      var backup = self
+      _ = take()
+
+      if next(satisfies: \.isFloatingPointFractionalPart) && !whitespaceBeforeNextToken() {
         _ = take()
-
-        if next(satisfies: \.isFloatingPointFractionalPart) && !whitespaceBeforeNextToken() {
-          _ = take()
-          return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
-        } else {
-          swap(&self, &backup)
-        }
+        return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
+      } else {
+        swap(&self, &backup)
       }
+    }
 
-      return .init(file.insert(IntegerLiteral(site: whole.site)))
+    return .init(file.insert(IntegerLiteral(site: whole.site)))
   }
 
   /// Parses the expression of an arrow type.
@@ -2960,15 +2957,17 @@ extension Token {
 
   /// `true` iff `self` is a decimal integer literal.
   fileprivate var isDecimalIntegerLiteral: Bool {
-    guard tag == .integerLiteral else { return false }
-    let digits = text.first == "-" ? text.dropFirst() : text
-    return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
+    if tag == .integerLiteral {
+      let digits = text.first == "-" ? text.dropFirst() : text
+      return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
+    } else {
+      return false 
+    }
   }
 
   /// `true` iff `self` can serve as the fractional part of a floating-point literal.
   fileprivate var isFloatingPointFractionalPart: Bool {
-    guard !text.hasPrefix("-") else { return false }
-    return (tag == .floatingPointLiteral) || isDecimalIntegerLiteral
+    !text.hasPrefix("-") && (tag == .floatingPointLiteral || isDecimalIntegerLiteral)
   }
 
   /// Returns a predicate that holds for a token iff that token's tag is in `ks`.

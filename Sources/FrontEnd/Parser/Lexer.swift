@@ -50,14 +50,20 @@ public struct Lexer: IteratorProtocol, Sequence {
 
   /// Consumes and returns a numeric literal iff one can be scanned from the character stream.
   ///
-  /// - `.integerLiteral`: `'-'? ('0x' hex | '0o' oct | '0b' bin | dec)`
-  ///   (e.g., `0x1a`, `-0o7`, `0b10`, `-1_0`)
-  /// - `.floatingPointLiteral`: `'-'? dec ('e' | 'E') ('+' | '-')? dec`
-  ///   (e.g., `1e1_000`, `-1e2`, `45E-6`)
+  /// The tokens scanned by this method are recognized with the following grammar.
   ///
-  /// Fractional floating-point literals are assembled by the parser from adjacent
-  /// `.integerLiteral .dot .integerLiteral` or `.integerLiteral .dot .floatingPointLiteral`
-  /// tokens.`
+  ///     integer-literal ::=
+  ///       '-'? ('0x' hex-digits | '0o' oct-digits | '0b' bin-digits | dec-digits)
+  ///     floating-point-literal ::=
+  ///       '-'? dec ('e' | 'E') ('+' | '-')? dec-digits
+  ///
+  /// Sequence of hexadecimal, decimal, octal, and binary digits can contain `_` symbols at any
+  /// position but the first. For instance, `0x1_a` is a valid integer literal and `1e1_000` is a
+  /// valid floating-point literal.
+  ///
+  /// Note that floating-point constant expressed with a fractional parts are recognized by the
+  /// parser rather than the lexer. For instance, `1.2` tokenized as a sequence containing two
+  /// integer literals separated by a dot.
   private mutating func takeNumericLiteral() -> Token? {
     let p = take("-") ?? position
 
