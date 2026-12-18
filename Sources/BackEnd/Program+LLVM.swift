@@ -581,25 +581,24 @@ extension Program {
     _ i: IREnumTag.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
-    let t = StructType.UnsafeReference(m.llvm)!
+    let m = metadata(ctx.ir.result(of: s.source)!.type, in: &ctx.module)
 
-    let tag = t.unsafe[].fields[0].t
-    let iptr = ctx.module.llvm.iptr.t
+    let tag = m.layout.fields[0]
 
     // Read the value of the tag, which is always at index 0 but whose size depends on the enum.
-    let x0 = ctx.module.llvm.insertGetStructElementPointer(
-      of: ctx.value[s.source]!, typed: t, index: 0, at: ctx.insertionPoint!)
+    let x0 = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: ctx.value[s.source]!, typed: m.llvm, indices: [0], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
     let x1 = ctx.module.llvm.insertLoad(tag, from: x0, at: ctx.insertionPoint!)
 
     // The value of the discriminator may need to be zero-extended, since `enum_tag` is expected
     // to load a `Builtin.word` into register.
-    let v = IRValue.register(i.erased)
+    let iptr = ctx.module.llvm.iptr.t
     if tag != iptr.t {
       let x2 = ctx.module.llvm.insertZeroExtend(x1, to: iptr, at: ctx.insertionPoint!)
-      ctx.value[v] = x2.v
+      ctx.value[.register(i.erased)] = x2.v
     } else {
-      ctx.value[v] = x1.v
+      ctx.value[.register(i.erased)] = x1.v
     }
 
     return ctx.ir.instruction(after: i.erased)
@@ -2134,18 +2133,27 @@ extension Program {
   private mutating func metadata(
     _ t: TypeApplication.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    // If `t` a conformance witness, its LLVM representation does not depend on type arguments.
-    if let (concept, _) = types.seenAsTraitApplication(t) {
-      return metadata(conformanceTo: concept, in: &ctx)
-    }
+    let base = types[t].abstraction
 
-    // Otherwise, it does.
-    return metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      if let fields = program.fields(of: t.erased, visibleFrom: ctx.hylo) {
-        return program.metadata(record: n, fields: fields, in: &ctx)
-      } else {
-        unimplemented("no LLVM representation of the type '\(program.show(t))'")
+    switch types.tag(of: base) {
+    case Enum.self:
+      let cases = storage(of: t.erased, visibleFrom: ctx.hylo)!
+      return metadata(t, in: &ctx) { (program, ctx, t, n) in
+        program.metadata(enum: n, cases: cases, in: &ctx)
       }
+
+    case Struct.self:
+      let fields = fields(of: t.erased, visibleFrom: ctx.hylo)!
+      return metadata(t, in: &ctx) { (program, ctx, t, n) in
+        program.metadata(record: n, fields: fields, in: &ctx)
+      }
+
+    case Trait.self:
+      // If `t` a conformance witness, its LLVM representation does not depend on type arguments.
+      return metadata(conformanceTo: types.castUnchecked(base, to: Trait.self), in: &ctx)
+
+    default:
+      unimplemented("no LLVM representation of the type '\(show(t))'")
     }
   }
 
@@ -2209,31 +2217,23 @@ extension Program {
     }
 
     // Otherwise, construct a pair leading with the tag.
-    var payloadSize = 0
-    var payloadAlignment: Alignment = .bytes(1)
-    for c in cases {
-      // Bail out if there is a case with a dynamic size.
-      let m = metadata(of: c, in: &ctx)
-      guard let s = m.layout.size.fixed else { return ctx.opaqueTypeMetadata }
+    let payload = payloadLayout(cases: cases, in: &ctx)
 
-      // Otherwise, the size of the payload is the size of the largest case.
-      payloadSize = max(payloadSize, s)
-      payloadAlignment = max(payloadAlignment, m.layout.alignment)
-    }
-
-    // Determine the size of the tag.
+    // Determine the layout of the tag.
     assert(cases.count < UInt32.max, "too many enum cases")
     let tag = ctx.integerTypeToRepresent(count: cases.count)
     let tagSize = ctx.llvm.layout.storageSize(of: tag)
+    let tagAlignment = Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: tag))
+
     var fields: [LLVMType] = [
       tag.t,
-      ctx.llvm.arrayType(payloadSize, ctx.llvm.i8).t
+      ctx.llvm.arrayType(payload.size.fixed ?? 0, ctx.llvm.i8).t
     ]
 
     // Add padding after the tag to satisfy the alignment of the payload if necessary.
-    let payloadOffset = tagSize.roundedUp(toNearestMultipleOf: payloadAlignment)
-    if payloadOffset > tagSize {
-      let padding = payloadOffset - tagSize
+    let offset = tagSize.roundedUp(toNearestMultipleOf: payload.alignment)
+    if offset > tagSize {
+      let padding = offset - tagSize
       fields.append(ctx.llvm.arrayType(padding, ctx.llvm.i8).t)
       fields.swapAt(1, 2)
     }
@@ -2241,10 +2241,30 @@ extension Program {
     let pair = ctx.llvm.structType(named: name, fields, packed: true)
     let layout = ConcreteLayout(
       fields: fields, propertyToField: [0, fields.count - 1],
-      size: .fixed(payloadOffset + payloadSize),
-      alignment:
-        max(payloadAlignment, Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: tag))))
+      size: payload.size.fixed.map({ (s) in .fixed(offset + s) }) ?? .dynamic,
+      alignment: max(payload.alignment, tagAlignment))
     return .init(llvm: pair, layout: layout)
+  }
+
+  /// Returns the layout of an enum with given cases.
+  private mutating func payloadLayout(
+    cases: [AnyTypeIdentity], in ctx: inout ModuleGenerationContext
+  ) -> (size: ConcreteLayout.Footprint, alignment: Alignment) {
+    var size: ConcreteLayout.Footprint = .fixed(0)
+    var alignment: Alignment = .bytes(1)
+
+    for c in cases {
+      let m = metadata(c, in: &ctx)
+      if let s = m.layout.size.fixed, let t = size.fixed {
+        size = .fixed(max(s, t))
+      } else {
+        size = .dynamic
+      }
+
+      alignment = max(alignment, m.layout.alignment)
+    }
+
+    return (size, alignment)
   }
 
   /// Returns the layout of a record with given fields iff none of them has a dynamic size.
