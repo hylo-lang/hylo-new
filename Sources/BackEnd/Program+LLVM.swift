@@ -249,7 +249,7 @@ extension Program {
 
     // Size and alignment are determined at compile-time.
     else {
-      let t = metadata(of: s.storage, in: &ctx.module)
+      let t = metadata(s.storage, in: &ctx.module)
       let x = ctx.module.llvm.insertAlloca(t.llvm, atEntryOf: ctx.llvm)
       ctx.module.llvm.setAlignment(t.layout.alignment.bytes, for: x)
       ctx.value[v] = x.v
@@ -298,10 +298,10 @@ extension Program {
       ctx.value[v] = ctx.value[s.arguments[0]]!
 
     case .zeroinitializer(let t):
-      ctx.value[v] = metadata(of: t, in: &ctx.module).llvm.unsafe[].null
+      ctx.value[v] = metadata(t, in: &ctx.module).llvm.unsafe[].null
 
     case .advancedByBytes(let t, let inBounds):
-      let p = metadata(of: types.demand(MachineType.ptr), in: &ctx.module)
+      let p = metadata(types.demand(MachineType.ptr), in: &ctx.module)
       let b = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: p.llvm, in: &ctx)
       let offsets = insertLoad([s.arguments[1]], instancesOf: t, in: &ctx)
       ctx.value[v] = if inBounds {
@@ -314,7 +314,7 @@ extension Program {
 
     case .alloca(let t):
       let n = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.iptr.t, in: &ctx)
-      let b = metadata(of: t, in: &ctx.module)
+      let b = metadata(t, in: &ctx.module)
       let a = ctx.module.llvm.insertAlloca(arrayOf: n, b.llvm, at: ctx.insertionPoint!)
       ctx.module.llvm.setAlignment(b.layout.alignment.bytes, for: a)
       ctx.value[v] = a.v
@@ -446,31 +446,31 @@ extension Program {
     case .fptrunc(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPTrunc(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .fpext(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .fptoui(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToUI(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .fptosi(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToSI(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .ctpop(let t):
-      let integer = metadata(of: t, in: &ctx.module)
+      let integer = metadata(t, in: &ctx.module)
       let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx)
       let f = ctx.module.llvm.intrinsic(named: IntrinsicFunction.llvm.ctpop, for: [integer.llvm])!
       ctx.value[v] = ctx.module.llvm.insertCall(f, on: [a], at: ctx.insertionPoint!).v
 
     case .ctlz(let t):
-      let integer = metadata(of: t, in: &ctx.module)
+      let integer = metadata(t, in: &ctx.module)
       let xs = [
         insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx),
         ctx.module.llvm.i1.unsafe[].null,
@@ -479,7 +479,7 @@ extension Program {
       ctx.value[v] = ctx.module.llvm.insertCall(f, on: xs, at: ctx.insertionPoint!).v
 
     case .cttz(let t):
-      let integer = metadata(of: t, in: &ctx.module)
+      let integer = metadata(t, in: &ctx.module)
       let xs = [
         insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx),
         ctx.module.llvm.i1.unsafe[].null,
@@ -490,11 +490,11 @@ extension Program {
     case .trunc(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertTrunc(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .truncateOrZeroExtend(let from, let to):
-      let t = metadata(of: from, in: &ctx.module)
-      let u = metadata(of: to, in: &ctx.module)
+      let t = metadata(from, in: &ctx.module)
+      let u = metadata(to, in: &ctx.module)
       let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: t.llvm, in: &ctx)
       if (t.llvm == u.llvm) {
         ctx.value[v] = a
@@ -505,8 +505,8 @@ extension Program {
       }
 
     case .truncateOrSignExtend(let from, let to):
-      let t = metadata(of: from, in: &ctx.module)
-      let u = metadata(of: to, in: &ctx.module)
+      let t = metadata(from, in: &ctx.module)
+      let u = metadata(to, in: &ctx.module)
       let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: t.llvm, in: &ctx)
       if (t.llvm == u.llvm) {
         ctx.value[v] = a
@@ -519,22 +519,22 @@ extension Program {
     case .zext(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertZeroExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .sext(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .uitofp(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUIToFP(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .sitofp(let from, let to):
       let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSIToFP(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .inttoptr:
       let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.iptr.t, in: &ctx)
@@ -565,7 +565,7 @@ extension Program {
     _ i: IRCase.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let m = metadata(ctx.ir.result(of: s.source)!.type, in: &ctx.module)
     let t = StructType.UnsafeReference(m.llvm)!
 
     let x = ctx.module.llvm.insertGetStructElementPointer(
@@ -658,7 +658,7 @@ extension Program {
     _ i: IRLoad.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let t = metadata(of: ctx.ir.resolved(s.type)!.type, in: &ctx.module)
+    let t = metadata(ctx.ir.resolved(s.type)!.type, in: &ctx.module)
     let x = ctx.module.llvm.insertLoad(t.llvm, from: ctx.value[s.source]!, at: ctx.insertionPoint!)
     let v = IRValue.register(i.erased)
     ctx.value[v] = x.v
@@ -670,7 +670,7 @@ extension Program {
     _ i: IRMemoryCopy.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let t = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let t = metadata(ctx.ir.result(of: s.source)!.type, in: &ctx.module)
     let n = t.layout.size.fixed ?? fatalError("unexpected dynamic size")
 
     let x0 = codegen(s.target, in: &ctx).v
@@ -885,7 +885,7 @@ extension Program {
 
     // A witness table is composed of a field for each requirement of the trait whose conformance
     // is witnessed (i.e., the table's entries), followed by the table's captures.
-    let abstractTableType = metadata(of: s.witnessType, in: &ctx.module)
+    let abstractTableType = metadata(s.witnessType, in: &ctx.module)
     let entriesType = StructType.UnsafeReference(abstractTableType.llvm)!
     let entriesSize = ctx.module.llvm.layout.storageSize(of: entriesType)
 
@@ -937,7 +937,7 @@ extension Program {
     let s = ctx.ir.at(i)
 
     let abstractTableTypeInHylo = ctx.ir.result(of: s.source)!.type
-    let abstractTableType = metadata(of: abstractTableTypeInHylo, in: &ctx.module)
+    let abstractTableType = metadata(abstractTableTypeInHylo, in: &ctx.module)
 
     // Compute a pointer to the start of the witness table.
     let x0 = codegen(s.source, in: &ctx)
@@ -1110,7 +1110,7 @@ extension Program {
 
     // The input parameters of the IR function come first.
     for p in a.inputs {
-      let t = metadata(of: p.type, in: &ctx)
+      let t = metadata(p.type, in: &ctx)
 
       // Parameters of size 0 are simply ignored.
       if t.layout.size == 0 {
@@ -1135,7 +1135,7 @@ extension Program {
       inputs.append(ctx.llvm.functionPointer.t)
       inputs.append(ctx.llvm.ptr.t)
 
-      let u = metadata(of: .void, in: &ctx)
+      let u = metadata(.void, in: &ctx)
       let t = ctx.llvm.functionType(from: inputs, to: ctx.llvm.i32.t)
       return .init(
         signature: t,
@@ -1144,7 +1144,7 @@ extension Program {
 
     // Otherwise, the return value depends on the size of its type.
     else {
-      let o = metadata(of: a.output, in: &ctx)
+      let o = metadata(a.output, in: &ctx)
 
       // Can the result be erased?
       if o.layout.size == 0 {
@@ -1285,7 +1285,7 @@ extension Program {
 
     // Compute the offsets of each member, if known.
     var offsets: [Int] = []
-    let m = metadata(of: t, in: &ctx)
+    let m = metadata(t, in: &ctx)
     if !m.layout.size.isDynamic, let s = StructType.UnsafeReference(m.llvm) {
       for i in m.layout.propertyToField {
         offsets.append(i > 0 ? ctx.llvm.layout.offset(of: i, in: s) : 0)
@@ -1464,7 +1464,7 @@ extension Program {
     at index: Int, in record: LLVMValue, instanceOf recordTypeInHylo: AnyTypeIdentity,
     in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
-    let m = metadata(of: recordTypeInHylo, in: &ctx.module)
+    let m = metadata(recordTypeInHylo, in: &ctx.module)
     let i = m.layout.propertyToField[index]
 
     // If the property's been erased, the result is the address of the whole.
@@ -1486,7 +1486,7 @@ extension Program {
     _ xs: [FrontEnd.IRValue], instancesOf t: MachineType.ID,
     in ctx: inout FunctionGenerationContext
   ) -> [LLVMValue] {
-    let m = metadata(of: t, in: &ctx.module)
+    let m = metadata(t, in: &ctx.module)
     return xs.map { (x) in
       insertLoad(ctx.value[x]!, instanceOf: m.llvm, in: &ctx)
     }
@@ -1598,8 +1598,8 @@ extension Program {
     let bool = types.demand(MachineType.i(1))
     let pair = types.demand(Tuple([integer.erased, bool.erased]))
 
-    let m = metadata(of: integer, in: &ctx.module)
-    let n = metadata(of: pair, in: &ctx.module)
+    let m = metadata(integer, in: &ctx.module)
+    let n = metadata(pair, in: &ctx.module)
     let f = ctx.module.llvm.intrinsic(named: callee, for: [m.llvm])!
 
     // Apply the intrinsic.
@@ -1984,7 +1984,7 @@ extension Program {
   private mutating func codegen(
     integer n: BigInt, instanceOf t: MachineType.ID, in ctx: inout ModuleGenerationContext
   ) -> LLVMValue {
-    let u = metadata(of: t, in: &ctx)
+    let u = metadata(t, in: &ctx)
     let t = IntegerType.UnsafeReference(u.llvm)!
     if n == 0 {
       return t.unsafe[].zero.v
@@ -1999,7 +1999,7 @@ extension Program {
     floatingPoint literal: String, instanceOf t: MachineType.ID,
     in ctx: inout ModuleGenerationContext
   ) -> LLVMValue {
-    let u = metadata(of: t, in: &ctx)
+    let u = metadata(t, in: &ctx)
     let t = FloatingPointType.UnsafeReference(u.llvm)!
     return t.unsafe[].constant(parsing: literal).v
   }
@@ -2011,7 +2011,7 @@ extension Program {
   /// and it returns the metadata of `t`. This result is memoized and returned for all subsequent
   /// calls to this method with the same type and ctx.
   private mutating func metadata<T: TypeIdentity>(
-    of t: T, in ctx: inout ModuleGenerationContext,
+    _ t: T, in ctx: inout ModuleGenerationContext,
     computedWith compute: (inout Self, inout ModuleGenerationContext, T, String) -> TypeMetadata
   ) -> TypeMetadata {
     let n = mangled(t)
@@ -2026,27 +2026,27 @@ extension Program {
 
   /// Returns the LLVM type corresponding of the Hylo type `t`.
   internal mutating func metadata(
-    of t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
+    _ t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     switch types.tag(of: t) {
     case Arrow.self:
-      metadata(of: types.castUnchecked(t, to: Arrow.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Arrow.self), in: &ctx)
     case Enum.self:
-      metadata(of: types.castUnchecked(t, to: Enum.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Enum.self), in: &ctx)
     case GenericParameter.self:
       ctx.opaqueTypeMetadata
     case MachineType.self:
-      metadata(of: types.castUnchecked(t, to: MachineType.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: MachineType.self), in: &ctx)
     case Metatype.self:
       ctx.opaqueTypeMetadata
     case Struct.self:
-      metadata(of: types.castUnchecked(t, to: Struct.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Struct.self), in: &ctx)
     case Tuple.self:
-      metadata(of: types.castUnchecked(t, to: Tuple.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Tuple.self), in: &ctx)
     case TypeApplication.self:
-      metadata(of: types.castUnchecked(t, to: TypeApplication.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: TypeApplication.self), in: &ctx)
     case UniversalType.self:
-      metadata(of: types.castUnchecked(t, to: UniversalType.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: UniversalType.self), in: &ctx)
     default:
       unimplemented("no LLVM representation of the type '\(show(t))'")
     }
@@ -2054,9 +2054,9 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Arrow.ID, in ctx: inout ModuleGenerationContext
+    _ t: Arrow.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       let v = ctx.llvm.functionPointer.t
       let s = ctx.llvm.layout.storageSize(of: v)
       let a = Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: v))
@@ -2067,24 +2067,24 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Enum.ID, in ctx: inout ModuleGenerationContext
+    _ t: Enum.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     // Is there a raw representation?
     if self[types[t].declaration].representation != nil {
       unimplemented("enum raw representation")
     }
 
-    return metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      program.metadata(
-        enum: n, cases: program.storage(of: t.erased, visibleFrom: ctx.hylo)!, in: &ctx)
+    let cases = storage(of: t.erased, visibleFrom: ctx.hylo)!
+    return metadata(t, in: &ctx) { (program, ctx, t, n) in
+      program.metadata(enum: n, cases: cases, in: &ctx)
     }
   }
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: MachineType.ID, in ctx: inout ModuleGenerationContext
+    _ t: MachineType.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       let v = switch program.types[t] {
       case .i(let width):
         ctx.llvm.integerType(Int(width)).t
@@ -2111,9 +2111,9 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Struct.ID, in ctx: inout ModuleGenerationContext
+    _ t: Struct.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       // TODO: Resilience
       let fields = program.fields(of: t.erased, visibleFrom: ctx.hylo)!
       return program.metadata(record: n, fields: fields, in: &ctx)
@@ -2122,9 +2122,9 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Tuple.ID, in ctx: inout ModuleGenerationContext
+    _ t: Tuple.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       let fields = Array(program.types[t])
       return program.metadata(record: n, fields: fields, in: &ctx)
     }
@@ -2132,7 +2132,7 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: TypeApplication.ID, in ctx: inout ModuleGenerationContext
+    _ t: TypeApplication.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     // If `t` a conformance witness, its LLVM representation does not depend on type arguments.
     if let (concept, _) = types.seenAsTraitApplication(t) {
@@ -2151,9 +2151,9 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: UniversalType.ID, in ctx: inout ModuleGenerationContext
+    _ t: UniversalType.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       if t.erased == .never {
         return program.metadata(record: n, fields: [], in: &ctx)
       } else {
@@ -2169,7 +2169,7 @@ extension Program {
     let d = types[concept].declaration
     let t = withTyper(typing: d.module, { (tp) in tp.typeOfTraitSelf(in: d) })
 
-    return metadata(of: t, in: &ctx) { (program, ctx, _, n) in
+    return metadata(t, in: &ctx) { (program, ctx, _, n) in
       // Implementations of associated types and nested conformances are stored as object pointers.
       // Other implementations are stored as function pointers.
       let rs = program.requirements(of: concept)
@@ -2253,7 +2253,7 @@ extension Program {
   ) -> ConcreteLayout? {
     // Construct an array with the the members ordered according to decreasing alignment, then in
     // increasing declaration order.
-    let rs = fields.map({ (u) in metadata(of: u, in: &ctx) })
+    let rs = fields.map({ (u) in metadata(u, in: &ctx) })
     let ps = fields.indices.sorted { (a, b) in
       let lhs = rs[a].layout.alignment
       let rhs = rs[b].layout.alignment
@@ -2303,7 +2303,7 @@ extension Program {
     case ConformanceDeclaration.self:
       return ctx.llvm.ptr.t
     default:
-      return metadata(of: t, in: &ctx).llvm
+      return metadata(t, in: &ctx).llvm
     }
   }
 
