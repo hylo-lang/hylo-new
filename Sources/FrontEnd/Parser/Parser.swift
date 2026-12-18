@@ -1479,7 +1479,7 @@ public struct Parser {
     if take(.dot) == nil { return nil }
 
     if let i = take(.integerLiteral) {
-      let n = try Int(i.text) ?? illegalTupleMemberIndex(i)
+      let n = try tupleMemberIndex(i.text) ?? illegalTupleMemberIndex(i)
       let s = span(from: file[head].site.start)
       let m = file.insert(TupleMember(parent: head, member: .init(n, at: i.site), site: s))
       return .init(m)
@@ -1577,7 +1577,7 @@ public struct Parser {
     case .true, .false:
       return .init(file.insert(BooleanLiteral(site: take()!.site)))
     case .integerLiteral:
-      return .init(file.insert(IntegerLiteral(site: take()!.site)))
+      return try parseNumericLiteral(in: &file)
     case .floatingPointLiteral:
       return .init(file.insert(FloatingPointLiteral(site: take()!.site)))
     case .stringLiteral:
@@ -1605,6 +1605,27 @@ public struct Parser {
     default:
       throw expected("expression")
     }
+  }
+
+  /// Parses an integer or floating-point literal.
+  private mutating func parseNumericLiteral(
+    in file: inout Module.SourceContainer
+  ) throws -> ExpressionIdentity {
+    let whole = try take(.integerLiteral) ?? expected("integer literal")
+
+    if whole.isDecimalIntegerLiteral, next(is: .dot) && !whitespaceBeforeNextToken() {
+      var backup = self
+      _ = take()
+
+      if next(satisfies: \.isFloatingPointFractionalPart) && !whitespaceBeforeNextToken() {
+        _ = take()
+        return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
+      } else {
+        swap(&self, &backup)
+      }
+    }
+
+    return .init(file.insert(IntegerLiteral(site: whole.site)))
   }
 
   /// Parses the expression of an arrow type.
@@ -2844,6 +2865,11 @@ public struct Parser {
     .init("unary operator '\(o.text)' cannot be separated from its operand", at: o)
   }
 
+  /// Returns the tuple member index denoted by `s`, or `nil` if `s` is not a valid index.
+  private func tupleMemberIndex(_ s: Substring) -> Int? {
+    s.hasPrefix("-") ? nil : Int(s)
+  }
+
   /// Returns a parse error reporting a failure to parse a tuple member index.
   private func illegalTupleMemberIndex(_ i: Token) -> ParseError {
     .init("cannot parse '\(i.text)' as a tuple member index", at: i.site)
@@ -2907,6 +2933,21 @@ extension Parsed<Name> {
 }
 
 extension Token {
+
+  /// `true` iff `self` is a decimal integer literal.
+  fileprivate var isDecimalIntegerLiteral: Bool {
+    if tag == .integerLiteral {
+      let digits = text.first == "-" ? text.dropFirst() : text
+      return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
+    } else {
+      return false 
+    }
+  }
+
+  /// `true` iff `self` can serve as the fractional part of a floating-point literal.
+  fileprivate var isFloatingPointFractionalPart: Bool {
+    !text.hasPrefix("-") && (tag == .floatingPointLiteral || isDecimalIntegerLiteral)
+  }
 
   /// Returns a predicate that holds for a token iff that token's tag is in `ks`.
   fileprivate static func oneOf<T: Collection<Token.Tag>>(_ ks: T) -> (Token) -> Bool {
