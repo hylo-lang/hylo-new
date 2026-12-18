@@ -164,14 +164,17 @@ internal struct ManglingContext {
   }
 
   /// Records that `s` has just been written in full (i.e., not as a lookup), associating it with
-  /// its position in the symbol lookup table if it is not reserved or already recorded.
+  /// its position in the symbol lookup table if it is not reserved.
   ///
   /// A symbol may be written in full more than once. That happens when it is recorded while its
   /// own qualification is being written (e.g., a generic parameter occurring in the type of the
-  /// function that declares it). Each occurrence takes a position in the table of the demangler.
+  /// function that declares it). Each occurrence takes a position in the table of the demangler,
+  /// but only the last one is complete: the others are nested in the qualification of the symbol
+  /// and refer to it with relative lookups, which can't be resolved outside of that qualification.
+  /// Hence, `s` is associated with the position of its last occurrence.
   internal mutating func record(symbol s: MangledSymbol) {
     defer { symbolCount += 1 }
-    if symbolPosition.keys.contains(s) || reserved.keys.contains(s) { return }
+    if reserved.keys.contains(s) { return }
     symbolPosition[s] = symbolCount
   }
 
