@@ -1,0 +1,68 @@
+// Remote parts (see https://github.com/orgs/hylo-lang/discussions/1941): an object can refer to a
+// value stored elsewhere, for no longer than an access to that value lasts. The typical holder is
+// an adapter projected by a subscript, which keeps the access to the remote value open for as long
+// as the adapter is in use:
+//
+//     static subscript of(base: inout Base) inout -> Self {
+//       var s = Self(base: MutableRemote<Base>(unsafe_to: &base))
+//       yield &s
+//     }
+//
+// Neither type is `Movable` nor `Copyable`, so a remote part cannot be relocated out of the object
+// that was created with it, and the only way to make one outlive its access is to misuse the
+// initializer. The accessed value cannot be swapped with another one either; that would need a
+// way to tell apart remotes of different origins, such as the existential tags proposed in the
+// discussion above.
+
+/// Immutable access to a `T` stored elsewhere.
+///
+/// - Invariant: `base` points to a complete `T`, which no `sink`, `set` or `inout` access touches
+///   while `self` is alive.
+public struct Remote<T> {
+
+  /// The address of the accessed value.
+  var base: Pointer<T>
+
+  /// Creates an instance accessing `x`.
+  ///
+  /// - Requires: `self` does not outlive the `let` access to `x` passed to this initializer.
+  public init(unsafe_to x: T) {
+    &self.base = Pointer<T>(value: Builtin.address(of: x))
+  }
+
+  /// The accessed value.
+  public subscript value() -> T {
+    yield self.base.unsafe[]
+  }
+
+}
+
+/// `Remote` is trivially deinitializable because it does not own the value it accesses.
+public given <T> => Remote<T> is Deinitializable {}
+
+/// Mutable access to a `T` stored elsewhere.
+///
+/// - Invariant: `base` points to a complete `T`, which no other access touches while `self` is
+///   alive.
+public struct MutableRemote<T> {
+
+  /// The address of the accessed value.
+  var base: Pointer<T>
+
+  /// Creates an instance accessing `x`.
+  ///
+  /// - Requires: `self` does not outlive the `inout` access to `x` passed to this initializer.
+  public init(unsafe_to x: inout T) {
+    &self.base = Pointer<T>(value: Builtin.address(of: x))
+  }
+
+  /// The accessed value.
+  public subscript value() auto -> T {
+    let { yield self.base.unsafe[] }
+    inout { yield &self.base.unsafe[] }
+  }
+
+}
+
+/// `MutableRemote` is trivially deinitializable because it does not own the value it accesses.
+public given <T> => MutableRemote<T> is Deinitializable {}

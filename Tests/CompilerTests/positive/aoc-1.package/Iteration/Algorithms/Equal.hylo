@@ -1,25 +1,20 @@
 /// An action comparing the element it visits with one stored elsewhere.
 struct EqualStep<E> {
-  /// The address of a live `E` element, accessible as `let` for the lifetime of `self`.
-  var lhs_ptr: Builtin.ptr
+  /// The `E` element to compare against.
+  var lhs: Remote<E>
 
-  /// `true` iff the visited element was equal to the one at `lhs_ptr`.
+  /// `true` iff the visited element was equal to the one at `lhs`.
   var equal: Bool
 
-  /// Creates an instance from the address of the left-hand element and an initial `equal` flag.
+  /// Creates an instance from the left-hand element and an initial `equal` flag.
   memberwise init
 
   /// Projects an `EqualStep` action comparing visited elements against `lhs`.
   ///
   /// `lhs` remains borrowed `let` for as long as the projected action is in use.
   public static subscript of(lhs: let E) inout -> Self {
-    var s = Self(lhs_ptr: Builtin.address(of: lhs), equal: false)
+    var s = Self(lhs: Remote<E>(unsafe_to: lhs), equal: false)
     yield &s
-  }
-
-  /// The `E` element to compare against.
-  public subscript lhs() -> E {
-    yield (self.lhs_ptr as* (let E))
   }
 
   /// Returns `true` iff the visited element was equal to the one at `lhs`.
@@ -33,30 +28,24 @@ given <E> => EqualStep<E> is Deinitializable {}
 given <E is Equatable> => EqualStep<E> is Callable<E, Void> {
   /// Sets `equal` to whether the element at `lhs` equals `x`.
   fun run(x: E) inout -> Void {
-    &self.equal = self.lhs[] == x
+    &self.equal = self.lhs.value[] == x
   }
 }
 
 /// A predicate accepting an element iff it is equal to the next one of another traversal.
 struct EqualPredicate<E, B> {
-  /// The address of a live `B: IterationContext<E>`, accessible as `inout` for the lifetime of
-  /// `self`.
-  var rhs_ptr: Builtin.ptr
+  /// The `B` traversal to advance and compare against.
+  var rhs: MutableRemote<B>
 
-  /// Creates an instance from the address of the right-hand traversal.
+  /// Creates an instance from the right-hand traversal.
   memberwise init
 
   /// Projects an `EqualPredicate` comparing visited elements against the next element of `rhs`.
   ///
   /// `rhs` remains borrowed `inout` for as long as the projected predicate is in use.
   public static subscript of(rhs: inout B) inout -> Self {
-    var s = Self(rhs_ptr: Builtin.address(of: rhs))
+    var s = Self(rhs: MutableRemote<B>(unsafe_to: &rhs))
     yield &s
-  }
-
-  /// The `B` traversal to advance and compare against.
-  public subscript rhs() inout -> B {
-    yield &(self.rhs_ptr as* (inout B))
   }
 }
 
@@ -70,7 +59,7 @@ given <E is Equatable, B is IterationContext<E>> => EqualPredicate<E, B> is Call
   /// equal to `x`.
   fun run(x: E) inout -> Bool {
     inout s = &EqualStep<E>.of[x]
-    if !self.rhs[].step(&s) { return false }
+    if !(&self.rhs.value[].step(&s)) { return false }
     return s.is_equal()
   }
 }
