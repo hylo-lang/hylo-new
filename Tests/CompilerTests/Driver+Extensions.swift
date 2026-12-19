@@ -52,16 +52,42 @@ internal actor StandardLibraryCache {
         optimization: .default,
         relocation: relocation)
 
+      #if os(Windows)
+      print("KOALA 0 - \(driver.codeModel) | \(driver.target)")
+      #endif
+
+      #if os(Windows)
+      print("KOALA 1")
+      #endif
+
       // Compile the standard library.
       let m = try await driver.loadStandardLibrary()
       let library = driver.objectFile(module: m, inDirectory: temporary)
+
+      #if os(Windows)
+      print("KOALA 2")
+      #endif
+
       try driver.compileToLLVM(m)
+
+      #if os(Windows)
+      print("KOALA 3")
+      #endif
+
       try driver.generateObject(module: m, writingTo: library)
+
+      #if os(Windows)
+      print("KOALA 4")
+      #endif
 
       // Compile the standard library shims.
       let shims = temporary.appendingPathComponent("shims.o", isDirectory: false)
       try await driver.generateObject(
         cSource: Driver.standardLibraryCShim, writingTo: shims)
+
+      #if os(Windows)
+      print("KOALA 5")
+      #endif
 
       return Artifacts(program: driver.program, library: library, shims: shims)
     }

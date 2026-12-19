@@ -363,7 +363,15 @@ struct CompilerTests {
     }
 
     if input.manifest.requiresStandardLibrary {
+      #if os(Windows)
+      print("KOALA A - \(driver.codeModel) | \(driver.target)")
+      #endif
+
       try await driver.installCachedStandardLibrary()
+
+      #if os(Windows)
+      print("KOALA B")
+      #endif
     }
 
     let m = driver.program.demandModule(.init("Test"))
