@@ -205,7 +205,7 @@ struct CompilerTests {
   }
 
   /// The result of a successful compilation.
-  private struct CompilationResult {
+  private struct CompilationResult: ~Copyable {
 
     /// The test case that has been executed.
     let testCase: TestDescription
@@ -467,24 +467,24 @@ struct CompilerTests {
     let llvmIR = driver.llvmIR(of: m)!
     artifacts.record(llvmIR, for: .llvmIR)
 
-    // Don't assert during cross-compilation due to target-dependent sizes.
+    // Skip the expectation checks during cross-compilation due to target-dependent sizes.
     if Self.crossCompilationTarget == nil {
-      assertArtifact(.llvmIR, expected: expectedArtifacts[.llvmIR], observed: llvmIR,
-        reportingFailuresTo: &log)
+      assertArtifact(
+        .llvmIR, expected: expectedArtifacts[.llvmIR], observed: llvmIR, reportingFailuresTo: &log)
     }
     if stage == .llvm { return }
 
-    // When the stdlib can be compiled, lower it to LLVM so generateExecutable can link it.
-    // let stdlibID = driver.program.demandModule(Module.standardLibraryName)
-    // if await driver.lower(stdlibID).containsError { return done() }
-    // if await driver.applyTransformationPasses(stdlibID).containsError { return done() }
-    // if (try driver.lowerToLLVM(stdlibID)).containsError { return done() }
-
     if stage == .execution {
       let outputDirectory = try FileManager.default.createUniqueTemporaryDirectory()
+
+      var objects = try driver.generateObjects(modules: [m], writingIn: outputDirectory)
+      try await objects.append(driver.cachedStandardLibraryArtifacts().library)
+      try await objects.append(driver.cachedStandardLibraryArtifacts().shims)
+      try await objects.append(
+        contentsOf: driver.generateObjects(cSources: cSources, writingIn: outputDirectory))
+
       let executable = outputDirectory.appendingPathComponent(driver.program[m].name)
-      _ = try await driver.generateExecutable(
-        from: m, withCSources: cSources, writingTo: executable)
+      try await driver.linkExecutable(from: objects, writingTo: executable)
       artifacts.executable = executable
     }
   }

@@ -602,7 +602,7 @@ internal struct ManglingEncoding: Sendable {
     case .implementation(let d, let c, let a):
       output.add(operator: .implementationDeclaration)
       append(decl: d, to: &output)
-      append(conformance: c, to: &output)
+      append(decl: .init(c), to: &output)
       append(typeArguments: a, to: &output)
       output.endDeclaration()
     case .existentialized(let s):
@@ -659,8 +659,7 @@ internal struct ManglingEncoding: Sendable {
     from source: inout DemanglingContext
   ) -> DemangledEntity {
     let e = takeEntity(from: &source)
-    if source.takeOperator() != .conformanceDeclaration { return .error }
-    let c = takeConformanceDeclaration(from: &source)
+    let c = takeEntity(from: &source)
     if let a = takeTypeArguments(from: &source) {
       return .implementation(e, c, a)
     } else {

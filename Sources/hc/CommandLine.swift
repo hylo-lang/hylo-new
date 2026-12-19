@@ -248,7 +248,10 @@ private typealias Module = FrontEnd.Module
       // Load the imported modules.
       if !noStandardLibrary {
         note("load the Hylo standard library")
-        try await driver.loadStandardLibrary()
+        let m = try await driver.loadStandardLibrary()
+        if outputType == .binary {
+          try driver.compileToLLVM(m)
+        }
       }
 
       for i in imports {
@@ -276,6 +279,7 @@ private typealias Module = FrontEnd.Module
         return
       }
 
+      // Assign types to symbols and expressions.
       await perform("typing", for: module) {
         await driver.assignTypes(of: module, loggingInferenceWhere: inferenceLoggerFilter())
       }
@@ -284,6 +288,7 @@ private typealias Module = FrontEnd.Module
         return
       }
 
+      // Lower to IR.
       await perform("lowering", for: module) { await
         driver.lower(module)
       }
@@ -292,6 +297,7 @@ private typealias Module = FrontEnd.Module
         return
       }
 
+      // Apply mandatory transformations and analyses.
       await perform("normalization", for: module) {
         await driver.applyTransformationPasses(module)
       }
@@ -304,6 +310,7 @@ private typealias Module = FrontEnd.Module
         return
       }
 
+      // Compile to LLVM.
       try await perform("code generation", for: module) {
         try driver.compileToLLVM(module)
       }
@@ -315,12 +322,14 @@ private typealias Module = FrontEnd.Module
         return
       } else if outputType == .object {
         let f = objectFile(product)
-        try driver.emitObjectFile(of: module, to: f)
+        try driver.generateObject(module: module, writingTo: f)
         note("written \(f.path)")
         return
       }
 
+      // Compile to machine code.
       assert(outputType == .binary)
+
       try await perform("generating executable", for: module) {
         try await driver.generateExecutable(from: module, writingTo: binaryFile(product))
       }
@@ -432,7 +441,7 @@ private typealias Module = FrontEnd.Module
   ///
   /// - Requires: `module` has been already lowered to LLVM.
   private func emitLLVM(
-    _ module: Module.ID, from driver: Driver, name: Module.Name
+    _ module: Module.ID, from driver: borrowing Driver, name: Module.Name
   ) throws {
     guard let output = driver.llvmIR(of: module) else {
       unreachable("missing LLVM output")
@@ -456,7 +465,9 @@ private typealias Module = FrontEnd.Module
   ///
   /// Only rewrites the file when the content actually changes, as some build tools only track
   /// modification time.
-  private func emitInterfaceHashIfNeeded(of module: Module.ID, from driver: Driver) throws {
+  private func emitInterfaceHashIfNeeded(
+    of module: Module.ID, from driver: borrowing Driver
+  ) throws {
     guard let u = writeModuleInterfaceHashAt else { return }
     let h = try driver.moduleInterfaceHash(of: module)
     let contents = h.digits(radix: 16, width: 16) + "\n"
@@ -471,7 +482,9 @@ private typealias Module = FrontEnd.Module
 
   /// Writes the archive of the module being compiled to the requested location, if any, so that
   /// other modules can import it.
-  private func emitArchiveIfNeeded(of module: Module.ID, from driver: Driver) throws {
+  private func emitArchiveIfNeeded(
+    of module: Module.ID, from driver: borrowing Driver
+  ) throws {
     guard let u = moduleArchiveURL else { return }
     try driver.writeArchive(of: module, to: u)
     note("written \(u.path)")

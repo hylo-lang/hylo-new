@@ -141,6 +141,7 @@ final class ManglingStructureRecoveryTests: XCTestCase {
     let greet = p.findDeclaration(FunctionDeclaration.self, in: m0) {
       $0.hasPrefix("$<ConformanceDeclaration") && $0.hasSuffix(".greet")
     }!
+
     let c = p.cast(p.parent(containing: greet).node!, to: ConformanceDeclaration.self)!
     let a = p.firstDeclaration(StructDeclaration.self, named: "A", in: m0)!
     let t = p.types.demand(Struct(declaration: a)).erased
@@ -156,8 +157,9 @@ final class ManglingStructureRecoveryTests: XCTestCase {
     guard case .implementation(let y, let z, let arguments) = e else {
       return XCTFail("demangling of \(n) has the wrong structure: \(e)\n(mangled: \(m))")
     }
+
     XCTAssert(qualifiedName(y, describes: requirement, relativeTo: nil, in: p), "(mangled: \(m))")
-    XCTAssert(component(z, describes: .node(c.erased), in: p), "(mangled: \(m))")
+    XCTAssert(qualifiedName(z, describes: .init(c), relativeTo: nil, in: p))
     XCTAssertEqual(arguments, [x, x], "type arguments are incorrect\n(mangled: \(m))")
   }
 
@@ -223,7 +225,7 @@ final class ManglingStructureRecoveryTests: XCTestCase {
         { (x) in
           guard case .implementation(let y, let z, []) = x else { return false }
           return self.qualifiedName(y, describes: greet, relativeTo: nil, in: p)
-            && self.component(z, describes: .node(c.erased), in: p)
+            && self.qualifiedName(z, describes: .init(c), relativeTo: nil, in: p)
         }
       ),
       (

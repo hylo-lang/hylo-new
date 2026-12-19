@@ -19,7 +19,7 @@ private typealias LLVMModule = SwiftyLLVM.Module
 public typealias Module = FrontEnd.Module // Shadowing the name ambiguity
 
 /// A helper to drive the compilation of Hylo source files.
-public struct Driver {
+public struct Driver: ~Copyable {
 
   /// The path containing cached module data.
   public let moduleCachePath: URL?
@@ -45,14 +45,14 @@ public struct Driver {
   /// The names of the native libraries to link (in addition to any imported Hylo dependencies).
   public let librariesToLink: [String]
 
-  /// `true` iff compilation and linking depend on the standard library and its shim.
+  /// `true` iff compilation and linking depend on the standard library.
   public private(set) var usesStandardLibrary: Bool = false
 
   /// The program being compiled by the driver.
   public var program: Program
 
   /// A map from a Hylo module to its corresponding LLVM module, populated by `lowerToLLVM(_:)`.
-  private var llvmModules: [Module.ID: LLVMModuleBox] = [:]
+  private var llvmModules: Modules = .init()
 
   /// The relocation model that suits the host platform when none is specified.
   ///
@@ -76,21 +76,23 @@ public struct Driver {
   public static let standardLibraryRoot = localStandardLibrarySources
   #endif
 
-  /// The file within `standardLibraryRoot` implementing the standard library's
-  /// `@extern_c_indirect` declarations.
+  /// The file in `standardLibraryRoot` that implements utilities wrapping the C library.
   ///
-  /// Build systems linking Hylo objects must compile and link this except in freestanding mode.
+  /// Build systems linking Hylo objects must compile and link the contents of this file except in
+  /// freestanding mode.
   public static var standardLibraryCShim: URL {
     standardLibraryRoot.appending(component: "Sources").appending(component: cShimSource)
   }
 
   /// Creates an instance with the given properties.
   public init(
-    moduleCachePath: URL? = nil, targetSpecification: TargetSpecification,
+    moduleCachePath: URL? = nil,
+    targetSpecification: TargetSpecification,
     optimization: OptimizationLevel = .none,
     relocation: RelocationModel = Driver.defaultRelocationModel,
     codeModel: CodeModel = .default,
-    librarySearchPath: [URL] = [], moduleSearchPath: [URL] = [],
+    librarySearchPath: [URL] = [],
+    moduleSearchPath: [URL] = [],
     librariesToLink: [String] = []
   ) {
     self.moduleCachePath = moduleCachePath
@@ -159,22 +161,25 @@ public struct Driver {
   /// Applies mandatory transformation passes on the IR of `module`.
   @discardableResult
   public mutating func applyTransformationPasses(_ module: Module.ID) async -> PhaseResult {
-    let elapsed = ContinuousClock().measure {
+    let clock = ContinuousClock()
+    let elapsed = clock.measure {
       program.applyTransformationPasses(module)
     }
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Lowers the program to LLVM IR and stores the result in `self.llvmModules`.
+  /// Compiles `module` to LLVM IR.
   ///
-  /// - Requires:
-  ///   - `module` has been lowered and all required transformation passes have been run.
-  ///   - `module` has not been lowered to LLVM IR yet.
+  /// - Requires: `module` has been lowered to IR and normalized.
+  @discardableResult
   public mutating func compileToLLVM(_ module: Module.ID) throws -> PhaseResult {
-    precondition(
-      llvmModules[module] == nil, "LLVM IR already generated for '\(moduleName(module))'")
+    // Nothing to do if we already did the work.
+    if llvmModules.contains(module) {
+      return .init(elapsed: .zero, containsError: false)
+    }
 
-    let elapsed = try ContinuousClock().measure {
+    let clock = ContinuousClock()
+    let elapsed = try clock.measure {
       let t = TargetMachine(
         target: target, optimization: optimization, relocation: relocation, codeModel: codeModel)
       var llvm = try program.compileToLLVM(module, target: t)
@@ -183,8 +188,9 @@ public struct Driver {
       llvm.runDefaultModulePasses(optimization: optimization)
       try verify(llvm)
 
-      llvmModules[module] = LLVMModuleBox(consume llvm)
+      llvmModules.assign(llvm, for: module)
     }
+
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
@@ -203,20 +209,16 @@ public struct Driver {
   /// Generates an executable from `module` and its dependencies.
   ///
   /// - Requires: `module` has been lowered to LLVM.
-  /// - Throws: if the parent folder of `output` doesn't exist.
   public mutating func generateExecutable(
     from module: Module.ID,
-    withCSources cSources: [URL] = [],
+    withCSources cSources: consuming [URL] = [],
     writingTo output: URL
   ) async throws -> PhaseResult {
     var modulesToLink: [Module.ID] = []
-    let shimObject: URL?
 
     if usesStandardLibrary {
-      shimObject = try await StandardLibraryShimCache.shared.object(
-        compiledWith: relocation, for: target)
-    } else {
-      shimObject = nil
+      modulesToLink.append(program.identity(module: Module.standardLibraryName)!)
+      cSources.append(Self.standardLibraryCShim)
     }
 
     // TODO: link the dependencies of `module`.
@@ -224,66 +226,73 @@ public struct Driver {
 
     let elapsed = try await ContinuousClock().measure {
       try await FileManager.default.withUniqueTemporaryDirectory { (d) in
-        let hyloObjects = try emitObjectFiles(for: modulesToLink, into: d)
-        var cObjects = try await Self.compileToObjects(
-          cSources: cSources, inDirectory: d, relocation, target)
-        if let o = shimObject {
-          cObjects.append(o)
-        }
-        try await linkExecutable(from: hyloObjects + cObjects, writingTo: output)
+        var objects = try generateObjects(modules: modulesToLink, writingIn: d)
+        try await objects.append(contentsOf: generateObjects(cSources: cSources, writingIn: d))
+        try await linkExecutable(from: objects, writingTo: output)
       }
     }
 
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Returns the LLVM IR generated for `module`, if any.
-  public func llvmIR(of module: Module.ID) -> String? {
-    llvmModules[module]?.module.llCode()
+  /// Writes the object file of `module` to `output`.
+  ///
+  /// - Requires: `module` has been already lowered to LLVM.
+  public func generateObject(module: Module.ID, writingTo output: URL) throws {
+    try llvmModules.withContents(for: module) { (m) in
+      try m.write(.objectFile, to: output.path())
+    }
   }
 
-  /// Returns the assembly of `module`.
+  /// Writes object files for `modules` into `destination` and returns their paths.
   ///
-  /// - Requires: `module` has been lowered to LLVM.
-  public func assembly(of module: Module.ID) throws -> String {
-    try llvmModules[module]!.module.compile(.assembly).utf8Decoded
-      .unwrapOrThrow(Error.invalidAssemblyEncoding)
-  }
-
-  /// Writes object files for `modules` into `destinationDirectory` and returns their paths.
-  ///
-  /// - Requires: each element of `modules` has been lowered to LLVM.
-  /// - Throws: if `destinationDirectory` doesn't exist.
+  /// - Requires: the elements of `modules` have been lowered to LLVM.
   @discardableResult
-  public func emitObjectFiles(
-    for modules: [Module.ID], into destinationDirectory: URL
-  ) throws -> [URL] {
+  public func generateObjects(modules: [Module.ID], writingIn destination: URL) throws -> [URL] {
     try modules.map { (m) in
-      let o = destinationDirectory.appendingPathComponent(moduleName(m) + ".o", isDirectory: false)
-      try emitObjectFile(of: m, to: o)
+      let o = objectFile(module: m, writtenIn: destination)
+      try generateObject(module: m, writingTo: o)
       return o
     }
   }
 
-  /// Writes the object file of `module` to `output`.
-  ///
-  /// - Requires: `module` has been already lowered to LLVM.
-  public func emitObjectFile(of module: Module.ID, to output: URL) throws {
-    try llvmModules[module]!.module.write(.objectFile, to: output.path)
+  /// Compiles `source` using `clang` to an object file.
+  public func generateObject(cSource: URL, writingTo output: URL) async throws {
+    try await Self.generateObject(
+      cSource: cSource, writingTo: output, target: target, relocation: relocation)
+  }
+
+  /// Compiles `source` using `clang` to an object file.
+  public static func generateObject(
+    cSource: URL, writingTo output: URL,
+    target: TargetSpecification, relocation: RelocationModel
+  ) async throws {
+    var a = [
+      "-c", cSource.path,
+      "-o", output.path,
+      "-target", target.target.triple
+    ]
+    if let r = relocation.asClangArgument {
+      a.append(r)
+    }
+    if Host.operatingSystem == .macOS {
+      a += ["-isysroot", try await macOSSDKPath()]
+    }
+
+    _ = try await subprocessOutput(of: .name("clang"), arguments: a)
   }
 
   /// Compiles `sources` using `clang` to object files and writes them in `d`, returning the path
   /// of each compiled object.
-  private static func compileToObjects(
-    cSources sources: [URL], inDirectory d: URL,
-    _ relocation: RelocationModel,
-    _ target: TargetSpecification
+  public func generateObjects(
+    cSources sources: [URL], writingIn destination: URL
   ) async throws -> ContiguousArray<URL> {
     try await withThrowingTaskGroup(of: (Int, URL).self) { (g) in
       for (i, s) in sources.enumerated() {
-        g.addTask {
-          let o = try await compileCToObject(
-            source: s, destinationDirectory: d, relocation, target)
+        let o = objectFile(cSource: s, writtenIn: destination)
+        g.addTask { [t = target, r = relocation] in
+          try await Self.generateObject(
+            cSource: s, writingTo: o, target: t, relocation: r)
           return (i, o)
         }
       }
@@ -295,92 +304,85 @@ public struct Driver {
     }
   }
 
-  /// Compiles `source` using `clang` to an object file.
-  ///
-  /// Returns the path to the object file within `d`.
-  public static func compileCToObject(
-    source: URL, destinationDirectory d: URL, _ relocation: RelocationModel,
-    _ target: TargetSpecification
-  ) async throws -> URL {
-    let uniquePrefix = source.hashValue
-    let fileName = source.deletingPathExtension().appendingPathExtension("o").lastPathComponent
-    let o = d.appendingPathComponent("\(uniquePrefix)-\(fileName)", isDirectory: false)
-
-    try await Self.compileCToObject(source: source, to: o, relocation, target)
-    return o
-  }
-
-  /// Compiles `source` using `clang` to an object file.
-  public static func compileCToObject(
-    source: URL, to o: URL, _ relocation: RelocationModel, _ target: TargetSpecification
-  ) async throws {
-    var a = [
-      "-c", source.path,
-      "-o", o.path,
-      "-target", target.target.triple
-    ]
-
-    if let r = relocation.asClangArgument { a.append(r) }
-
-    if Host.operatingSystem == .macOS {
-      a += ["-isysroot", try await macOSSDKPath()]
+  /// Returns the LLVM IR generated for `module`, if any.
+  public func llvmIR(of module: Module.ID) -> String? {
+    llvmModules.withContents(for: module) { (m) in
+      m.llCode()
     }
-
-    _ = try await subprocessOutput(of: .name("clang"), arguments: a)
   }
 
-  /// Returns the path of the macOS SDK.
-  private static func macOSSDKPath() async throws -> String {
-    try await subprocessOutput(
-      of: .name("xcrun"), arguments: ["--sdk", "macosx", "--show-sdk-path"]
-    ).trimmingCharacters(in: .whitespacesAndNewlines)
+  /// Returns the assembly of `module`.
+  ///
+  /// - Requires: `module` has been lowered to LLVM.
+  public func assembly(of module: Module.ID) throws -> String {
+    try llvmModules.withContents(for: module) { (m) in
+      try m.compile(.assembly).utf8Decoded.unwrapOrThrow(Error.invalidAssemblyEncoding)
+    }
   }
 
-  /// Loads `module`, whose sources are at `root`, into `program`.
+  /// Returns how an object file compiled from `module` written in `destination` should be named.
+  public func objectFile(module: Module.ID, writtenIn destination: URL) -> URL {
+    destination.appendingPathComponent(program[module].name + ".o", isDirectory: false)
+  }
+
+  /// Returns how an object file compiled from `cSource` written in `destination` should be named.
+  public func objectFile(cSource: URL, writtenIn destination: URL) -> URL {
+    let h = cSource.hashValue
+    let n = cSource.deletingPathExtension().appendingPathExtension("o").lastPathComponent
+    return destination.appendingPathComponent("\(h)-\(n)", isDirectory: false)
+  }
+
+  /// Loads `module` into `program` from source files at `root` combined with those enumerated in
+  /// `additionalSources`, returning the identity of the module.
   ///
   /// If `moduleCachePath` is set, the module is loaded from cache if an archive is found and its
   /// fingerprint matches the fingerprint of the source files in `root`. Otherwise, the module is
   /// compiled from sources and an archive is stored at `moduleCachePath`; A cached archive that
   /// cannot be parsed is compiled from sources and overwritten.
+  @discardableResult
   public mutating func load(
     _ module: Module.Name, withSourcesAt root: URL, additionalSources: [SourceFile] = []
-  ) async throws {
+  ) async throws -> Module.ID {
     let sources = additionalSources + (try sources(at: root))
 
     // If caching is enabled, load the module from disk or compile and cache it if that failed.
     if cachingIsEnabled {
-      if try !loadCached(module, matching: sources) {
-        let m = try await compile(module, from: sources)
+      // Load the module from disk or compile and cache it if that failed.
+      if let m = try loadCached(module, matching: sources) {
+        return m
+      } else {
+        let m = try await compileToIR(module, from: sources)
         try writeToCache(m)
+        return m
       }
     }
+
     // Otherwise, ignore the cache entirely.
-    else {
-      _ = try await compile(module, from: sources)
-    }
+    return try await compileToIR(module, from: sources)
   }
 
   /// Loads `module` from its cache and returns `true` iff its fingerprint matches that of `s`
-  private mutating func loadCached(_ module: Module.Name, matching s: [SourceFile]) throws -> Bool {
-    guard let data = cachedArchive(of: module) else { return false }
+  private mutating func loadCached(
+    _ module: Module.Name, matching s: [SourceFile]
+  ) throws -> Module.ID? {
+    guard let data = cachedArchive(of: module) else { return nil }
     do {
       var a = ReadableArchive(data)
       let (name, fingerprint) = try Module.header(&a)
       // Invalid name or fingerprint.
       guard name == module, fingerprint == SourceFile.fingerprint(contentsOf: s) else {
-        return false
+        return nil
       }
 
       a = ReadableArchive(data)
-      try program.load(module: module, from: &a)
-      return true
+      return try program.load(module: module, from: &a).identity
     } catch is ArchiveError {
-      return false
+      return nil
     }
   }
 
   /// Compiles the module named `n` from `sources` to refined IR, returning its identifier.
-  private mutating func compile(
+  private mutating func compileToIR(
     _ n: Module.Name, from sources: [SourceFile]
   ) async throws -> Module.ID {
     let m = program.demandModule(n)
@@ -415,32 +417,33 @@ public struct Driver {
     try writeArchive(of: module, to: f)
   }
 
-  /// Loads the standard library with `load(_:withSourcesAt:)` and makes
-  /// standard library a dependency of modules loaded thereafter.
+  /// Loads the standard library with `load(_:withSourcesAt:)`, makes it a dependency of modules
+  /// loaded thereafter, and returns its identity.
   ///
   /// Use the `USE_BUNDLED_STANDARD_LIBRARY` compiler flag to control whether the  bundled or local
   /// standard library is used. Defaults to local.
-  public mutating func loadStandardLibrary() async throws {
+  @discardableResult
+  public mutating func loadStandardLibrary() async throws -> Module.ID {
     #if USE_BUNDLED_STANDARD_LIBRARY
       let additionalSources: [SourceFile] = []
     #else
       let additionalSources = [try SourceFile(contentsOf: generatedStandardLibrarySource)]
     #endif
 
-    try await load(
+    let m = try await load(
       Module.standardLibraryName, withSourcesAt: Driver.standardLibraryRoot,
       additionalSources: additionalSources)
     usesStandardLibrary = true
+    return m
   }
 
   /// Replaces the program of `self` with `p`, which contains an already loaded standard library,
   /// and makes the standard library a dependency of modules loaded thereafter.
   ///
   /// - Requires: `self` hasn't compiled other modules yet.
-  public mutating func installStandardLibrary(from p: Program) {
-    precondition(p.modules[Module.standardLibraryName] != nil,
-      "program does not contain the standard library")
-    precondition(self.program.modules.isEmpty)
+  public mutating func installStandardLibrary(compiledIn p: Program) {
+    precondition(p.containsStandardLibrary, "program does not contain the standard library")
+    precondition(program.modules.isEmpty)
     program = p
     usesStandardLibrary = true
   }
@@ -550,9 +553,7 @@ public struct Driver {
   }
 
   /// Links the provided object files into an executable at `output`, using lld.
-  ///
-  /// - Throws: if the parent folder of `output` doesn't exist.
-  private func linkExecutable(from objectFiles: [URL], writingTo output: URL) async throws {
+  public func linkExecutable(from objectFiles: [URL], writingTo output: URL) async throws {
     var arguments = ["-o", output.path, "-target", target.target.triple]
     arguments += librarySearchPath.map({ "-L\($0.path)" })
     arguments += librariesToLink.map({ "-l\($0)" })
@@ -569,24 +570,11 @@ public struct Driver {
     _ = try await subprocessOutput(of: .name("clang"), arguments: arguments)
   }
 
-  /// The name of `module`.
-  private func moduleName(_ module: Module.ID) -> String {
-    program.modules.elements[module].key
-  }
-
-  /// A reference-semantic wrapper for the non-copiable `LLVMModule` type.
-  ///
-  /// Allows `LLVMModule` to be stored in a collection.
-  private final class LLVMModuleBox {
-
-    /// The wrapped module.
-    var module: LLVMModule
-
-    /// Wraps `module` by consuming it.
-    init(_ m: consuming LLVMModule) {
-      self.module = m
-    }
-
+  /// Returns the path of the macOS SDK.
+  private static func macOSSDKPath() async throws -> String {
+    let path = try await subprocessOutput(
+      of: .name("xcrun"), arguments: ["--sdk", "macosx", "--show-sdk-path"])
+    return path.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// An error thrown by the driver.
@@ -638,12 +626,10 @@ public struct Driver {
 
   }
 
-  /// The result of a compilation phase.
-  ///
-  /// Used for logging and early termination.
+  /// Information about the execution of a compilation phase.
   public struct PhaseResult {
 
-    /// The elapsed time during the subtask's execution.
+    /// The elapsed time during the phase's execution.
     public let elapsed: Duration
 
     /// `true` iff after the subtask's execution, the program contains errors.
@@ -653,44 +639,6 @@ public struct Driver {
     public init(elapsed: Duration, containsError: Bool) {
       self.elapsed = elapsed
       self.containsError = containsError
-    }
-
-  }
-
-  /// A process-wide cache of object files compiled from the standard library's C shim, keyed by the
-  /// relocation model with which they were compiled.
-  private actor StandardLibraryShimCache {
-
-    /// The shared instance.
-    static let shared = StandardLibraryShimCache()
-
-    /// The cache's key.
-    private typealias Key = Pair<RelocationModel, TargetSpecification>
-
-    /// The compilation of the shim for each relocation model, resulting in the location of the
-    /// compiled object file.
-    private var objects: [Key: Task<URL, any Swift.Error>] = [:]
-
-    /// Returns an object file compiled from the standard library's C shim with `relocation`,
-    /// compiling it at most once per process into a temporary directory that lives until the
-    /// process exits.
-    func object(
-      compiledWith relocation: RelocationModel, for target: TargetSpecification
-    ) async throws -> URL {
-      let k = Key(relocation, target)
-      if let t = objects[k] { return try await t.value }
-
-      // The task is registered before this method suspends so that concurrent callers await the
-      // same compilation instead of starting their own.
-      let t = Task {
-        let d = try FileManager.default.createUniqueTemporaryDirectory()
-        let o = d.appendingPathComponent("shims.o", isDirectory: false)
-        try await Driver.compileCToObject(
-          source: Driver.standardLibraryCShim, to: o, relocation, target)
-        return o
-      }
-      objects[k] = t
-      return try await t.value
     }
 
   }
