@@ -4,9 +4,19 @@
 
 struct A is Deinitializable {
   memberwise init
+  let x: Void
   fun f() {}
 }
 
+extension A {
+  static let x: {Void, Void} = ((), ())
+}
+
 extension <T> T {
-  static fun f() { A().f() }
+  static fun f() {
+    let a = A(x: ())
+    a.f()
+    let y = a.x
+    let _: Void = y // Ensure inferred type is `Void`.
+  }
 }
