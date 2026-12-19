@@ -348,9 +348,11 @@ private typealias Module = FrontEnd.Module
       CommandLine.exit(withError: ExitCode(e.exitCode))
     }
 
-    /// Performs `action`, logs its duration, and exits with diagnostics if it resulted in an error.
-    func perform(_ phase: String, for module: FrontEnd.Module.ID,
-      _ action: () async throws -> Driver.PhaseResult) async rethrows {
+    /// Calls `action`, logs its duration, and exits with diagnostics if it resulted in an error.
+    func perform(
+      _ phase: String, for module: FrontEnd.Module.ID,
+      _ action: () async throws -> Driver.PhaseResult
+    ) async rethrows {
       let a = try await action()
       note("\(phase) completed in \(a.elapsed.human)")
       exitOnError(driver.program[module])
@@ -359,55 +361,59 @@ private typealias Module = FrontEnd.Module
 
   // MARK: - Target Machine Resolution
 
-  /// Resolves the `--cpu` CLI option to a concrete CPU name string.
+  /// Returns the CPU described by the CLI options.
   ///
-  /// - Throws: `ValidationError` iff `crossCompiling` and `targetCPU` is `"native"`.
   /// - Returns:
   ///   - "" (generic cpu) when nothing or "generic" is specified for `--cpu`;
-  ///   - native CPU of the host when "native" is specified;
+  ///   - the native CPU of the host when "native" is specified;
   ///   - the raw `--cpu` argument value otherwise.
   private func resolveCPU(crossCompiling: Bool) throws -> String {
-    switch targetCPU {
-    case nil, "generic":
+    switch (targetCPU ?? "generic") {
+    case "generic":
       "" // Use generic CPU (inferred from triple)
+
+    case "native" where !crossCompiling:
+      TargetSpecification.hostCPUName
+
     case "native":
-      if crossCompiling {
-        throw ValidationError(
-          "Cannot use 'native' CPU when cross-compiling. "
-          + "Use '--cpu=generic' or specify an explicit CPU name.")
-      } else {
-        TargetSpecification.hostCPUName
-      }
-    case let explicit?:
+      throw ValidationError(
+        """
+        Cannot use 'native' CPU when cross-compiling. \
+        Use '--cpu=generic' or specify an explicit CPU name.
+        """)
+
+    case let explicit:
       explicit
     }
   }
 
-  /// Resolves the `--cpu-features` CLI option to a concrete feature string.
+  /// Returns the CPU features described by the CLI options.
   ///
   /// - Returns:
   ///   - "" (generic target) when nothing or "generic" is specified for `--cpu-features`;
-  ///   - native CPU features of the host when "native" is specified;
+  ///   - the native CPU features of the host when "native" is specified;
   ///   - the raw `--cpu-features` argument value otherwise.
   private func resolveCPUFeatures(crossCompiling: Bool) throws -> String {
-    switch targetCPUFeatures {
-    case nil, "generic":
+    switch (targetCPUFeatures ?? "generic") {
+    case "generic":
       "" // Use only generic cpu features.
-    case "native":
-      if crossCompiling {
-        throw ValidationError(
-          "Cannot use 'native' features when cross-compiling. "
-          + "Use an explicit feature string or omit --cpu-features.")
-      } else {
+
+    case "native" where !crossCompiling:
         TargetSpecification.hostCPUFeatures
-      }
-    case let explicit?:
+
+    case "native":
+      throw ValidationError(
+        """
+        Cannot use 'native' features when cross-compiling. \
+        Use an explicit feature string or omit --cpu-features.
+        """)
+
+    case let explicit:
       explicit
     }
   }
 
-  /// Resolves the `--target`, `--cpu`, and `--cpu-features` CLI options into a
-  /// `TargetSpecification`.
+  /// Returns the target specification described by the CLI options.
   private func resolveTarget() throws -> TargetSpecification {
     let host = try Target.host()
     let triple = try targetTriple.map(Target.init) ?? host
