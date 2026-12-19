@@ -77,7 +77,9 @@ extension Driver {
   /// Returns cached standard library artifacts.
   internal func cachedStandardLibraryArtifacts() async throws -> StandardLibraryCache.Artifacts {
     try await StandardLibraryCache.shared.artifacts(
-      target: .native(), relocation: .default, moduleCachePath: sharedModuleCachePath())
+      target: target,
+      relocation: relocation,
+      moduleCachePath: sharedModuleCachePath())
   }
 
   /// Replaces the `program` of `self` with the process-wide cache of the standard library.
