@@ -45,9 +45,6 @@ public struct Driver: ~Copyable {
   /// The names of the native libraries to link (in addition to any imported Hylo dependencies).
   public let librariesToLink: [String]
 
-  /// `true` iff compilation and linking depend on the standard library.
-  public private(set) var usesStandardLibrary: Bool = false
-
   /// The program being compiled by the driver.
   public var program: Program
 
@@ -216,7 +213,7 @@ public struct Driver: ~Copyable {
   ) async throws -> PhaseResult {
     var modulesToLink: [Module.ID] = []
 
-    if usesStandardLibrary {
+    if program.containsStandardLibrary {
       modulesToLink.append(program.identity(module: Module.standardLibraryName)!)
       cSources.append(Self.standardLibraryCShim)
     }
@@ -387,7 +384,7 @@ public struct Driver: ~Copyable {
   ) async throws -> Module.ID {
     let m = program.demandModule(n)
 
-    if usesStandardLibrary && (n != Module.standardLibraryName) {
+    if program.containsStandardLibrary && (n != Module.standardLibraryName) {
       program[m].addDependency(Module.standardLibraryName)
     }
 
@@ -430,11 +427,9 @@ public struct Driver: ~Copyable {
       let additionalSources = [try SourceFile(contentsOf: generatedStandardLibrarySource)]
     #endif
 
-    let m = try await load(
+    return try await load(
       Module.standardLibraryName, withSourcesAt: Driver.standardLibraryRoot,
       additionalSources: additionalSources)
-    usesStandardLibrary = true
-    return m
   }
 
   /// Replaces the program of `self` with `p`, which contains an already loaded standard library,
@@ -445,7 +440,6 @@ public struct Driver: ~Copyable {
     precondition(p.containsStandardLibrary, "program does not contain the standard library")
     precondition(program.modules.isEmpty)
     program = p
-    usesStandardLibrary = true
   }
 
   /// Returns the archive of `module` in the module cache if present, `nil` otherwise.
