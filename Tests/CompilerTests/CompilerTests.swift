@@ -464,7 +464,7 @@ struct CompilerTests {
 
     // LLVM Lowering.
     if (try driver.compileToLLVM(m)).containsError { return }
-    let llvmIR = driver.llvmIR(of: m)!
+    let llvmIR = driver.llvmIR(of: m)
     artifacts.record(llvmIR, for: .llvmIR)
 
     // Skip the expectation checks during cross-compilation due to target-dependent sizes.

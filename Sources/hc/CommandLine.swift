@@ -449,9 +449,7 @@ private typealias Module = FrontEnd.Module
   private func emitLLVM(
     _ module: Module.ID, from driver: borrowing Driver, name: Module.Name
   ) throws {
-    guard let output = driver.llvmIR(of: module) else {
-      unreachable("missing LLVM output")
-    }
+    let output = driver.llvmIR(of: module)
     try write(output, to: llvmFile(name))
   }
 

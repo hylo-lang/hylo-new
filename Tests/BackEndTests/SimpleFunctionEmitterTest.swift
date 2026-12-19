@@ -29,7 +29,7 @@ final class SimpleFunctionEmitterTest: XCTestCase {
 
     // LLVM Lowering.
     if (try driver.compileToLLVM(m)).containsError { return XCTFail("Failed to lower to LLVM") }
-    let llvmIR = try XCTUnwrap(driver.llvmIR(of: m))
+    let llvmIR = driver.llvmIR(of: m)
 
     // Did de lower the main function?
     XCTAssert(

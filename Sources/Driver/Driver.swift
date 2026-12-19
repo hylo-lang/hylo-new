@@ -303,8 +303,10 @@ public struct Driver: ~Copyable {
     }
   }
 
-  /// Returns the LLVM IR generated for `module`, if any.
-  public func llvmIR(of module: Module.ID) -> String? {
+  /// Returns the LLVM IR generated for `module`.
+  ///
+  /// - Requires: `module` has been lowered to LLVM.
+  public func llvmIR(of module: Module.ID) -> String {
     llvmModules.withContents(for: module) { (m) in
       m.llCode()
     }
