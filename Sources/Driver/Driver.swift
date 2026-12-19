@@ -223,8 +223,8 @@ public struct Driver: ~Copyable {
 
     let elapsed = try await ContinuousClock().measure {
       try await FileManager.default.withUniqueTemporaryDirectory { (d) in
-        var objects = try generateObjects(modules: modulesToLink, writingIn: d)
-        try await objects.append(contentsOf: generateObjects(cSources: cSources, writingIn: d))
+        var objects = try generateObjects(modules: modulesToLink, inDirectory: d)
+        try await objects.append(contentsOf: generateObjects(cSources: cSources, inDirectory: d))
         try await linkExecutable(from: objects, writingTo: output)
       }
     }
@@ -232,7 +232,7 @@ public struct Driver: ~Copyable {
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Writes the object file of `module` to `output`.
+  /// Compiles `module` to an object and writes it to `output`.
   ///
   /// - Requires: `module` has been already lowered to LLVM.
   public func generateObject(module: Module.ID, writingTo output: URL) throws {
@@ -241,31 +241,32 @@ public struct Driver: ~Copyable {
     }
   }
 
-  /// Writes object files for `modules` into `destination` and returns their paths.
+  /// Compiles `modules` to object files, writes them in `destination`, and returns their paths.
   ///
   /// - Requires: the elements of `modules` have been lowered to LLVM.
   @discardableResult
-  public func generateObjects(modules: [Module.ID], writingIn destination: URL) throws -> [URL] {
+  public func generateObjects(modules: [Module.ID], inDirectory destination: URL) throws -> [URL] {
     try modules.map { (m) in
-      let o = objectFile(module: m, writtenIn: destination)
+      let o = objectFile(module: m, inDirectory: destination)
       try generateObject(module: m, writingTo: o)
       return o
     }
   }
 
-  /// Compiles `source` using `clang` to an object file.
-  public func generateObject(cSource: URL, writingTo output: URL) async throws {
+  /// Compiles `source` to an object file using clang and writes it to `output`.
+  public func generateObject(cSource source: URL, writingTo output: URL) async throws {
     try await Self.generateObject(
-      cSource: cSource, writingTo: output, target: target, relocation: relocation)
+      cSource: source, writingTo: output, target: target, relocation: relocation)
   }
 
-  /// Compiles `source` using `clang` to an object file.
+  /// Compiles `source` to an object file using clang invoked with the given options and writes it
+  /// to `output`.
   public static func generateObject(
-    cSource: URL, writingTo output: URL,
+    cSource source: URL, writingTo output: URL,
     target: TargetSpecification, relocation: RelocationModel
   ) async throws {
     var a = [
-      "-c", cSource.path,
+      "-c", source.path,
       "-o", output.path,
       "-target", target.target.triple
     ]
@@ -279,14 +280,14 @@ public struct Driver: ~Copyable {
     _ = try await subprocessOutput(of: .name("clang"), arguments: a)
   }
 
-  /// Compiles `sources` using `clang` to object files and writes them in `d`, returning the path
-  /// of each compiled object.
+  /// Compiles `sources` using clang to object files, writes them in `destination`, and returns
+  /// their paths.
   public func generateObjects(
-    cSources sources: [URL], writingIn destination: URL
+    cSources sources: [URL], inDirectory destination: URL
   ) async throws -> ContiguousArray<URL> {
     try await withThrowingTaskGroup(of: (Int, URL).self) { (g) in
       for (i, s) in sources.enumerated() {
-        let o = objectFile(cSource: s, writtenIn: destination)
+        let o = objectFile(cSource: s, inDirectory: destination)
         g.addTask { [t = target, r = relocation] in
           try await Self.generateObject(
             cSource: s, writingTo: o, target: t, relocation: r)
@@ -295,7 +296,8 @@ public struct Driver: ~Copyable {
       }
 
       let s = try await g.reduce(into: SortedDictionary<Int, URL>()) { (urls, u) in
-        urls[u.0] = .some(u.1)
+        let (i, url) = u
+        urls[i] = .some(url)
       }
       return s.values
     }
@@ -318,12 +320,12 @@ public struct Driver: ~Copyable {
   }
 
   /// Returns how an object file compiled from `module` written in `destination` should be named.
-  public func objectFile(module: Module.ID, writtenIn destination: URL) -> URL {
+  public func objectFile(module: Module.ID, inDirectory destination: URL) -> URL {
     destination.appendingPathComponent(program[module].name + ".o", isDirectory: false)
   }
 
   /// Returns how an object file compiled from `cSource` written in `destination` should be named.
-  public func objectFile(cSource: URL, writtenIn destination: URL) -> URL {
+  public func objectFile(cSource: URL, inDirectory destination: URL) -> URL {
     let h = cSource.hashValue
     let n = cSource.deletingPathExtension().appendingPathExtension("o").lastPathComponent
     return destination.appendingPathComponent("\(h)-\(n)", isDirectory: false)
@@ -641,9 +643,8 @@ public struct Driver: ~Copyable {
 
 /// Returns the source files at `path`.
 ///
-/// If `path` is a file, the result contains that file.
-/// If `path` is a directory, the result contains all source files in that
-/// directory and subdirectories.
+/// If `path` is a file, then the result contains that file. If `path` is a directory, then the
+/// result contains all source files in that directory and subdirectories.
 private func sources(at path: URL) throws -> [SourceFile] {
   if path.pathExtension == "hylo" {
     return [try SourceFile(contentsOf: path)]

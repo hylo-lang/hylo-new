@@ -54,7 +54,7 @@ internal actor StandardLibraryCache {
 
       // Compile the standard library.
       let m = try await driver.loadStandardLibrary()
-      let library = driver.objectFile(module: m, writtenIn: temporary)
+      let library = driver.objectFile(module: m, inDirectory: temporary)
       try driver.compileToLLVM(m)
       try driver.generateObject(module: m, writingTo: library)
 

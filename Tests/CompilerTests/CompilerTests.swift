@@ -477,11 +477,11 @@ struct CompilerTests {
     if stage == .execution {
       let outputDirectory = try FileManager.default.createUniqueTemporaryDirectory()
 
-      var objects = try driver.generateObjects(modules: [m], writingIn: outputDirectory)
+      var objects = try driver.generateObjects(modules: [m], inDirectory: outputDirectory)
       try await objects.append(driver.cachedStandardLibraryArtifacts().library)
       try await objects.append(driver.cachedStandardLibraryArtifacts().shims)
       try await objects.append(
-        contentsOf: driver.generateObjects(cSources: cSources, writingIn: outputDirectory))
+        contentsOf: driver.generateObjects(cSources: cSources, inDirectory: outputDirectory))
 
       let executable = outputDirectory.appendingPathComponent(driver.program[m].name)
       try await driver.linkExecutable(from: objects, writingTo: executable)
