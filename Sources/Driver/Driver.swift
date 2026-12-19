@@ -203,7 +203,7 @@ public struct Driver: ~Copyable {
     }
   }
 
-  /// Generates an executable from `module` and its dependencies.
+  /// Generates an executable from `module` and `cSources`, writing the result to `output`.
   ///
   /// - Requires: `module` has been lowered to LLVM.
   public mutating func generateExecutable(
@@ -211,15 +211,11 @@ public struct Driver: ~Copyable {
     withCSources cSources: consuming [URL] = [],
     writingTo output: URL
   ) async throws -> PhaseResult {
-    var modulesToLink: [Module.ID] = []
-
+    var modulesToLink = [module]
     if program.containsStandardLibrary {
       modulesToLink.append(program.identity(module: Module.standardLibraryName)!)
       cSources.append(Self.standardLibraryCShim)
     }
-
-    // TODO: link the dependencies of `module`.
-    modulesToLink.append(module)
 
     let elapsed = try await ContinuousClock().measure {
       try await FileManager.default.withUniqueTemporaryDirectory { (d) in
