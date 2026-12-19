@@ -10,4 +10,8 @@ public enum Optional<T> {
 
 }
 
-public given <T is Deinitializable> => Optional<T> is Deinitializable {}
+public given <T is Deinitializable> => Optional<T> is Deinitializable {
+
+  public fun deinit() sink {}
+
+}

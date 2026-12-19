@@ -6,16 +6,19 @@ import Testing
 import HostUtilities
 import Utilities
 
-/// A process-wide cache of object files compiled from the standard library's C shim, keyed by
-/// the relocation model with which they were compiled.
+/// A cache containing standard library definitions and compiled artifacts.
 internal actor StandardLibraryCache {
 
+  /// Artifacts of the standard library.
   internal struct Artifacts: Sendable {
 
+    /// A program containing just the standard library.
     internal let program: Program
 
+    /// The standard library compiled as an object file.
     internal let library: URL
 
+    /// The standard library shims compiled as an object file.
     internal let shims: URL
 
   }
@@ -23,15 +26,14 @@ internal actor StandardLibraryCache {
   /// The shared instance.
   fileprivate static let shared = StandardLibraryCache()
 
+  /// A key composed of a relocation model and a target.
   private typealias Key = Pair<RelocationModel, TargetSpecification>
 
-  /// The compilation of the shim for each relocation model, resulting in the location of the
-  /// compiled object file.
+  /// The possibly ongoing compilations of artifacts.
   private var tasks: [Key: Task<Artifacts, any Swift.Error>] = [:]
 
-  /// Returns an object file compiled from the standard library's C shim with `relocation`,
-  /// compiling it at most once per process into a temporary directory that lives until the
-  /// process exits.
+  /// Returns standard library artifacts compiled for the given target and relocation model, using
+  /// `moduleCachePath` to locate cached module data from past runs.
   fileprivate func artifacts(
     target: TargetSpecification, relocation: RelocationModel, moduleCachePath: URL?
   ) async throws -> Artifacts {
@@ -72,13 +74,14 @@ internal actor StandardLibraryCache {
 
 extension Driver {
 
-  func cachedStandardLibraryArtifacts() async throws -> StandardLibraryCache.Artifacts {
+  /// Returns cached standard library artifacts.
+  internal func cachedStandardLibraryArtifacts() async throws -> StandardLibraryCache.Artifacts {
     try await StandardLibraryCache.shared.artifacts(
       target: .native(), relocation: .default, moduleCachePath: sharedModuleCachePath())
   }
 
   /// Replaces the `program` of `self` with the process-wide cache of the standard library.
-  mutating func installCachedStandardLibrary() async throws {
+  internal mutating func installCachedStandardLibrary() async throws {
     try await installStandardLibrary(compiledIn: cachedStandardLibraryArtifacts().program)
   }
 
