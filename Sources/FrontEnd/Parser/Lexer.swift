@@ -49,6 +49,21 @@ public struct Lexer: IteratorProtocol, Sequence {
   }
 
   /// Consumes and returns a numeric literal iff one can be scanned from the character stream.
+  ///
+  /// The tokens scanned by this method are recognized with the following grammar.
+  ///
+  ///     integer-literal ::=
+  ///       '-'? ('0x' hex-digits | '0o' oct-digits | '0b' bin-digits | dec-digits)
+  ///     floating-point-literal ::=
+  ///       '-'? dec ('e' | 'E') ('+' | '-')? dec-digits
+  ///
+  /// Sequence of hexadecimal, decimal, octal, and binary digits can contain `_` symbols at any
+  /// position but the first. For instance, `0x1_a` is a valid integer literal and `1e1_000` is a
+  /// valid floating-point literal.
+  ///
+  /// Note that floating-point constant expressed with a fractional parts are recognized by the
+  /// parser rather than the lexer. For instance, `1.2` tokenized as a sequence containing two
+  /// integer literals separated by a dot.
   private mutating func takeNumericLiteral() -> Token? {
     let p = take("-") ?? position
 
@@ -86,14 +101,6 @@ public struct Lexer: IteratorProtocol, Sequence {
     // Read the integer part.
     let q = take(while: { (c) in c.isDecimalDigit || (c == "_") }).endIndex
 
-    // Is there a fractional part?
-    if let i = take(".") {
-      if takeDigitSequence(\.isDecimalDigit).isEmpty {
-        position = i
-        return .init(tag: .integerLiteral, site: span(p ..< q))
-      }
-    }
-
     // Is there an exponent?
     if let i = take("e") ?? take("E") {
       _ = take("+") ?? take("-")
@@ -102,7 +109,7 @@ public struct Lexer: IteratorProtocol, Sequence {
       }
     }
 
-    // No fractional part and no exponent.
+    // No exponent.
     if position == q {
       return .init(tag: .integerLiteral, site: span(p ..< position))
     } else {
