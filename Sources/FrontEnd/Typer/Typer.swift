@@ -900,7 +900,6 @@ public struct Typer {
   ) -> DeclarationReference? {
     let concept = program.traitRequiring(requirement)!
 
-
     // Are conformances to `concept` synthesizable?
     if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
@@ -929,7 +928,6 @@ public struct Typer {
 
     return (w.concept, u)
   }
-
 
   /// The result of a structural conformance lookup.
   private enum StructuralConformanceLookupResult {
@@ -4232,7 +4230,6 @@ public struct Typer {
     else if let m = MachineType(n.identifier) {
       return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
     }
-
 
     // Are we selecting a built-in function?
     else if let f = BuiltinFunction(n.identifier, uniquingTypesWith: &program.types) {
