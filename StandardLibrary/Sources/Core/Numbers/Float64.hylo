@@ -125,7 +125,13 @@ public struct Float64 is Deinitializable {
 
 }
 
-public given Float64 is ExpressibleByFloatingPointLiteral { /* built-in */ }
+public given Float64 is ExpressibleByFloatingPointLiteral {
+
+  public init(floating_point_literal literal: FloatingPointLiteral) {
+    Builtin.trap()
+  }
+
+}
 
 public given Float64 is Movable {}
 

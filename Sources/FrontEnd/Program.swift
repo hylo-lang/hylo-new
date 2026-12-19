@@ -1962,6 +1962,9 @@ extension Program {
     /// `Hylo.Movable.take_value(from:)@inout`
     case movableTakeValueInout = "Movable.take_value(from:)@inout"
 
+    /// `Hylo.IntegerLiteral`.
+    case integerLiteral = "IntegerLiteral"
+
     /// `Hylo.ExpressibleByIntegerLiteral`.
     case expressibleByIntegerLiteral = "ExpressibleByIntegerLiteral"
 
@@ -1970,6 +1973,9 @@ extension Program {
 
     /// `Hylo.ExpressibleByFloatingPointLiteral`.
     case expressibleByFloatingPointLiteral = "ExpressibleByFloatingPointLiteral"
+
+    /// `Hylo.FloatingPointLiteralInit`.
+    case floatingPointLiteral = "FloatingPointLiteral"
 
     /// `Hylo.ExpressibleByFloatingPointLiteral.init(floating_point_literal:)`.
     case expressibleByFloatingPointLiteralInit =

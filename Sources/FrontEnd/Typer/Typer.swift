@@ -900,13 +900,9 @@ public struct Typer {
   ) -> DeclarationReference? {
     let concept = program.traitRequiring(requirement)!
 
-    // Are we looking are a built-in conformance?
-    if isBuiltin(conformanceTo: concept, for: conformer) {
-      return .synthetic(requirement, transitively: true)
-    }
 
     // Are conformances to `concept` synthesizable?
-    else if program.isStructurallySynthesizable(conformanceTo: concept) {
+    if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
       case .failure:
         return nil
@@ -934,23 +930,6 @@ public struct Typer {
     return (w.concept, u)
   }
 
-  /// Returns `true` iff there exists a built-in conformance of `conformer` to `concept`.
-  private mutating func isBuiltin(
-    conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity
-  ) -> Bool {
-    // Nothing to do if the standard library is not loaded.
-    if !program.containsStandardLibrary { return false }
-
-    // Look for built-in conformances.
-    switch concept {
-    case program.standardLibraryDeclaration(.expressibleByIntegerLiteral):
-      return isStandardLibraryIntegerType(conformer)
-    case program.standardLibraryDeclaration(.expressibleByFloatingPointLiteral):
-      return isStandardLibraryFloatingPointType(conformer)
-    default:
-      return false
-    }
-  }
 
   /// The result of a structural conformance lookup.
   private enum StructuralConformanceLookupResult {
@@ -2345,7 +2324,8 @@ public struct Typer {
       let p = program.parent(containing: e)
 
       let literal = program[e.module].insert(program[e], in: p)
-      program[e.module].setType(demand(T.literalType).erased, for: literal)
+      let literalType = standardLibraryType(T.literalType)
+      program[e.module].setType(literalType, for: literal)
 
       let q = program[e.module].insert(
         ImplicitQualification(site: s), in: p)
@@ -4253,10 +4233,6 @@ public struct Typer {
       return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
     }
 
-    // Are we selecting a literal type?
-    else if let m = LiteralType(n.identifier) {
-      return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
-    }
 
     // Are we selecting a built-in function?
     else if let f = BuiltinFunction(n.identifier, uniquingTypesWith: &program.types) {
