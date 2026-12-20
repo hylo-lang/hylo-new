@@ -2449,24 +2449,6 @@ public struct Typer {
     } else {
       return .void
     }
-
-    /// A syntax visitor that finds the first return statement occurring in a tree.
-    struct ReturnFinder: SyntaxVisitor {
-
-      /// The result of the visitor.
-      var result: Return.ID? = nil
-
-      mutating func willEnter(_ n: AnySyntaxIdentity, in program: Program) -> Bool {
-        if result != nil {
-          return false
-        } else if let s = program.cast(n, to: Return.self) {
-          result = s; return false
-        } else {
-          return program.isExpression(n)
-        }
-      }
-
-    }
   }
 
   /// Returns the inferred type of `e`.
@@ -4999,5 +4981,23 @@ extension Typer.Memos.TypePair {
 
   /// `true` iff neither member has a type variable.
   fileprivate var isClosed: Bool { !first[.hasVariable] && !second[.hasVariable] }
+
+}
+
+/// A syntax visitor that finds the first return statement occurring in a tree.
+fileprivate struct ReturnFinder: SyntaxVisitor {
+
+  /// The result of the visitor.
+  fileprivate var result: Return.ID? = nil
+
+  fileprivate mutating func willEnter(_ n: AnySyntaxIdentity, in program: Program) -> Bool {
+    if result != nil {
+      return false
+    } else if let s = program.cast(n, to: Return.self) {
+      result = s; return false
+    } else {
+      return program.isExpression(n)
+    }
+  }
 
 }
