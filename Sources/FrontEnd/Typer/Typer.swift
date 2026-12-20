@@ -1112,8 +1112,14 @@ public struct Typer {
 
   /// Type checks `e`, which occurs as a statement.
   private mutating func checkAsStatement(_ e: If.ID) {
-    if program[e.module].type(assignedTo: e) != nil { return }
+    var c = InferenceContext(expectedType: .void)
+    let t = inferredType(of: e, occurringAsStatement: true, in: &c)
+    discharge(c.obligations, relatedTo: e)
+    assert(t == .void)
+  }
 
+  /// Type checks `e`, which occurs as a statement.
+  private mutating func checkAsStatement(_ e: PatternMatch.ID) {
     var c = InferenceContext(expectedType: .void)
     let t = inferredType(of: e, occurringAsStatement: true, in: &c)
     discharge(c.obligations, relatedTo: e)
@@ -1131,6 +1137,8 @@ public struct Typer {
       checkAsStatement(program.castUnchecked(s, to: If.self))
     case LoopControl.self:
       check(program.castUnchecked(s, to: LoopControl.self))
+    case PatternMatch.self:
+      checkAsStatement(program.castUnchecked(s, to: PatternMatch.self))
     case Return.self:
       check(program.castUnchecked(s, to: Return.self))
     case While.self:
@@ -1856,12 +1864,14 @@ public struct Typer {
   private mutating func ascribe(
     _ k: AccessEffect, _ t: AnyTypeIdentity, to p: ExtractorPattern.ID
   ) {
+    // We can expect that `p` applies an extractor since an ordinary function call would have been
+    // parsed as an expression.
     guard let (_, ps) = extractor(referredToBy: p, matching: t) else {
       program[p.module].setType(.error, for: p)
       return
     }
 
-    // Are the labels of the pattern compatible with those of the extractor?
+    // Do the extractor labels match those of the pattern?
     guard labelsCompatible(p, ps) else {
       let lhs = program[p].elements.map(\.label?.value)
       let rhs = ps.map(\.label)
@@ -2516,7 +2526,8 @@ public struct Typer {
 
   /// Returns the inferred type of `e`.
   private mutating func inferredType(
-    of e: PatternMatch.ID, in context: inout InferenceContext
+    of e: PatternMatch.ID, occurringAsStatement isStatement: Bool = false,
+    in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let scrutinee = check(program[e].scrutinee)
     let site = program.spanForDiagnostic(about: e)
@@ -2527,21 +2538,18 @@ public struct Typer {
     }
 
     // The type of the expression is `Void` if any of the cases isn't single-expression bodied.
-    let isExpression = isSingleExpressionBodied(e)
-    let expectedType = isExpression ? context.expectedType : .void
+    let expected: AnyTypeIdentity? = isStatement ? .void : context.expectedType
+    var required: AnyTypeIdentity? = isStatement ? .void : nil
 
-    var first: AnyTypeIdentity? = nil
     for b in program[e].branches {
       ascribe(.auto, scrutinee, to: program[b].pattern)
-      context.withSubcontext(expectedType: expectedType) { (ctx) in
-        let branch = inferredType(of: b, requiring: first, in: &ctx)
-        if isExpression && (first == nil) {
-          first = branch
-        }
+      context.withSubcontext(expectedType: expected) { (ctx) in
+        let branch = inferredType(of: b, requiring: required, in: &ctx)
+        required.wrapIfEmpty(branch)
       }
     }
 
-    let all = first ?? .void
+    let all = required ?? .void
     return context.obligations.assume(e, hasType: all, at: site)
   }
 
@@ -2570,8 +2578,8 @@ public struct Typer {
 
     // Otherwise, type check each statement.
     else {
-      assert(r == nil)
-      for s in program[e].body { check(s) }
+      assert((r == nil) || (r == .void))
+      check(program[e].body)
       return context.obligations.assume(e, hasType: .void, at: site)
     }
   }
@@ -4751,7 +4759,7 @@ public struct Typer {
     }
   }
 
-  /// If `p` refers to an extractor used to on a scrutinee of type `s`, returns a pair `(d, ps)`
+  /// If `p` refers to an extractor matching a scrutinee of type `s`, returns a pair `(d, ps)`
   /// where `d` is the declaration of that extractor and `ps` contain its parameters. Otherwise,
   /// reports a diagnostic and returns `nil`.
   private mutating func extractor(
@@ -4911,11 +4919,6 @@ public struct Typer {
     } else {
       return nil
     }
-  }
-
-  /// Returns `true` iff `e` has at least one case and all its cases are single-expression bodied.
-  private func isSingleExpressionBodied(_ e: PatternMatch.ID) -> Bool {
-    program[e].branches.allSatisfy({ (b) in program[b].body.count == 1 })
   }
 
   /// Reports the diagnostic `d`.

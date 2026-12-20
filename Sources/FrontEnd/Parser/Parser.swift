@@ -1812,11 +1812,7 @@ public struct Parser {
   ) throws -> PatternMatchCase.ID {
     let introducer = try take(.case) ?? expected("'case'")
     let (pattern, _) = try parsePattern(in: &file)
-    let body = try inBraces { (m0) in
-      try m0.semicolonSeparated(until: .rightBrace) { (m1) in
-        try m1.parseStatement(in: &file)
-      }
-    }
+    let body = try parseConditionalBody(in: &file)
 
     return file.insert(
       PatternMatchCase(
