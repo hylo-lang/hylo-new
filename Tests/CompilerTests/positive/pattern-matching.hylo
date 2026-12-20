@@ -7,11 +7,14 @@ enum A<T> {
 }
 
 struct B<U> {
-  public var u: U
-  public memberwise init
+  var u: U
+  memberwise init
+  fun infix+(other: Self) -> Void { () }
 }
 
 fun check<T>(x: T) {}
+
+fun noop() {}
 
 public fun main() {
   let x = A<Void>.one
@@ -21,4 +24,13 @@ public fun main() {
     case .three(y: sink let a) { B(u: a) }
   }
   check<B<Void>>(y)
+
+  match ((), ()) {
+    // Pattern is an expression.
+    case (noop(), ()) {}
+    // Pattern contains an expression.
+    case (_, y + y) {}
+    // Pattern matches everything.
+    case (_, _) {}
+  }
 }
