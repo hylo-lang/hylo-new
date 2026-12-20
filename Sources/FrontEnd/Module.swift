@@ -123,18 +123,6 @@ public struct Module: Sendable {
       return .init(uncheckedFrom: n.erased)
     }
 
-    /// Replaces the node identified by `n` by `newTree`.
-    ///
-    /// - Requires: If `n` identifies a scope, then `T` must conform to `Scope`.
-    internal mutating func replace<T: Expression>(
-      _ n: WildcardLiteral.ID, for newTree: T
-    ) -> T.ID {
-      assert(n.file == identity)
-      syntax[n.offset] = .init(newTree)
-      syntaxToTag[n.offset] = .init(T.self)
-      return .init(uncheckedFrom: n.erased)
-    }
-
     /// Inserts a copy of `n` into `self`.
     fileprivate mutating func clone(_ n: ExpressionIdentity) -> ExpressionIdentity {
       assert(n.file == identity)
