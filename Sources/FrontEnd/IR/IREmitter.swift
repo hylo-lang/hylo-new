@@ -1010,7 +1010,7 @@ internal struct IREmitter {
   /// application of a memberwise initializer.
   private mutating func lower(memberwiseInitialization e: Call.ID, of target: IRValue) {
     // Memberwise initializers are for structs.
-    let t = currentFunction.result(of: target)!.type
+    let t = currentFunction.type(of: target)
     let s = program.cast(program.declaration(of: t)!, to: StructDeclaration.self)!
 
     // Construct each property in place.
@@ -1342,7 +1342,7 @@ internal struct IREmitter {
 
       // If the reference is bound to a generic type, its type arguments have to be extracted from
       // the receiver's expression.
-      let output = currentFunction.result(of: receiver)!.type
+      let output = currentFunction.type(of: receiver)
       if let ts = program.types.select(output, \TypeApplication.arguments) {
         return f.instantiated(with: ts)
       } else {
@@ -1488,8 +1488,7 @@ internal struct IREmitter {
     let poly = loweredCallee(program[e].callee, appliedBy: c, writingResultTo: r)
 
     // Gather the type parameters of the callee; there should be as many as arguments.
-    let f = currentFunction.result(of: poly.value)!.type
-    let (context, _) = program.types.contextAndHead(f)
+    let (context, _) = program.types.contextAndHead(currentFunction.type(of: poly.value))
 
     // Construct a mapping from type parameter to its argument.
     let ps = context.parameters.dropFirst(poly.typeArguments.count)
@@ -2461,7 +2460,7 @@ internal struct IREmitter {
     _ callee: IRValue, _ arguments: [IRValue], into result: IRValue,
     argumentAccesses: ArgumentAccessHandling
   ) {
-    let t = currentFunction.result(of: callee)!.type
+    let t = currentFunction.type(of: callee)
     let u = program.types.seenAsTermAbstraction(t)!
     assert(!program.types.hasContext(t))
     assert(program.types[u].inputs.count == arguments.count)
@@ -2581,7 +2580,7 @@ internal struct IREmitter {
   ) -> IRValue {
     // Nothing to do if the source is known to be an instance of `target`.
     let t = program.types.dealiased(target.erased)
-    if currentFunction.result(of: source)!.type == t {
+    if currentFunction.type(of: source) == t {
       return source
     }
 
@@ -2606,7 +2605,7 @@ internal struct IREmitter {
   internal mutating func _project(
     _ callee: IRValue, _ arguments: consuming [IRValue], afterFormingAccesses formAccesses: Bool
   ) -> IRValue {
-    let t = currentFunction.result(of: callee)!.type
+    let t = currentFunction.type(of: callee)
     let u = program.types.seenAsTermAbstraction(t)!
     assert(!program.types.hasContext(t))
     assert(program.types[u].inputs.count == arguments.count)
@@ -2649,7 +2648,7 @@ internal struct IREmitter {
     // The instruction is equivalent to the identity if the path is empty.
     if path.isEmpty { return whole }
 
-    let (root, _) = currentFunction.result(of: whole) ?? badOperand()
+    let root = currentFunction.type(of: whole)
     let ts = program.withTyper(typing: module) { (tp) in
       path.reduce(into: [root]) { (t, p) in t.append(tp.fields(of: t.last!)![p]) }
     }
@@ -2960,7 +2959,7 @@ internal struct IREmitter {
     _ implementation: IRValue, with arguments: [IRValue],
     instantiatedWith conformerArguments: TypeArguments
   ) {
-    let signature = program.types.contextAndHead(currentFunction.result(of: implementation)!.type)
+    let signature = program.types.contextAndHead(currentFunction.type(of: implementation))
     let shape = program.types.cast(signature.head, to: Arrow.self)!
 
     // Gather term arguments that should be forwarded to the implementation.
@@ -2975,7 +2974,7 @@ internal struct IREmitter {
     }
 
     for (i, p) in ps.enumerated() {
-      if p.type != currentFunction.result(of: operands[i])!.type {
+      if p.type != currentFunction.type(of: operands[i]) {
         operands[i] = _place_cast(operands[i], as: p.access, p.type)
       }
     }
@@ -3022,11 +3021,11 @@ internal struct IREmitter {
     // the type of `result` should have the form `() -> P<T>`, where `P<T>` is the type of the
     // witness we're supposed to return.
     let expected = program.types.dealiased(w.type)
-    if !terms.isEmpty || (currentFunction.result(of: result)!.type != expected) {
+    if !terms.isEmpty || (currentFunction.type(of: result) != expected) {
       result = _project(result, terms.reversed(), afterFormingAccesses: true)
     }
 
-    assert(currentFunction.result(of: result)!.type == expected)
+    assert(currentFunction.type(of: result) == expected)
     return result
   }
 
@@ -3124,7 +3123,7 @@ internal struct IREmitter {
     if target[.hasGenericParameter] {
       return _place_cast(source, as: access, target)
     } else {
-      assert(target == currentFunction.result(of: source)!.type)
+      assert(target == currentFunction.type(of: source))
       return _access([access], from: source)
     }
   }
@@ -3169,8 +3168,7 @@ internal struct IREmitter {
   /// control-flow graph of the function is not modified.
   @discardableResult
   internal mutating func _emitDeinitialize(_ s: IRValue) -> Bool {
-    let (t, _) = currentFunction.result(of: s) ?? badOperand()
-    return _emitDeinitialize(.init(s, instanceOf: t))
+    _emitDeinitialize(.init(s, instanceOf: currentFunction.type(of: s)))
   }
 
   /// Generates IR deinitializing `s` and returns `true` iff `s` is deinitializable; otherwise,
@@ -3371,9 +3369,7 @@ internal struct IREmitter {
   private mutating func _emitDeinitializeMemberwise(
     _ s: IRValue, instantiatedWith a: TypeArguments
   ) {
-    let t = currentFunction.result(of: s)!.type
-    let u = program.types.substitute(a, in: t)
-
+    let u = program.types.substitute(a, in: currentFunction.type(of: s))
     let receiver = _place_cast(s, as: .sink, u)
 
     // If `s` is a tuple, then we should deinitialize its parts.
@@ -3396,7 +3392,7 @@ internal struct IREmitter {
   private mutating func _emitDeinitializeMemberwise(
     _ s: IRValue, instanceOf d: DeclarationIdentity
   ) {
-    let t = currentFunction.result(of: s)!.type
+    let t = currentFunction.type(of: s)
     let (_, a) = program.types.seenAsBaseTypeApplication(t)
 
     switch program.tag(of: d) {
@@ -3503,7 +3499,7 @@ internal struct IREmitter {
     assert(currentFunction.isPlace(source))
     assert(currentFunction.isPlace(target))
 
-    let (sourceType, _) = currentFunction.result(of: source) ?? badOperand()
+    let sourceType = currentFunction.type(of: source)
 
     // Machine types are always copied.
     if program.types.tag(of: sourceType) == MachineType.self {

@@ -274,7 +274,7 @@ extension Program {
     // Is the call indirect?
     else {
       let f = codegen(s.callee, in: &ctx)
-      let a = types.seenAsTermAbstraction(ctx.ir.result(of: s.callee)!.type)!
+      let a = types.seenAsTermAbstraction(ctx.ir.type(of: s.callee))!
       let p = prototype(types[a], in: &ctx.module)
       let x = insertArguments(s.arguments, mappedWith: p.mapping, in: &ctx)
       insertCall(f, describedBy: p, with: x, writingResultTo: s.result, in: &ctx)
@@ -565,7 +565,7 @@ extension Program {
     _ i: IRCase.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let m = metadata(of: ctx.ir.type(of: s.source), in: &ctx.module)
     let t = StructType.UnsafeReference(m.llvm)!
 
     let x = ctx.module.llvm.insertGetStructElementPointer(
@@ -581,7 +581,7 @@ extension Program {
     _ i: IREnumTag.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let m = metadata(of: ctx.ir.type(of: s.source), in: &ctx.module)
     let t = StructType.UnsafeReference(m.llvm)!
 
     let tag = t.unsafe[].fields[0].t
@@ -634,7 +634,7 @@ extension Program {
     let s = ctx.ir.at(i)
 
     // Compute the LLVM representation of the table.
-    let tableTypeInHylo = ctx.ir.result(of: s.table)!.type
+    let tableTypeInHylo = ctx.ir.type(of: s.table)
     let (concept, _) = types.seenAsTraitApplication(tableTypeInHylo)!
     let tableType = metadata(conformanceTo: concept, in: &ctx.module)
     let table = codegen(s.table, in: &ctx)
@@ -670,7 +670,7 @@ extension Program {
     _ i: IRMemoryCopy.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let t = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let t = metadata(of: ctx.ir.type(of: s.source), in: &ctx.module)
     let n = t.layout.size.fixed ?? fatalError("unexpected dynamic size")
 
     let x0 = codegen(s.target, in: &ctx).v
@@ -936,7 +936,7 @@ extension Program {
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
 
-    let abstractTableTypeInHylo = ctx.ir.result(of: s.source)!.type
+    let abstractTableTypeInHylo = ctx.ir.type(of: s.source)
     let abstractTableType = metadata(of: abstractTableTypeInHylo, in: &ctx.module)
 
     // Compute a pointer to the start of the witness table.
@@ -998,7 +998,7 @@ extension Program {
     let s = ctx.ir.at(i)
 
     // Compute the LLVM representation of the whole.
-    let wholeTypeInHylo = ctx.ir.result(of: s.whole)!.type
+    let wholeTypeInHylo = ctx.ir.type(of: s.whole)
     let whole = codegen(s.whole, in: &ctx)
 
     // Lookup the offset of the property.
