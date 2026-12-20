@@ -1350,9 +1350,10 @@ public struct Parser {
     try parseInfixExpression(in: &file)
   }
 
-  /// Parses the root of infix expression whose operator binds at least as tightly as `p`.
+  /// Parses the root of infix expression having an operator that binds at least as tightly as `p`.
   private mutating func parseInfixExpression(
-    minimumPrecedence p: PrecedenceGroup = .assignment, in file: inout Module.SourceContainer
+    minimumPrecedence p: PrecedenceGroup = .min,
+    in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
     let s = position
     var l = try parseConversionExpression(in: &file)
