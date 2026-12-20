@@ -37,18 +37,6 @@ void Point_add_indirect(
   result->y = a->y + b->y;
 }
 
-void Int_add_indirect(
-  intptr_t const* a, intptr_t const* b, intptr_t* result
-) {
-  *result = *a + *b;
-}
-
-void Int_to_i32_indirect(
-  intptr_t const* self, int32_t* result
-) {
-  *result = (int32_t)*self;
-}
-
 void set_value_to_3_at_address_indirect(char** p) {
   *(*p) = (char)3;
 }
