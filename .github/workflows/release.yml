@@ -55,7 +55,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-swift-and-llvm
+      - uses: hylo-lang/setup-swift-and-llvm@5d0515f7a3d9587be01f1965008de78a389cda3e # v1.0.0
         with:
           llvm-build-config: MinSizeRel
 
