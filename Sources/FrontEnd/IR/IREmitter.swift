@@ -862,13 +862,18 @@ internal struct IREmitter {
 
   /// Generates the IR of `s`.
   private mutating func lower(_ s: Return.ID) -> ControlFlow {
-    let r = currentFunction.returnRegister!
+    // Store the return value into the return register, if any.
+    if let r = currentFunction.returnRegister {
+      if let e = program[s].value {
+        lower(store: e, to: r)
+      } else if currentFunction.result(of: r)?.type == .void {
+        lowering(s, { $0._assume_state(r, initialized: true) })
+      }
+    }
 
-    // Store the return value into the return register.
-    if let e = program[s].value {
-      lower(store: e, to: r)
-    } else if currentFunction.result(of: r)?.type == .void {
-      lowering(s, { $0._assume_state(r, initialized: true) })
+    // Subscripts have no return register but they may still return a `Void` expression.
+    else if let e = program[s].value {
+      _ = loweredAsTemporary(e)
     }
 
     // The return instruction is emitted by the caller handling this control-flow effect.
