@@ -1333,13 +1333,23 @@ extension Program {
     // Declare the witness constructor.
     let constructor = ctx.llvm.declareFunction(name, ctx.typeWitnessConstructor)
 
-    // TODO: define a proper linking strategy.
-    if let d = declaration(whereStructOrEnum: types[t].head), isPrivate(d, in: ctx.hylo) {
-      ctx.llvm.setLinkage(.private, for: constructor)
+    // The linkage of the constructor depends on the type being witnessed. If it's struct or enum,
+    // then linkage depends on the visibility of its declaration. If it's structural, then we can
+    // assume all definitions are identical.
+    if let d = declaration(whereStructOrEnum: types[t].head) {
+      if isPrivate(d, in: ctx.hylo) {
+        ctx.llvm.setLinkage(.private, for: constructor)
+        assert(d.module == ctx.hylo)
+      } else {
+        ctx.llvm.setLinkage(.external, for: constructor)
+        if d.module != ctx.hylo { return constructor }
+      }
     } else {
-      ctx.llvm.setLinkage(.linkOnce, for: constructor)
+      ctx.llvm.setLinkage(.linkOnceODR, for: constructor)
     }
 
+    // We're here because we must define the constructor, either because the type being witnessed
+    // is structural or because it is declared in the current module.
     let e = ctx.llvm.appendBlock(to: constructor)
     var p = ctx.llvm.endOf(e)
 
