@@ -233,7 +233,7 @@ public struct Driver: ~Copyable {
   /// - Requires: `module` has been already lowered to LLVM.
   public func generateObject(module: Module.ID, writingTo output: URL) throws {
     try llvmModules.withContents(for: module) { (m) in
-      try m.write(.objectFile, to: output.path())
+      try m.write(.objectFile, to: output.path)
     }
   }
 
