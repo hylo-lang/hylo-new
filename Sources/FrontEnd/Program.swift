@@ -1974,7 +1974,7 @@ extension Program {
     /// `Hylo.ExpressibleByFloatingPointLiteral`.
     case expressibleByFloatingPointLiteral = "ExpressibleByFloatingPointLiteral"
 
-    /// `Hylo.FloatingPointLiteralInit`.
+    /// `Hylo.FloatingPointLiteral`.
     case floatingPointLiteral = "FloatingPointLiteral"
 
     /// `Hylo.ExpressibleByFloatingPointLiteral.init(floating_point_literal:)`.

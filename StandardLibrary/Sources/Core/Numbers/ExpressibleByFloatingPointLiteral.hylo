@@ -1,3 +1,7 @@
+/// The expression of a floating-point literal.
+///
+/// Instances of this type denote uninterpreted literals represented by the characters from which
+/// they were parsed.
 @_symbol("FloatingPointLiteral")
 public struct FloatingPointLiteral {
 
