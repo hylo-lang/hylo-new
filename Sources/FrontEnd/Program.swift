@@ -491,20 +491,18 @@ public struct Program: Sendable {
     // Otherwise, `d` and its enclosing scopes must be public.
     if !self[d].is(.public) { return false }
     var p = parent(containing: d)
-    while let a = p.node, isPublicScope(a) {
+    while let a = p.node, isPublic(a) {
       p = parent(containing: a)
     }
     return p.isFile
   }
 
   /// Returns `true` iff `n` delineates a public scope.
-  public func isPublicScope<T: SyntaxIdentity>(_ n: T) -> Bool {
-    if tag(of: n) == ExtensionDeclaration.self {
-      return true
-    } else if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
+  public func isPublic<T: SyntaxIdentity>(_ n: T) -> Bool {
+    if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
       return true
     } else {
-      return false
+      return tag(of: n) == ExtensionDeclaration.self
     }
   }
 
@@ -1943,6 +1941,9 @@ extension Program {
 
     /// `Hylo.Equatable`.
     case equatable = "Equatable"
+
+    /// `Hylo.Equatable.infix==`.
+    case equatableEquals = "Equatable.infix==(other:)"
 
     /// `Hylo.Copyable`
     case copyable = "Copyable"

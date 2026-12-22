@@ -457,9 +457,20 @@ public struct IRFunction: Sendable {
     }
   }
 
+  /// Returns the type of the value computed by `v`.
+  ///
+  /// Use `result(of:)` if `v` may be an instruction that does not define any register or if you
+  /// need to determine whether `v` denotes a place or a value held directly in register.
+  ///
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant. If `v`
+  ///   is an instruction, then it defines a register.
+  public func type(of v: IRValue) -> AnyTypeIdentity {
+    result(of: v)!.type
+  }
+
   /// Returns the type of the value computed by `v` or `nil` if `v` doesn't compute any.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func result(of v: IRValue) -> (type: AnyTypeIdentity, isPlace: Bool)? {
     switch v {
     case .parameter(let i):
@@ -481,14 +492,14 @@ public struct IRFunction: Sendable {
 
   /// Returns the type of the function computed by `v` if any, using `program` to examine types.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func resultAsTermAbstraction(of v: IRValue, in program: Program) -> Arrow.ID? {
     result(of: v).flatMap({ (t, _) in program.types.seenAsTermAbstraction(t) })
   }
 
   /// Returns `t` without any relative definition.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func resolved(_ t: IRType) -> (type: AnyTypeIdentity, isPlace: Bool)? {
     switch t {
     case .place(let u):
@@ -601,8 +612,12 @@ public struct IRFunction: Sendable {
   public func instructions(after i: AnyInstructionIdentity) -> IRBlock.Iterator {
     let b = block(defining: i)
     let l = blocks[b].last
-    let n = slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)) ?? l
-    return .init(slots: slots, last: l, next: n)
+    if i == l {
+      return .init(slots: slots, last: nil, next: nil)
+    } else {
+      let n = slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)) ?? l
+      return .init(slots: slots, last: l, next: n)
+    }
   }
 
   /// Returns `true` iff `b` contains an instruction of type `T`.
@@ -1129,7 +1144,7 @@ extension IRFunction: Archivable {
         // Create a copy of the instruction in which references to registers and basic blocks have
         // been replaced with their corresponding values in the archive.
         let s = at(i)
-        let t = type(of: s)
+        let t = Swift.type(of: s)
         let c = t.init(s, substituting: table)!
 
         // Does the instruction define a register that may be referred to?

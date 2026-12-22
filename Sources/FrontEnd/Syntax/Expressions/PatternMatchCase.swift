@@ -12,7 +12,7 @@ public struct PatternMatchCase: Expression, Scope {
   public let pattern: PatternIdentity
 
   /// The body of the case.
-  public let body: [StatementIdentity]
+  public let body: Block.ID
 
   /// The site from which `self` was parsed.
   public let site: SourceSpan
@@ -21,7 +21,7 @@ public struct PatternMatchCase: Expression, Scope {
   public init(
     introducer: Token,
     pattern: PatternIdentity,
-    body: [StatementIdentity],
+    body: Block.ID,
     site: SourceSpan
   ) {
     self.introducer = introducer
@@ -44,10 +44,7 @@ extension PatternMatchCase: Showable {
       result.append(printer.show(pattern))
     }
 
-    result.append(" {\n")
-    for s in body { result.append(printer.show(s).indented + "\n") }
-    result.append("}")
-
+    result.append(printer.show(body))
     return result
   }
 

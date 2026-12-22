@@ -1812,11 +1812,7 @@ public struct Parser {
   ) throws -> PatternMatchCase.ID {
     let introducer = try take(.case) ?? expected("'case'")
     let (pattern, _) = try parsePattern(in: &file)
-    let body = try inBraces { (m0) in
-      try m0.semicolonSeparated(until: .rightBrace) { (m1) in
-        try m1.parseStatement(in: &file)
-      }
-    }
+    let body = try parseConditionalBody(in: &file)
 
     return file.insert(
       PatternMatchCase(
@@ -2857,9 +2853,8 @@ public struct Parser {
     until rightDelimiter: Token.Tag?, _ parse: (inout Self) throws -> T
   ) throws -> [T] {
     var xs: [T] = []
-    while let head = peek() {
-      discard(while: { (t) in t.tag == .semicolon })
-      if head.tag == rightDelimiter { break }
+    while let head = peek(), head.tag != rightDelimiter {
+      if take(.semicolon) != nil { continue }
       do {
         try xs.append(parse(&self))
       } catch let e as ParseError {

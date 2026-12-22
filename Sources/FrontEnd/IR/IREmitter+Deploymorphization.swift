@@ -55,7 +55,7 @@ extension IREmitter {
     if s.wholeWitness != nil { return }
 
     // Nothing to do if the whole isn't generic.
-    let wholeType = f.result(of: s.whole)!.type
+    let wholeType = f.type(of: s.whole)
     if program.types.parameters(freeIn: wholeType).isEmpty { return }
 
     let wholeWitness = lowering(before: i.erased, in: &f) { (me) in
@@ -259,7 +259,7 @@ extension IREmitter {
       anchor: old.anchor)
 
     // Cast the result of the projection if necessary.
-    let t = f.result(of: .register(user))!.type
+    let t = f.type(of: .register(user))
     if !t[.hasGenericParameter] {
       assert(t == f.resolved(s.type)!.type)
       f.replace(user, with: s)

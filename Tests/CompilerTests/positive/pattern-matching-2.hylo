@@ -1,0 +1,26 @@
+struct S is Deinitializable {
+  let value: Int
+  memberwise init
+}
+
+given eq: S is Equatable {
+  fun infix==(other: S) -> Bool { self.value == other.value }
+  fun infix!=(other: S) -> Bool { self.value != other.value }
+}
+
+fun four_if_equal_else_eight(x: S, y: S) -> Int {
+  var z = 0
+  match x {
+    case y { &z = 4 }
+    case _ { &z = 8 }
+  }
+  return z
+}
+
+public fun main() {
+  let one = S(value: 1)
+  let two = S(value: 2)
+
+  precondition(four_if_equal_else_eight(one, one) == 4)
+  precondition(four_if_equal_else_eight(one, two) == 8)
+}
