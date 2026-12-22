@@ -612,8 +612,12 @@ public struct IRFunction: Sendable {
   public func instructions(after i: AnyInstructionIdentity) -> IRBlock.Iterator {
     let b = block(defining: i)
     let l = blocks[b].last
-    let n = slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)) ?? l
-    return .init(slots: slots, last: l, next: n)
+    if i == l {
+      return .init(slots: slots, last: nil, next: nil)
+    } else {
+      let n = slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)) ?? l
+      return .init(slots: slots, last: l, next: n)
+    }
   }
 
   /// Returns `true` iff `b` contains an instruction of type `T`.
