@@ -25,3 +25,9 @@ negative/illegal-yield.hylo:28.3: error: subscript cannot project more than once
 negative/illegal-yield.hylo:27.13: note: value already projected here
   while x { yield true }
             ^
+negative/illegal-yield.hylo:33.10-16: error: subscript must yield before returning
+  if x { return }
+         ~~~~~~
+negative/illegal-yield.hylo:39.3-14: error: subscript must yield before returning
+  return true
+  ~~~~~~~~~~~

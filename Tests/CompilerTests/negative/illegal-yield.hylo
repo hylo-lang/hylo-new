@@ -28,6 +28,17 @@ subscript f4(x: Bool) -> Bool {
   yield false
 }
 
+// A return before the yield.
+subscript f5(x: Bool) -> Bool {
+  if x { return }
+  yield false
+}
+
+// A return instead of a yield.
+subscript f6() -> Bool {
+  return true
+}
+
 // A yield before a loop is fine.
 subscript g0(x: Bool) -> Bool {
   yield true
