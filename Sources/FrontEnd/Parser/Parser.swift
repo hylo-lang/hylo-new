@@ -2853,9 +2853,8 @@ public struct Parser {
     until rightDelimiter: Token.Tag?, _ parse: (inout Self) throws -> T
   ) throws -> [T] {
     var xs: [T] = []
-    while let head = peek() {
-      discard(while: { (t) in t.tag == .semicolon })
-      if head.tag == rightDelimiter { break }
+    while let head = peek(), head.tag != rightDelimiter {
+      if take(.semicolon) != nil { continue }
       do {
         try xs.append(parse(&self))
       } catch let e as ParseError {
