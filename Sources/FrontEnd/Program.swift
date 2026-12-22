@@ -1942,6 +1942,9 @@ extension Program {
     /// `Hylo.Equatable`.
     case equatable = "Equatable"
 
+    /// `Hylo.Equatable.infix==`.
+    case equatableEquals = "Equatable.infix==(other:)"
+
     /// `Hylo.Copyable`
     case copyable = "Copyable"
 

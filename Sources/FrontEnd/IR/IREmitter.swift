@@ -738,6 +738,8 @@ internal struct IREmitter {
       return lowerAsStatement(program.castUnchecked(s, to: If.self))
     case LoopControl.self:
       return lower(program.castUnchecked(s, to: LoopControl.self))
+    case PatternMatch.self:
+      return lower(program.castUnchecked(s, to: PatternMatch.self))
     case Return.self:
       return lower(program.castUnchecked(s, to: Return.self))
     case While.self:
@@ -858,6 +860,41 @@ internal struct IREmitter {
     }
 
     return .loopControl
+  }
+
+  /// Implements `lower(store:to:)` for match expressions.
+  private mutating func lower(_ s: PatternMatch.ID) -> ControlFlow {
+    let beforeJumpingToFirst = insertionContext.point!
+    let after = _addBlock()
+    let first = _addBlock()
+
+    insertionContext.point = .end(of: first)
+    let scrutinee = lowered(lvalue: program[s].scrutinee)
+    var witnesses: [AnyTypeIdentity: IRValue] = [:]
+
+    for b in program[s].branches {
+      let onFailure = _addBlock()
+      let onSuccess = lowering(program[b].pattern) { (me) in
+        me._emitMatch(
+          pattern: me.program[b].pattern, scrutinee: scrutinee, onFailure: onFailure,
+          emittingWitnesses: beforeJumpingToFirst, reusing: &witnesses)
+      }
+
+      if let s = onSuccess {
+        insertionContext.point = .end(of: s)
+        lowerAsBranch(StatementIdentity(program[b].body), joiningInto: after)
+      }
+      insertionContext.point = .end(of: onFailure)
+    }
+
+    lowering(s) { (me) in
+      me._emitTrap()
+      me.insertionContext.point = beforeJumpingToFirst
+      me._br(first)
+    }
+
+    insertionContext.point = .end(of: after)
+    return .next
   }
 
   /// Generates the IR of `s`.
@@ -2516,7 +2553,8 @@ internal struct IREmitter {
     return insert(s)!
   }
 
-  /// Inserts a `condbr` instruction.
+  /// Inserts a `condbr` instruction branching to `onSuccess` when `condition` is non-zero and to
+  /// `onFailure` otherwise.
   internal mutating func _condbr(
     _ condition: IRValue, _ onSuccess: IRBlock.ID, _ onFailure: IRBlock.ID
   ) {
@@ -2524,6 +2562,15 @@ internal struct IREmitter {
       condition: condition, onSuccess: onSuccess, onFailure: onFailure,
       anchor: currentAnchor)
     insert(s)
+  }
+
+  /// Inserts a `condbr` instruction branching to `onSuccess` when `condition`, which is a place
+  /// storing an instance of `Hylo.Bool`, denotes `true` and to `onFailure` otherwise.
+  internal mutating func _condbr(
+    bool condition: IRValue, _ onSuccess: IRBlock.ID, _ onFailure: IRBlock.ID
+  ) {
+    let b = _loadWrappedBuiltin(condition)
+    return _condbr(b, onSuccess, onFailure)
   }
 
   /// Inserts an `end` instruction.
@@ -2863,6 +2910,7 @@ internal struct IREmitter {
 
   /// Inserts the IR for extracting the built-in value stored in an instance of `Hylo.Bool`.
   private mutating func _loadWrappedBuiltin(_ wrapper: IRValue) -> IRValue {
+    assert(currentFunction.type(of: wrapper) == program.standardLibraryType(.bool))
     let x0 = _subfield(wrapper, at: [0])
     let x1 = _access([.let], from: x0)
     let x2 = _load(x1)
@@ -2949,6 +2997,75 @@ internal struct IREmitter {
     let g = demandLoweredDeclaration(variable: b)
     let x = _global_access(g)
     return _subfield(x, at: p!)
+  }
+
+  /// Generates IR for checking whether `pattern` matches `scrutinee` and returns the basic block
+  /// in which control flow is transferred if it does.
+  ///
+  /// The pattern is visited in pre-order (innermost, left-to-right). Tests are emitted for each
+  /// expression and extracting pattern, adding new basic blocks as necessary. The result is the
+  /// last basic block inserted or, if `pattern` is irrefutable, the basic block containing the
+  /// current insertion point.
+  ///
+  /// `witnesses` is a table mapping a type to a witness of its conformance to `Equatable`. It is
+  /// extended by this method for each root expression in `pattern` for missing entries, emitting
+  /// new witnesses at at `witnessInsertionPoint`. A diagnostic is reported and a trap is inserted
+  /// if a conformance cannot be resolved. In that case, the result is `nil`.
+  ///
+  /// - Requires:
+  ///   - `pattern` and `scrutinee` have the same type.
+  ///   - `witnessInsertionPoint` dominates the current insertion point.
+  private mutating func _emitMatch(
+    pattern: PatternIdentity, scrutinee: IRValue, onFailure: IRBlock.ID,
+    emittingWitnesses witnessInsertionPoint: InsertionPoint,
+    reusing witnesses: inout [AnyTypeIdentity: IRValue],
+  ) -> IRBlock.ID? {
+    /// Returns
+    func equatable(_ t: AnyTypeIdentity) -> IRValue? {
+      // Did we already resolved the witness?
+      if let w = witnesses[t] { return w }
+
+      // Can we resolve a conformance to `Equatable`?
+      else if let e = conformanceWitness(of: t, is: .equatable) {
+        var p: InsertionPoint? = .some(witnessInsertionPoint)
+        swap(&p, &insertionContext.point)
+        let w = _emit(witness: e)
+        witnesses[t] = w
+        swap(&p, &insertionContext.point)
+        return w
+      }
+
+      // No conformance.
+      else { return nil }
+    }
+
+    switch program.tag(of: pattern) {
+    case BindingPattern.self, ExtractorPattern.self, TuplePattern.self:
+      unimplemented("pattern matching for \(program.tag(of: pattern))")
+
+    case WildcardLiteral.self:
+      // The pattern matches everything.
+      return currentFunction.block(containing: insertionContext.point!)
+
+    default:
+      // The pattern is an expression whose value should be equal to the scrutinee.
+      let s = currentFunction.type(of: scrutinee)
+      guard let conformanceToEquatable = equatable(s) else {
+        _emitTrap()
+        return nil
+      }
+
+      let rhs = lowered(lvalue: program.castToExpression(pattern)!)
+      let equals = program.standardLibraryDeclaration(.equatableEquals)
+      let areEqual = _alloca(program.standardLibraryType(.bool))
+      _emitApply(
+        requirement: equals, implementedIn: conformanceToEquatable,
+        to: [scrutinee, rhs], writingResultTo: areEqual)
+
+      let onSuccess = _addBlock()
+      _condbr(bool: areEqual, onSuccess, onFailure)
+      return onSuccess
+    }
   }
 
   /// Generates IR for forwarding the arguments of the current function to `implementation`.
@@ -3109,6 +3226,22 @@ internal struct IREmitter {
       return _access([p.access], from: x0)
     }
     return _apply_builtin(f, ofType: t, to: xs)
+  }
+
+  /// Generates IR applying the implementation of `requirement` referred to in `table`, which is a
+  /// conformance witness, to `arguments` and writing the result to `result`.
+  private mutating func _emitApply(
+    requirement: DeclarationIdentity, implementedIn table: IRValue,
+    to arguments: [IRValue], writingResultTo result: IRValue
+  ) {
+    let interface = program.withTyper(typing: module) { (tp) in
+      tp.typeOfInterface(presenting: requirement)
+    }
+
+    let x0 = _implementation(requirement, in: table, as: interface.erased)
+    let x1 = _access([.let], from: x0)
+    _apply(x1, Array(table, prependedTo: arguments), into: result, argumentAccesses: .formAndClose)
+    _end(IRAccess.self, openedBy: x1)
   }
 
   /// Generates IR for defining a place projecting `source` as a place of type `target` with
