@@ -2906,10 +2906,10 @@ internal struct IREmitter {
       }
 
       let rhs = lowered(lvalue: program.castToExpression(pattern)!)
-      let equals = program.standardLibraryDeclaration(.equatableEquals)
       let areEqual = _alloca(program.standardLibraryType(.bool))
       _emitApply(
-        requirement: equals, implementedIn: conformanceToEquatable,
+        requirement: program.standardLibraryDeclaration(.equatableEquals),
+        implementedIn: conformanceToEquatable,
         to: [scrutinee, rhs], writingResultTo: areEqual)
 
       let onSuccess = _addBlock()
@@ -3264,16 +3264,9 @@ internal struct IREmitter {
   internal mutating func _emitDeinitializeWhole(
     _ source: IRValue, usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.standardLibraryDeclaration(.deinitializableDeinit)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [w, source], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    let r = program.standardLibraryDeclaration(.deinitializableDeinit)
+    _emitApply(requirement: r, implementedIn: w, to: [source], writingResultTo: void)
   }
 
   /// Generates IR deinitializing `source` by applying a memberwise deinitialization through a
@@ -3420,16 +3413,11 @@ internal struct IREmitter {
     _ semantics: AccessEffect, _ source: IRValue, to target: IRValue,
     usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.movableTakeValue(access: semantics)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [w, target, source], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    _emitApply(
+      requirement: program.movableTakeValue(access: semantics),
+      implementedIn: w,
+      to: [target, source], writingResultTo: void)
   }
 
   /// Generates IR move-initializing or move-assigning `target` with `source`, which is an instance
@@ -3490,15 +3478,10 @@ internal struct IREmitter {
     _ source: IRValue, to target: IRValue,
     usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.standardLibraryDeclaration(.copyableCopy)
-    let interface = program.withTyper(typing: module, { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    })
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    _apply(x1, [w, source], into: target, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    _emitApply(
+      requirement: program.standardLibraryDeclaration(.copyableCopy),
+      implementedIn: w,
+      to: [source], writingResultTo: target)
   }
 
   /// Generates IR copying the bytes of `source` to `target`.
