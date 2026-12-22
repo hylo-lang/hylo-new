@@ -3053,10 +3053,10 @@ internal struct IREmitter {
       }
 
       let rhs = lowered(lvalue: program.castToExpression(pattern)!)
-      let equals = program.standardLibraryDeclaration(.equatableEquals)
       let areEqual = _alloca(program.standardLibraryType(.bool))
       _emitApply(
-        requirement: equals, implementedIn: conformanceToEquatable,
+        requirement: program.standardLibraryDeclaration(.equatableEquals),
+        implementedIn: conformanceToEquatable,
         to: [scrutinee, rhs], writingResultTo: areEqual)
 
       let onSuccess = _addBlock()
@@ -3416,16 +3416,9 @@ internal struct IREmitter {
   private mutating func _emitDeinitializeWhole(
     _ s: TypedIRValue<AnyTypeIdentity>, usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.standardLibraryDeclaration(.deinitializableDeinit)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [w, s.value], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    let r = program.standardLibraryDeclaration(.deinitializableDeinit)
+    _emitApply(requirement: r, implementedIn: w, to: [s.value], writingResultTo: void)
   }
 
   /// Generates IR deinitializing `s`, applying a synthesized memberwise deinitializer associated
@@ -3653,17 +3646,12 @@ internal struct IREmitter {
       return
     }
 
-    let requirement = program.movableTakeValue(access: semantics)
     let table = _emit(witness: w)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: table, as: interface.erased)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [table, target, source], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    _emitApply(
+      requirement: program.movableTakeValue(access: semantics),
+      implementedIn: table,
+      to: [target, source], writingResultTo: void)
   }
 
   /// Generates IR move-initializing or move-assigning `target` with `source`, which is an instance
@@ -3779,16 +3767,11 @@ internal struct IREmitter {
         return
       }
 
-      let requirement = program.standardLibraryDeclaration(.copyableCopy)
       let table = _emit(witness: w)
-      let interface = program.withTyper(typing: module, { (tp) in
-        tp.typeOfInterface(presenting: requirement)
-      })
-
-      let f = _implementation(requirement, in: table, as: interface)
-      let i = _access([.let], from: f)
-      _apply(i, [table, xs], into: xt, argumentAccesses: .formAndClose)
-      _end(IRAccess.self, openedBy: i)
+      _emitApply(
+        requirement: program.standardLibraryDeclaration(.copyableCopy),
+        implementedIn: table,
+        to: [xs], writingResultTo: xt)
     }
 
     if isEmpty {
