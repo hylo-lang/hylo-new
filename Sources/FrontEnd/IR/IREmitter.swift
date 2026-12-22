@@ -3233,8 +3233,7 @@ internal struct IREmitter {
         // Use memberwise deinitialization for structs and enums, so that one can write a custom
         // deinitializer that does not have to explicitly consume its receiver. In other cases,
         // complain about infinite recursion.
-        let (x, _) = program.types.seenAsBaseTypeApplication(s.type)
-        if program.declaration(whereStructOrEnum: x) == nil {
+        if program.declaration(whereStructOrEnum: s.type) == nil {
           let m = """
             implicit deinitialization of instances of '\(program.show(s.type))' causes infinite \
             recursion in this context
