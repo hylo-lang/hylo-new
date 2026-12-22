@@ -75,7 +75,3 @@ public fun main() {
   test_small()
   test_small_wrapper()
 }
-
-// TODO remove these after we link the standard library
-public given Int is Movable {}
-public given Int is Copyable {}
