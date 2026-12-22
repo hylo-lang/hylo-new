@@ -812,8 +812,8 @@ internal struct IREmitter {
   /// Generates the IR of `s` lowered as a statement.
   @discardableResult
   private mutating func lowerAsStatement(_ s: If.ID) -> ControlFlow {
-    let onFailure = insertionContext.function!.addBlock()
-    let after = insertionContext.function!.addBlock()
+    let onFailure = _addBlock()
+    let after = _addBlock()
 
     // Lower the conditions.
     for c in program[s].conditions {
@@ -1091,8 +1091,8 @@ internal struct IREmitter {
 
   /// Implements `lower(store:to:)` for conditional expressions.
   private mutating func lower(store e: If.ID, to target: IRValue) {
-    let onFailure = insertionContext.function!.addBlock()
-    let tail = insertionContext.function!.addBlock()
+    let onFailure = _addBlock()
+    let after = _addBlock()
 
     // Typer should have guaranteed that the expression is single-expression bodied.
     let (e0, e1) = program.branches(of: e)!
@@ -1100,13 +1100,13 @@ internal struct IREmitter {
       insertionContext.point = .end(of: lowerCondition(c, onFailure: onFailure))
     }
     lower(store: e0, to: target)
-    lowering(after: e0, { $0._br(tail) })
+    lowering(after: e0, { $0._br(after) })
 
     insertionContext.point = .end(of: onFailure)
     lower(store: e1, to: target)
-    lowering(after: e1, { $0._br(tail) })
+    lowering(after: e1, { $0._br(after) })
 
-    insertionContext.point = .end(of: tail)
+    insertionContext.point = .end(of: after)
   }
 
   /// Generates IR for using `n` as a condition of a test jumping to `onFailure` if the condition
@@ -1114,15 +1114,12 @@ internal struct IREmitter {
   private mutating func lowerCondition(
     _ n: ConditionIdentity, onFailure: IRBlock.ID
   ) -> IRBlock.ID {
-    let onSuccess = insertionContext.function!.addBlock()
+    let onSuccess = _addBlock()
 
     // Is the condition a simple Boolean expression?
     if let e = program.castToExpression(n) {
       let w = lowered(lvalue: e)
-      lowering(e) { (me) in
-        let b = me._loadWrappedBuiltin(w)
-        me._condbr(b, onSuccess, onFailure)
-      }
+      lowering(e, { $0._condbr(bool: w, onSuccess, onFailure) })
       insertionContext.point = .end(of: onSuccess)
     }
 
@@ -2329,7 +2326,7 @@ internal struct IREmitter {
   ) -> R {
     lowering(into: f) { (me) in
       assert(!me.insertionContext.function!.isDefined, "function is already defined")
-      me.insertionContext.point = .end(of: me.insertionContext.function!.addBlock())
+      me.insertionContext.point = .end(of: me._addBlock())
       me.insertionContext.anchor = anchor
       return action(&me)
     }
@@ -2865,7 +2862,7 @@ internal struct IREmitter {
     // Create a new basic block in the target for each basic block in the source, except the entry.
     // Instructions in the latter are inserted after `boundary`.
     for b in source.blocks.addresses where b != source.entry {
-      properties[b] = insertionContext.function!.addBlock()
+      properties[b] = _addBlock()
     }
 
     // Use the dominance relationship to ensure definitions are visited before their uses.
