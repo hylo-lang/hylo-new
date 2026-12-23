@@ -238,7 +238,7 @@ extension Program {
   ) -> (FunctionMetadata, LLVMValue) {
     let n = mangled(IRFunction.Name.slide(ctx.ir.name, ctx.ir.block(defining: y).rawValue))
     let f = ctx.module.llvm.declareFunction(n, ctx.module.slide)
-    let u = metadata(of: .void, in: &ctx.module)
+    let u = metadata(.void, in: &ctx.module)
 
     let m = Prototype.Mapping(inputs: [], output: .init(type: u, convention: .erased))
     let p = Prototype(signature: FunctionType.UnsafeReference(f.unsafe[].valueType)!, mapping: m)

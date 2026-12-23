@@ -35,7 +35,6 @@ final class ManglingTests: XCTestCase {
     testFunctionPointerMangling(program: &p)
     testGenericParameterMangling(module: m0, program: &p)
     testImplicationTypeMangling(program: &p)
-    testLiteralTypeMangling(program: &p)
     testMachineTypeMangling(program: &p)
     testMetakindTypeMangling(program: &p)
     testOpaqueEnvironmentTypeMangling(module: m0, program: &p)
@@ -539,18 +538,6 @@ final class ManglingTests: XCTestCase {
     let t = Implication(context: [bool.erased, int.erased], head: int64.erased)
     assertManglingOf(
       type: program.types.demand(t).erased, in: program, is: "(Hylo.Bool, Hylo.Int) => Hylo.Int64")
-  }
-
-  /// Tests the mangling and demangling of literal types in `program`.
-  private func testLiteralTypeMangling(program: inout Program) {
-    assertManglingOf(
-      type: program.types.demand(LiteralType.integer).erased,
-      in: program,
-      is: "IntegerLiteral")
-    assertManglingOf(
-      type: program.types.demand(LiteralType.float).erased,
-      in: program,
-      is: "FloatLiteral")
   }
 
   /// Tests the mangling and demangling of machine types in `program`.

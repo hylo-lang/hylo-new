@@ -6,19 +6,85 @@ import Testing
 import HostUtilities
 import Utilities
 
-/// The program containing the standard library, initialized exactly once per process.
-///
-/// The standard library is loaded from the archive cache if an up-to-date archive exists and
-/// compiled from its sources otherwise.
-private let sharedStandardLibrary = Task { () throws -> Program in
-  return try await standardLibraryProgram()
+/// A cache containing standard library definitions and compiled artifacts.
+internal actor StandardLibraryCache {
+
+  /// Artifacts of the standard library.
+  internal struct Artifacts: Sendable {
+
+    /// A program containing just the standard library.
+    internal let program: Program
+
+    /// The standard library compiled as an object file.
+    internal let library: URL
+
+    /// The standard library shims compiled as an object file.
+    internal let shims: URL
+
+  }
+
+  /// The shared instance.
+  fileprivate static let shared = StandardLibraryCache()
+
+  /// A key composed of a relocation model and a target.
+  private typealias Key = Pair<RelocationModel, TargetSpecification>
+
+  /// The possibly ongoing compilations of artifacts.
+  private var tasks: [Key: Task<Artifacts, any Swift.Error>] = [:]
+
+  /// Returns standard library artifacts compiled for the given target and relocation model, using
+  /// `moduleCachePath` to locate cached module data from past runs.
+  fileprivate func artifacts(
+    target: TargetSpecification, relocation: RelocationModel, moduleCachePath: URL?
+  ) async throws -> Artifacts {
+    let k = Key(relocation, target)
+    if let t = tasks[k] {
+      return try await t.value
+    }
+
+    // The task is registered before this method suspends so that concurrent callers await the
+    // same compilation instead of starting their own.
+    let t = Task {
+      let temporary = try FileManager.default.createUniqueTemporaryDirectory()
+      var driver = Driver(
+        moduleCachePath: moduleCachePath,
+        targetSpecification: target,
+        optimization: .default,
+        relocation: relocation)
+
+      // Compile the standard library.
+      let m = try await driver.loadStandardLibrary()
+      let library = driver.objectFile(module: m, inDirectory: temporary)
+      try driver.compileToLLVM(m)
+      try driver.generateObject(module: m, writingTo: library)
+
+      // Compile the standard library shims.
+      let shims = temporary.appendingPathComponent("shims.o", isDirectory: false)
+      try await driver.generateObject(
+        cSource: Driver.standardLibraryCShim, writingTo: shims)
+
+      return Artifacts(program: driver.program, library: library, shims: shims)
+    }
+
+    tasks[k] = t
+    return try await t.value
+  }
+
 }
 
 extension Driver {
 
+  /// Returns cached standard library artifacts.
+  internal func cachedStandardLibraryArtifacts() async throws -> StandardLibraryCache.Artifacts {
+    try await StandardLibraryCache.shared.artifacts(
+      target: target,
+      relocation: relocation,
+      moduleCachePath: sharedModuleCachePath())
+  }
+
   /// Replaces the `program` of `self` with the process-wide cache of the standard library.
-  mutating func installCachedStandardLibrary() async throws {
-    installStandardLibrary(from: try await sharedStandardLibrary.value)
+  internal mutating func installCachedStandardLibrary() async throws {
+    try await installStandardLibrary(compiledIn: cachedStandardLibraryArtifacts().program)
   }
 
 }
@@ -31,7 +97,7 @@ struct StandardLibraryWarmup: SuiteTrait, TestScoping {
   func provideScope(
     for test: Test, testCase: Test.Case?, performing testSuite: @Sendable () async throws -> Void
   ) async throws {
-    _ = try await sharedStandardLibrary.value
+    // _ = try await sharedStandardLibrary.value
     try await testSuite()
   }
 
@@ -42,14 +108,6 @@ extension Testing.Trait where Self == StandardLibraryWarmup {
   /// A trait that initializes the standard library cache before any test in the suite starts.
   static var standardLibraryWarmup: Self { Self() }
 
-}
-
-/// Returns a program containing the standard library, loaded from the archive cache or compiled
-/// from its sources.
-private func standardLibraryProgram() async throws -> Program {
-  var d = try Driver(moduleCachePath: try sharedModuleCachePath(), targetSpecification: .native())
-  try await d.loadStandardLibrary()
-  return d.program
 }
 
 /// Returns a stable folder for caching compilation artifacts, persistent across test runs
@@ -66,7 +124,7 @@ private func sharedModuleCachePath() throws -> URL {
   let m = FileManager.default
   try m.createDirectory(at: path, withIntermediateDirectories: true)
 
-  // Remove caches left over by other compiler builds.
+  // Remove caches left by other compiler builds.
   if let entries = try? m.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
     for e in entries where e.lastPathComponent != key {
       try? m.removeItem(at: e)

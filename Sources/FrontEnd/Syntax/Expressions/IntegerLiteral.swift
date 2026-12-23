@@ -15,7 +15,7 @@ public struct IntegerLiteral: LiteralExpression {
   /// The value of the literal.
   public var value: Substring { site.text }
 
-  public static let literalType: LiteralType = .integer
+  public static let literalType: Program.StandardLibraryEntity = .integerLiteral
 
   public static let defaultType: Program.StandardLibraryEntity = .int
 

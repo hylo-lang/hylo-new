@@ -602,7 +602,7 @@ internal struct ManglingEncoding: Sendable {
     case .implementation(let d, let c, let a):
       output.add(operator: .implementationDeclaration)
       append(decl: d, to: &output)
-      append(conformance: c, to: &output)
+      append(decl: .init(c), to: &output)
       append(typeArguments: a, to: &output)
       output.endDeclaration()
     case .existentialized(let s):
@@ -659,8 +659,7 @@ internal struct ManglingEncoding: Sendable {
     from source: inout DemanglingContext
   ) -> DemangledEntity {
     let e = takeEntity(from: &source)
-    if source.takeOperator() != .conformanceDeclaration { return .error }
-    let c = takeConformanceDeclaration(from: &source)
+    let c = takeEntity(from: &source)
     if let a = takeTypeArguments(from: &source) {
       return .implementation(e, c, a)
     } else {
@@ -740,8 +739,6 @@ internal struct ManglingEncoding: Sendable {
       append(genericParameter: t, to: &output)
     case let t as Implication:
       append(implication: t, to: &output)
-    case let t as LiteralType:
-      append(literalType: t, to: &output)
     case let t as MachineType:
       append(machine: t, to: &output)
     case let t as Metakind:
@@ -1027,16 +1024,6 @@ internal struct ManglingEncoding: Sendable {
       return .implication(usings: usings, head: head)
     } else {
       return .error
-    }
-  }
-
-  /// Writes the mangled representation of `t` to `output`.
-  private mutating func append(literalType t: LiteralType, to output: inout ManglingContext) {
-    switch t {
-    case .integer:
-      output.add(operator: .literalIntegerType)
-    case .float:
-      output.add(operator: .literalFloatType)
     }
   }
 

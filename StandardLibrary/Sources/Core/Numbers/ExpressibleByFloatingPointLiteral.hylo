@@ -1,8 +1,17 @@
+/// The expression of a floating-point literal.
+///
+/// Instances of this type denote uninterpreted literals represented by the characters from which
+/// they were parsed.
+@_symbol("FloatingPointLiteral")
+public struct FloatingPointLiteral {
+
+}
+
 /// A type whose instances can be expressed by a floating point literal.
 @_symbol("ExpressibleByFloatingPointLiteral")
 public trait ExpressibleByFloatingPointLiteral {
 
   @_symbol("ExpressibleByFloatingPointLiteral.init(floating_point_literal:)")
-  init(floating_point_literal literal: Builtin.FloatingPointLiteral)
+  init(floating_point_literal literal: FloatingPointLiteral)
 
 }

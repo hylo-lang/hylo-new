@@ -227,7 +227,7 @@ public struct Typer {
 
   /// Returns the types of fields of `t` iff it is a struct or a tuple.
   ///
-  /// The result is `nil` unless instances of `t` are structs a tuples. In this case, the result
+  /// The result is `nil` unless instances of `t` are structs or tuples. In these cases, the result
   /// lists the types of the stored properties of those instances.
   public mutating func fields(of t: AnyTypeIdentity) -> [AnyTypeIdentity]? {
     switch program.types.tag(of: t) {
@@ -900,13 +900,8 @@ public struct Typer {
   ) -> DeclarationReference? {
     let concept = program.traitRequiring(requirement)!
 
-    // Are we looking are a built-in conformance?
-    if isBuiltin(conformanceTo: concept, for: conformer) {
-      return .synthetic(requirement, transitively: true)
-    }
-
     // Are conformances to `concept` synthesizable?
-    else if program.isStructurallySynthesizable(conformanceTo: concept) {
+    if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
       case .failure:
         return nil
@@ -932,24 +927,6 @@ public struct Typer {
     else { return nil }
 
     return (w.concept, u)
-  }
-
-  /// Returns `true` iff there exists a built-in conformance of `conformer` to `concept`.
-  private mutating func isBuiltin(
-    conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity
-  ) -> Bool {
-    // Nothing to do if the standard library is not loaded.
-    if !program.containsStandardLibrary { return false }
-
-    // Look for built-in conformances.
-    switch concept {
-    case program.standardLibraryDeclaration(.expressibleByIntegerLiteral):
-      return isStandardLibraryIntegerType(conformer)
-    case program.standardLibraryDeclaration(.expressibleByFloatingPointLiteral):
-      return isStandardLibraryFloatingPointType(conformer)
-    default:
-      return false
-    }
   }
 
   /// The result of a structural conformance lookup.
@@ -983,6 +960,8 @@ public struct Typer {
     in scopeOfUse: ScopeIdentity
   ) -> StructuralConformanceLookupResult {
     guard let parts = storage(of: conformer) else { return .failure }
+
+    // TODO: prevent structural conformances in different files.
 
     var isTriviallySynthetic = true
     for p in parts {
@@ -2345,7 +2324,8 @@ public struct Typer {
       let p = program.parent(containing: e)
 
       let literal = program[e.module].insert(program[e], in: p)
-      program[e.module].setType(demand(T.literalType).erased, for: literal)
+      let literalType = standardLibraryType(T.literalType)
+      program[e.module].setType(literalType, for: literal)
 
       let q = program[e.module].insert(
         ImplicitQualification(site: s), in: p)
@@ -4250,11 +4230,6 @@ public struct Typer {
 
     // Are we selecting a machine type?
     else if let m = MachineType(n.identifier) {
-      return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
-    }
-
-    // Are we selecting a literal type?
-    else if let m = LiteralType(n.identifier) {
       return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
     }
 

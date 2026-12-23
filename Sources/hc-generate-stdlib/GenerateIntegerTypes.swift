@@ -564,12 +564,21 @@ private struct IntegerTypeDefinition {
   }
 
   /// The conformance declarations related to `self`.
+  ///
+  /// Note that conformances to `ExpressibleByIntegerLiteral` are currently unimplemented and
+  /// cannot be exercised at run-time.
   private var conformances: String {
     let minimal =
       """
 
 
-      public given \(declarationName) is ExpressibleByIntegerLiteral { /* built-in */ }
+      public given \(declarationName) is ExpressibleByIntegerLiteral {
+
+        public init(integer_literal literal: IntegerLiteral) {
+          Builtin.trap()
+        }
+
+      }
 
       public given \(declarationName) is Movable {}
       """

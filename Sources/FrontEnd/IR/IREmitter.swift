@@ -38,9 +38,6 @@ internal struct IREmitter {
 
   /// Generates the definitions of synthesized functions.
   internal mutating func implementSynthesizedFunctions() {
-    // TODO: Remove once the standard library compiles.
-    if program[module].isStandardLibrary { return }
-
     for f in program[module].ir.functions.values.indices {
       guard case .synthesized(let d, let a) =  program[module].ir[f].name else { continue }
 
@@ -1816,7 +1813,7 @@ internal struct IREmitter {
       termParameters: signature.termParameters,
       output: signature.output)
 
-    let a = program.anchorForDiagnostics(about: conformance)
+    let a = program.anchor(introducerOf: conformance)
     return program[module].ir.addFunction(
       IRFunction(name: name, anchor: a, signature: signatureWithContext))
   }
@@ -3241,8 +3238,7 @@ internal struct IREmitter {
         // Use memberwise deinitialization for structs and enums, so that one can write a custom
         // deinitializer that does not have to explicitly consume its receiver. In other cases,
         // complain about infinite recursion.
-        let (x, _) = program.types.seenAsBaseTypeApplication(s.type)
-        if program.declaration(whereStructOrEnum: x) == nil {
+        if program.declaration(whereStructOrEnum: s.type) == nil {
           let m = """
             implicit deinitialization of instances of '\(program.show(s.type))' causes infinite \
             recursion in this context
