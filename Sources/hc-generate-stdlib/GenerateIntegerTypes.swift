@@ -581,14 +581,14 @@ private struct IntegerTypeDefinition {
       }
 
       public given \(declarationName) is Movable {}
+
+      public given \(declarationName) is Copyable {}
       """
 
     return switch includedConformances {
     case .all:
       """
       \(minimal)
-
-      public given \(declarationName) is Copyable {}
 
       public given \(declarationName) is Equatable {}
 
@@ -598,6 +598,7 @@ private struct IntegerTypeDefinition {
 
       public given \(declarationName) is Numeric {}
       """
+
     case .minimal:
       minimal
     }
@@ -606,22 +607,17 @@ private struct IntegerTypeDefinition {
 
   /// The definition of the `copy() -> Self` method, unless synthesized.
   var copyDefinition: String? {
-    switch includedConformances {
-    case .all:
-      nil
-    default:
-      """
+    """
 
 
-        /// MARK: Copyable conformance (only needed for dummies, synthesized otherwise)
+      /// MARK: Copyable conformance
 
-        /// Returns a copy of `self`.
-        @inline(always)
-        public fun copy() -> Self {
-          self + .zero()
-        }
-      """
-    }
+      /// Returns a copy of `self`.
+      @inline(always)
+      public fun copy() -> Self {
+        Self.new(value: self.value)
+      }
+    """
   }
 
 }
