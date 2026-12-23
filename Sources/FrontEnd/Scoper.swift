@@ -94,7 +94,6 @@ public struct Scoper {
         enclosingBinding = b
         program.visit(program[b].pattern, calling: &self)
         enclosingBinding = nil
-
         program.visit(program[b].initializer, calling: &self)
         return false
       }

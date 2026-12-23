@@ -17,6 +17,6 @@ extension <T> T {
     let a = A(x: ())
     a.f()
     let y = a.x
-    let _: Void = y // Ensure inferred type is `Void`.
+    let _: Void = y
   }
 }
