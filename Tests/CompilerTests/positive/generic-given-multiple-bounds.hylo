@@ -1,5 +1,8 @@
-// The witnesses satisfying the context bounds of a generic conformance are passed in the order in
-// which the bounds are declared.
+// This test exercises the lowering of functions involving multiple context bounds. Let `f` be a
+// function `P<A> => P<B> => (A, B) -> T`, where `P<A>` and `P<B>` are context (aka implicit)
+// parameters. Its lowered form `f` (before existentialization) will accept the context parameters
+// before the explicit ones, resulting in a function `(P<A>, P<B>, A, B) -> T`. Note that lowering
+// preserves the order of context parameters.
 
 trait P { fun p() -> Int }
 trait Q { fun q() -> Int }
@@ -14,9 +17,7 @@ given Y is Q { fun q() -> Int { 2 } }
 given Z is S { fun s() -> Int { 3 } }
 
 struct Three<A, B, C> {
-  var a: A
-  var b: B
-  var c: C
+  var (a, b, c): {A, B, C}
   memberwise init
 }
 
