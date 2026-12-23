@@ -440,12 +440,19 @@ public struct Program: Sendable {
     case FunctionDeclaration.self:
       return self[castUnchecked(n, to: FunctionDeclaration.self)].is(.static)
     case VariableDeclaration.self:
-      if let b = bindingDeclaration(containing: castUnchecked(n, to: VariableDeclaration.self)) {
-        return self[b].is(.static)
-      } else {
-        return false
-      }
+      return isStatic(castUnchecked(n, to: VariableDeclaration.self))
     default:
+      return false
+    }
+  }
+
+  /// Returns `true` iff `n` declares a static member variable.
+  ///
+  /// - Requires: The module containing `n` is scoped.
+  private func isStatic(_ n: VariableDeclaration.ID) -> Bool {
+    if let b = bindingDeclaration(containing: n) {
+      return self[b].is(.static)
+    } else {
       return false
     }
   }
