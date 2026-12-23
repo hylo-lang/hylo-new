@@ -7,8 +7,7 @@ public fun main() {
     Builtin.trap()
   }
 
-  // TODO: uncomment when precondition gets implemented.
-  // precondition(r == 1)
+  precondition(r == 1)
 
   if false {
     Builtin.trap()
@@ -16,7 +15,5 @@ public fun main() {
     &r = 4
   }
 
-  // TODO: uncomment when precondition gets implemented.
-  // precondition(r == 4)
-
+  precondition(r == 4)
 }

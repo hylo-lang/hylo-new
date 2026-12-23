@@ -24,17 +24,6 @@ struct Point is Deinitializable {
 
 }
 
-// TODO: remove this once standard library compiles.
-extension Int {
-
-  @extern_c_indirect("Int_add_indirect")
-  fun infix+(other: Int) -> Int
-
-  @extern_c_indirect("Int_to_i32_indirect")
-  fun to_i32() -> Int32
-
-}
-
 @extern_c_indirect("set_value_to_3_at_address_indirect")
 fun set_value_to_3(of_byte_at address: Pointer<Never>)
 
@@ -53,5 +42,5 @@ public fun main() -> Int32 {
   set_value_to_3(of_byte_at: pointer)
   let three = get_value(of_byte_at: pointer)
 
-  return (r.x() + r.y() + three).to_i32() // 6 + 4 + 3 == 13
+  return Int32(r.x() + r.y() + three) // 6 + 4 + 3 == 13
 }
