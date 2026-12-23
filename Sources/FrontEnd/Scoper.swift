@@ -42,8 +42,8 @@ public struct Scoper {
     /// The innermost lexical scope currently visited.
     var innermostScope: Int
 
-    /// The binding declarations currently visited, from outermost to innermost.
-    var bindingDeclarationsOnStack: [BindingDeclaration.ID]
+    /// The enclosing binding, present within the children of a binding's pattern.
+    var enclosingBinding: BindingDeclaration.ID?
 
     /// Creates an instance for computing the relationships of `f`.
     init(_ f: Module.SourceContainer) {
@@ -52,7 +52,7 @@ public struct Scoper {
       self.scopeToDeclarations = [:]
       self.variableToBinding = [:]
       self.innermostScope = -1
-      self.bindingDeclarationsOnStack = []
+      self.enclosingBinding = nil
     }
 
     mutating func willEnter(_ n: AnySyntaxIdentity, in program: Program) -> Bool {
@@ -72,13 +72,8 @@ public struct Scoper {
         return false
       }
 
-      switch program.tag(of: n) {
-      case BindingDeclaration.self:
-        bindingDeclarationsOnStack.append(.init(uncheckedFrom: n))
-      case VariableDeclaration.self:
-        variableToBinding[n.offset] = bindingDeclarationsOnStack.last
-      default:
-        break
+      if program.tag(of: n) == VariableDeclaration.self {
+        variableToBinding[n.offset] = enclosingBinding
       }
 
       if let m = program.castToDeclaration(n) {
@@ -94,13 +89,20 @@ public struct Scoper {
         scopeToDeclarations[innermostScope] = []
       }
 
+      // Binding declarations only own variables declared in their pattern, not their initializer.
+      if let b = program.cast(n, to: BindingDeclaration.self) {
+        enclosingBinding = b
+        program.visit(program[b].pattern, calling: &self)
+        enclosingBinding = nil
+        program.visit(program[b].initializer, calling: &self)
+        return false
+      }
+
       return true
     }
 
     mutating func willExit(_ n: AnySyntaxIdentity, in program: Program) {
-      if program.tag(of: n) == BindingDeclaration.self {
-        bindingDeclarationsOnStack.removeLast()
-      } else if program.isScope(n) {
+      if program.isScope(n) {
         innermostScope = syntaxToParent[n.offset]
       }
     }
