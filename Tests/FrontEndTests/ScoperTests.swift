@@ -28,21 +28,21 @@ final class ScoperTests: XCTestCase {
       """)
     p.assignScopes(m)
 
-    func variable(_ n: String) throws -> VariableDeclaration.ID {
-      let v = p.select(from: m, .and(.tag(VariableDeclaration.self), .name(.init(identifier: n))))
-      return try XCTUnwrap(p.cast(XCTUnwrap(v.uniqueElement), to: VariableDeclaration.self))
-    }
+    let p1 = try XCTUnwrap(p.uniqueVariable(in: m, "p1"))
+    let p2 = try XCTUnwrap(p.uniqueVariable(in: m, "p2"))
+    let matched = try XCTUnwrap(p.uniqueVariable(in: m, "matched"))
+    let inner = try XCTUnwrap(p.uniqueVariable(in: m, "inner"))
 
     // Pattern variables belong to their enclosing binding declaration.
-    let outer = try XCTUnwrap(p.bindingDeclaration(containing: variable("p1")))
-    XCTAssertEqual(p.bindingDeclaration(containing: try variable("p2")), outer)
+    let outerBinding = try XCTUnwrap(p.bindingDeclaration(containing: p1))
+    XCTAssertEqual(p.bindingDeclaration(containing: p2), outerBinding)
 
     // Pattern variables in the initializer do not belong to the enclosing binding.
-    XCTAssertNil(p.bindingDeclaration(containing: try variable("matched")))
+    XCTAssertNil(p.bindingDeclaration(containing: matched))
 
     // A nested binding in the initializer owns its own variable, not the outer binding.
-    let inner = try XCTUnwrap(p.bindingDeclaration(containing: variable("inner")))
-    XCTAssertNotEqual(inner, outer)
+    let innerBinding = try XCTUnwrap(p.bindingDeclaration(containing: inner))
+    XCTAssertNotEqual(innerBinding, outerBinding)
   }
 
 }
