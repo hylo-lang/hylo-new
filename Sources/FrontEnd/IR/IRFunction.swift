@@ -774,6 +774,7 @@ public struct IRFunction: Sendable {
 
   /// Substitutes occurrences of `old` with `new` in the successors of `source`, returning `true`
   /// iff `old` was a successor of `source`.
+  @discardableResult
   internal mutating func replaceSuccessor(
     _ old: IRBlock.ID, of source: IRBlock.ID, with new: IRBlock.ID
   ) -> Bool  {

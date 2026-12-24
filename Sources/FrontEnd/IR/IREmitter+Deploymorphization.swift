@@ -270,9 +270,10 @@ extension IREmitter {
         with: IRPlaceCast(source: x, access: old.access, target: t, anchor: old.anchor))
 
       var m: [IRValue: Lifetime] = [:]
+      var g = f.controlFlow()
       f.close(
         IRProject.self, x.register!,
-        computingLivenessWith: f.controlFlow(),
+        computingLivenessWith: &g,
         memoizingLifetimesInto: &m)
     }
   }
