@@ -407,8 +407,8 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: AnyInstructionIdentity, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -420,6 +420,8 @@ extension Program {
       return incorporate(cast(IRBranch.self), dominatedBy: p, in: &ctx)
     case IRConditionalBranch.self:
       return incorporate(cast(IRConditionalBranch.self), dominatedBy: p, in: &ctx)
+    case IRProject.self:
+      return incorporate(cast(IRProject.self), dominatedBy: p.boundary, in: &ctx)
     case IRProject.End.self:
       return incorporate(cast(IRProject.End.self), dominatedBy: p, in: &ctx)
     case IRReturn.self:
@@ -431,8 +433,8 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: IRBranch.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -443,8 +445,8 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: IRConditionalBranch.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -457,8 +459,8 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
-  /// in the slide or plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// slide or plateau dominated by `p`.
   private func incorporate(
     _ i: IRProject.End.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -502,8 +504,8 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private func incorporate(
     _ i: IRReturn.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext

@@ -704,14 +704,19 @@ extension Program {
   /// Generates the LLVM IR corresponding to `i`.
   ///
   /// Code dominated by `i` is compiled into a different function that is passed as a callback to
-  /// the subscript. The call to this subscript returns the identifier of the basic block to which
-  /// control flow should be transferred, if any.
+  /// the subscript. The latter returns the identifier of the basic block to which control flow
+  /// should be transferred, if any.
   ///
-  /// This method extends `ctx.factoredOut` with the basic blocks that have been compiled into the
+  /// If `i` is part of a plateau or slide, then `regionBoundary` is the instruction at the start
+  /// of the corresponding region. In that case, it serves to identify the basic blocks that have
+  /// been incorporated in the function passing the region as a callback.
+  ///
+  /// The method extends `ctx.factoredOut` with the basic blocks that have been compiled into the
   /// callback. These basic blocks cannot have been visited yet, since they are dominated by `i`.
   /// They shall not be incorporated into the function being compiled.
   internal mutating func incorporate(
-    _ i: IRProject.ID, in ctx: inout FunctionGenerationContext
+    _ i: IRProject.ID, dominatedBy regionBoundary: AnyInstructionIdentity? = nil,
+    in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
 
@@ -729,6 +734,9 @@ extension Program {
       }
     }
 
+    // Determine the basic block at the root of the region in which `i` is being incorporated.
+    let regionEntry = regionBoundary.map(ctx.ir.block(defining:)) ?? ctx.ir.entry!
+
     switch s.callee {
     case .function(let n, _):
       let f = demandFunction(named: n, in: &ctx.module)
@@ -739,15 +747,19 @@ extension Program {
       // Compute the branches of a switch terminator redirecting control-flow.
       let after = ctx.module.llvm.insertCall(f.value, on: x, at: ctx.insertionPoint!)
       let i32 = ctx.module.llvm.i32
+
+      let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
       let cases = successors.elements.map { (b: IRBlock.ID) -> SwiftyLLVM.Module.SwitchCase in
-        let n = i32.unsafe[].constant(b.rawValue).v
-        let b = ctx.demandBasicBlock(b)
-        return (n, b)
+        let label = i32.unsafe[].constant(b.rawValue).v
+        if ctx.dominance.dominates(regionEntry, b) {
+          return (label, ctx.demandBasicBlock(b))
+        } else {
+          return (label, done)
+        }
       }
 
       // If none of the blocks covered by the plateau has a successor, we can assume the plateau
       // always returns 0 and there is no need for conditional branching.
-      let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
       if cases.isEmpty {
         ctx.module.llvm.insertBr(to: done, at: ctx.insertionPoint!)
       } else {
