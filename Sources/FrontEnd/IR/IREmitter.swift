@@ -36,6 +36,8 @@ internal struct IREmitter {
     }
   }
 
+  // MARK: Synthesized implementations
+
   /// Generates the definitions of synthesized functions.
   internal mutating func implementSynthesizedFunctions() {
     for f in program[module].ir.functions.values.indices {
@@ -174,7 +176,16 @@ internal struct IREmitter {
     }
   }
 
-  /// Returns `true` iff `n` identifies a synthesized implementation of a trait requirement for a
+  /// Returns `true` iff `n` names a synthesized implementation of a trait requirement.
+  private func isSynthesizedImplementation(_ n: IRFunction.Name) -> Bool {
+    if case .synthesized(let r, _) = currentFunction.name {
+      return program.isRequirement(r)
+    } else {
+      return false
+    }
+  }
+
+  /// Returns `true` iff `n` names a synthesized implementation of a trait requirement for a
   /// built-in tuple conformance.
   ///
   /// The result is `false` unless `n` is equal to `.synthesized(_, a)`, where `a` maps the `Self`
@@ -1807,7 +1818,7 @@ internal struct IREmitter {
       tp.genericParameters(requirement) + us
     }
 
-    let signature = prototype(functionOrConformance: requirement)
+    let signature = prototype(function: requirement, usedMutably: false)
     let signatureWithContext = IRFunction.Signature(
       typeParameters: ts,
       termParameters: signature.termParameters,
@@ -3523,6 +3534,7 @@ internal struct IREmitter {
       let x0 = _access([.sink], from: source)
       let x1 = _access([.set], from: target)
       _memory_copy(x0, to: x1)
+      _assume_state(x0, initialized: false)
       _end(IRAccess.self, openedBy: x1)
       _end(IRAccess.self, openedBy: x0)
       return
@@ -3613,6 +3625,19 @@ internal struct IREmitter {
     }
   }
 
+  /// Generates IR performing copying the bytes of `source` to `target`.
+  ///
+  /// - Requires: `source` is trivially copyable.
+  private mutating func _emitTrivialCopy(
+    _ source: IRValue, to target: IRValue
+  ) {
+    let x0 = _access([.let], from: source)
+    let x1 = _access([.set], from: target)
+    _memory_copy(x0, to: x1)
+    _end(IRAccess.self, openedBy: x1)
+    _end(IRAccess.self, openedBy: x0)
+  }
+
   /// Generates IR copying each individual part of `source` to its corresponding place in `target`.
   private mutating func _emitCopyParts(
     _ source: TypedIRValue<Tuple.ID>, to target: IRValue
@@ -3629,6 +3654,12 @@ internal struct IREmitter {
     _ source: IRValue, to target: IRValue, instanceOf d: StructDeclaration.ID,
     instantiatedWith a: TypeArguments
   ) {
+    // Are we synthesizing the copy operator of an integer type?
+    if program.isStandardLibraryIntegerDeclaration(d) {
+      _emitTrivialCopy(source, to: target)
+      return
+    }
+
     var isEmpty = true
     program.forEachStoredProperty(of: d) { (member, _) in
       isEmpty = false

@@ -545,7 +545,7 @@ private struct IntegerTypeDefinition {
           return .new(value: \
     Builtin.\(signedness.abbreviated)div_\(builtinType)(self.value, other.value))
         }
-      }\(copyDefinition ?? "")
+      }
 
     }\(conformances)
 
@@ -603,21 +603,6 @@ private struct IntegerTypeDefinition {
       minimal
     }
 
-  }
-
-  /// The definition of the `copy() -> Self` method, unless synthesized.
-  var copyDefinition: String? {
-    """
-
-
-      /// MARK: Copyable conformance
-
-      /// Returns a copy of `self`.
-      @inline(always)
-      public fun copy() -> Self {
-        Self.new(value: self.value)
-      }
-    """
   }
 
 }

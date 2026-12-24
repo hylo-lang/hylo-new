@@ -451,7 +451,7 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRMemoryCopy.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    consume(place: s.source, with: i.erased, in: f)
+    checkInitialized(place: s.source, in: f, at: program.span(s.anchor))
     initialize(place: s.target, in: f)
     return f.instruction(after: i.erased)
   }
