@@ -158,14 +158,14 @@ extension IRFunction {
     // al.'s "Computing Liveness Sets for SSA-Form Programs".
 
     // Find all blocks in which the operand is being used.
-    var occurrences = uses[operand, default: []].reduce(into: Set<IRBlock.ID>()) { (bs, use) in
+    var occurrences = uses[operand, default: []].reduce(into: IRBlockSet()) { (bs, use) in
       bs.insert(block(defining: use.user))
     }
 
     // Propagate liveness starting from the blocks in which the operand is being used.
     var approximation: SortedDictionary<IRBlock.ID, (liveIn: Bool, liveOut: Bool)> = [:]
     while true {
-      guard let occurrence = occurrences.popFirst() else { break }
+      guard let occurrence = occurrences.popLast() else { break }
 
       // `occurrence` is the defining block.
       if b == occurrence { continue }
