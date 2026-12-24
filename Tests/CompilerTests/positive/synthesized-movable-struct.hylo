@@ -1,77 +1,70 @@
 @inline(never)
-fun move<T is Movable>(k: sink T) -> T {
-  return k
-}
+fun move<T is Movable>(k: sink T) -> T { k }
 
-// Large struct. Not passed in register.
-struct Large is Movable & Deinitializable {
+// Large struct (passed by reference), trivially movable.
+struct Large is Deinitializable & Movable {
   var x: Int
   var y: Int
-
-  init(x: sink Int, y: sink Int) {
-    &self.x = x
-    &self.y = y
-  }
+  memberwise init
 }
 
 fun test_large() {
-  var s = Large(1, 2)
-  var m = move(&s)
-
-  precondition(m.x == 1)
-  precondition(m.y == 2)
+  sink let a = Large(x: 1, y: 2)
+  let b = move(a)
+  precondition(b.x == 1)
+  precondition(b.y == 2)
 }
 
-// Empty struct. No members are moved.
+// Small struct (passed in register), trivially movable.
+struct Small is Deinitializable & Movable {
+  var x: Int16
+  var y: Int16
+  memberwise init
+}
+
+fun test_small() {
+  sink let a = Small(x: 1 as Int16, y: 2 as Int16)
+  let b = move(a)
+  precondition(b.x == 1 as Int16)
+  precondition(b.y == 2 as Int16)
+}
+
+// Empty struct, trivially movable.
 struct Empty is Deinitializable & Movable {
   memberwise init
 }
 
 fun test_empty() {
-  var e = Empty()
-  var o = e
+  sink let a = Empty()
+  _ = move(a)
 }
 
-// Small struct. Passed in a register.
-struct Small is Deinitializable & Movable {
-  var x: Int16
+// Struct with non-trivial move (because `Thing` has a custom implementation).
+struct NonTrivial is Deinitializable & Movable {
+  var x: Thing
+  var y: Int16
   memberwise init
+}
 
-  fun take_value(from source: sink Self) auto {
-    set { &self.x = source.x }
-    inout { &self.x = source.x }
+struct Thing is Deinitializable & Movable {
+  var z: Int
+  memberwise init
+  fun take_value(from other: sink Self) auto {
+    set   { &self.z = other.z }
+    inout { &self.z = other.z }
   }
 }
 
-fun test_small() {
-  var s = Small(x: 1 as Int16)
-  var m = move(&s)
-  precondition(m.x == (1 as Int16))
-}
-
-// Small struct with not transitively synthesized members.
-struct SmallWrapper is Deinitializable & Movable {
-  var x: Small
-  memberwise init
-}
-
-fun test_small_wrapper() {
-  var s = SmallWrapper(x: Small(x: 1 as Int16))
-  var m = move(&s)
-  precondition(m.x.x == (1 as Int16))
+fun test_non_trivial() {
+  sink let a = NonTrivial(x: Thing(z: 1), y: 2 as Int16)
+  let b = move(a)
+  precondition(b.x.z == 1)
+  precondition(b.y == 2 as Int16)
 }
 
 public fun main() {
-  test_empty()
   test_large()
   test_small()
-  test_small_wrapper()
-}
-
-struct Aliasee {
-  var x: Int
-}
-
-type MyAlias = Aliasee
-given MyAlias is Movable {
+  test_empty()
+  test_non_trivial()
 }

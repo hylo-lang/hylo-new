@@ -18,11 +18,6 @@ extension Int {
     return if excess == 0 { self.copy() } else { self - excess + a }
   }
 
-  @inline(always)
-  public fun copy() -> Int {
-    .new(value: self.value)
-  }
-
 }
 
 /// The header of the structure representing information stored in all type witnesses.

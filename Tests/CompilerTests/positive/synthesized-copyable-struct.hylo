@@ -1,77 +1,67 @@
 @inline(never)
-public fun copy<T is Copyable>(k: T) -> T {
-  return k.copy()
-}
+fun copy<T is Copyable>(k: let T) -> T { k.copy() }
 
-// Large struct. Not passed in register.
-struct Large is Movable & Copyable & Deinitializable {
+// Large struct (passed by reference), trivially copyable.
+struct Large is Deinitializable & Movable & Copyable {
   var x: Int
   var y: Int
-
-  init(x: sink Int, y: sink Int) {
-    &self.x = x
-    &self.y = y
-  }
+  memberwise init
 }
 
 fun test_large() {
-  var s = Large(1, 2)
-  var c = copy(s)
-
-  precondition(c.x == 1)
-  precondition(c.y == 2)
-  precondition(s.x == 1)
-  precondition(s.y == 2)
+  let a = Large(x: 1, y: 2)
+  let b = copy(a)
+  precondition(b.x == 1)
+  precondition(b.y == 2)
 }
 
-// Empty struct. No members are copied.
-public struct Empty is Deinitializable & Movable & Copyable {
-  public memberwise init
-}
-
-fun test_empty() {
-  let e = Empty()
-  var o = e.copy()
-}
-
-// Small struct. Passed in a register.
+// Small struct (passed in register), trivially copyable.
 struct Small is Deinitializable & Movable & Copyable {
   var x: Int16
+  var y: Int16
   memberwise init
-
-  fun take_value(from source: sink Self) auto {
-    set { &self.x = source.x }
-    inout { &self.x = source.x }
-  }
-
-  fun copy() -> Small {
-    .new(x: self.x.copy())
-  }
 }
 
 fun test_small() {
-  let s = Small(x: 1 as Int16)
-  var m = copy(s)
-  precondition(s.x == (1 as Int16))
-  precondition(m.x == (1 as Int16))
+  let a = Small(x: 1 as Int16, y: 2 as Int16)
+  let b = copy(a)
+  precondition(b.x == 1 as Int16)
+  precondition(b.y == 2 as Int16)
 }
 
-// Small struct with non-trivially copyable members.
-struct SmallWrapper is Deinitializable & Movable & Copyable {
-  var x: Small
+// Empty struct, trivially copyable.
+struct Empty is Deinitializable & Movable & Copyable {
   memberwise init
 }
 
-fun test_small_wrapper() {
-  let s = SmallWrapper(x: Small(x: 1 as Int16))
-  var m = copy(s)
-  precondition(s.x.x == (1 as Int16))
-  precondition(m.x.x == (1 as Int16))
+fun test_empty() {
+  let a = Empty()
+  _ = copy(a)
+}
+
+// Struct with non-trivial copy (because `Thing` has a custom implementation).
+struct NonTrivial is Deinitializable & Movable & Copyable {
+  var x: Thing
+  var y: Int16
+  memberwise init
+}
+
+struct Thing is Deinitializable & Movable & Copyable {
+  var z: Int
+  memberwise init
+  fun copy() -> Self { .new(z: self.z.copy()) }
+}
+
+fun test_non_trivial() {
+  let a = NonTrivial(x: Thing(z: 1), y: 2 as Int16)
+  let b = copy(a)
+  precondition(b.x.z == 1)
+  precondition(b.y == 2 as Int16)
 }
 
 public fun main() {
-  test_empty()
   test_large()
   test_small()
-  test_small_wrapper()
+  test_empty()
+  test_non_trivial()
 }

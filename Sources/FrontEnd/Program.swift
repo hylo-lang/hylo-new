@@ -616,6 +616,15 @@ public struct Program: Sendable {
       || self[n].arguments.contains(where: { (a) in isMarkedForMutation(a.value) })
   }
 
+  /// Returns `true` iff `d` is the declaration of an integer type in the standard library.
+  ///
+  /// - Requires: The standard library must have been loaded but may not be typed yet.
+  public func isStandardLibraryIntegerDeclaration(_ d: StructDeclaration.ID) -> Bool {
+    StandardLibraryEntity.allIntegerTypes.contains { (e) in
+      d == standardLibraryDeclaration(e)
+    }
+  }
+
   /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
   /// conformances of its parts.
   public func isStructurallySynthesizable(conformanceTo concept: TraitDeclaration.ID) -> Bool {
