@@ -1,7 +1,5 @@
 @inline(never)
-public fun copy<T is Copyable>(k: let T) -> T {
-  return k.copy()
-}
+fun copy<T is Copyable>(k: let T) -> T { k.copy() }
 
 public fun main() {
   var k = copy(())
