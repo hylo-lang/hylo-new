@@ -2036,16 +2036,6 @@ extension Program {
       ?? fatalError("corrupt standard library: '\(n.rawValue)' is missing")
   }
 
-  /// Returns the declaration of the given standard library assuming it is represented by `T`.
-  ///
-  /// The source files of the standard library must have been loaded but the module many not
-  /// necessarily be type checked already.
-  public func standardLibraryDeclaration<T: Declaration>(
-    _ n: StandardLibraryEntity, as: T.Type
-  ) -> T.ID {
-    castUnchecked(standardLibraryDeclaration(n), to: T.self)
-  }
-
   /// The standard library declaration of `Movable.take_value`'s variant corresponding to `k`.
   public func movableTakeValue(access k: AccessEffect) -> DeclarationIdentity {
     switch k {
