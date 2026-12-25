@@ -238,21 +238,13 @@ extension IREmitter {
     _ semantics: AccessEffect, _ source: IRValue, to target: IRValue,
     instanceOf d: StructDeclaration.ID, instantiatedWith a: TypeArguments
   ) {
-    var isEmpty = true
+    // We can assume that `source` is not an empty struct because empty types conform trivially.
     program.forEachStoredProperty(of: d) { (m, _) in
       let t = program.dealiasedType(assignedTo: m, assuming: RemoteType.self)
       let u = program.types.substitute(a, in: program.types[t].projectee)
       let s = _property(DeclarationIdentity(m), of: source, as: u)
       let d = _property(DeclarationIdentity(m), of: target, as: u)
       _emitMove(semantics, s, to: d)
-      isEmpty = false
-    }
-
-    if isEmpty {
-      _assume_state(source, initialized: false)
-      if semantics == .set {
-        _assume_state(target, initialized: true)
-      }
     }
   }
 
@@ -329,24 +321,13 @@ extension IREmitter {
     _ source: IRValue, to target: IRValue, instanceOf d: StructDeclaration.ID,
     instantiatedWith a: TypeArguments
   ) {
-    // Are we synthesizing the copy operator of an integer type?
-    if program.isStandardLibraryIntegerDeclaration(d) {
-      _emitTrivialCopy(source, to: target)
-      return
-    }
-
-    var isEmpty = true
+    // We can assume that `source` is not an empty struct because empty types conform trivially.
     program.forEachStoredProperty(of: d) { (m, _) in
       let t = program.dealiasedType(assignedTo: m, assuming: RemoteType.self)
       let u = program.types.substitute(a, in: program.types[t].projectee)
       let s = _property(DeclarationIdentity(m), of: source, as: u)
       let d = _property(DeclarationIdentity(m), of: target, as: u)
       _emitCopy(s, to: d)
-      isEmpty = false
-    }
-
-    if isEmpty {
-      _assume_state(target, initialized: true)
     }
   }
 
@@ -549,18 +530,6 @@ extension IREmitter {
 
       me._return()
     }
-  }
-
-  /// Returns a witness of the conformance of `t` to `p`.
-  ///
-  /// - Requires: `self.currentFunction` is a synthesized implementation of a trait requirement for
-  ///   a built-in conformance and `t` is a type parameter of that implementation.
-  private mutating func builtinTupleConformanceArgument(
-    witnessing t: AnyTypeIdentity, is p: Program.StandardLibraryEntity
-  ) -> IRValue {
-    let i = currentFunction.signature.typeParameters.firstIndex(where: { (p) in p == t })!
-    let w = program.typeOfWitness(of: t, is: p)
-    return _witness_table_capture(i, of: .parameter(0), as: w)
   }
 
   /// Returns a table mapping each type parameter `self.currentFunction` to a witness of its
