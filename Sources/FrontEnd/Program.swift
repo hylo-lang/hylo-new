@@ -534,6 +534,18 @@ public struct Program: Sendable {
     !isExposed(d)
   }
 
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: ConformanceDeclaration.ID) -> Bool {
+    if self[d].isAdjunct {
+      let p = castToDeclaration(parent(containing: d).node!)!
+      return isPrivate(p)
+    } else if let p = parent(containing: d, as: TraitDeclaration.self) {
+      return isPrivate(p)
+    } else {
+      return !isExposed(d)
+    }
+  }
+
   /// Returns `true` iff `f` will not appear in the ABI of its module.
   public func isPrivate(_ f: IRFunction.Name) -> Bool {
     switch f {
