@@ -507,46 +507,46 @@ public struct Program: Sendable {
     }
   }
 
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate(_ d: DeclarationIdentity, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: DeclarationIdentity) -> Bool {
     switch tag(of: d) {
     case BindingDeclaration.self:
-      return isPrivate(castUnchecked(d, to: BindingDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: BindingDeclaration.self))
     case ConformanceDeclaration.self:
-      return isPrivate(castUnchecked(d, to: ConformanceDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: ConformanceDeclaration.self))
     case EnumDeclaration.self:
-      return isPrivate(castUnchecked(d, to: EnumDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: EnumDeclaration.self))
     case FunctionDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self))
     case FunctionBundleDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self))
     case VariantDeclaration.self:
-      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!, in: m)
+      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!)
     case StructDeclaration.self:
-      return isPrivate(castUnchecked(d, to: StructDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: StructDeclaration.self))
     default:
       return false
     }
   }
 
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID, in m: Module.ID) -> Bool {
-    (d.module == m) && !isExposed(d)
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
+    !isExposed(d)
   }
 
-  /// Returns `true` iff `f` will not appear in the ABI of `m`.
-  public func isPrivate(_ f: IRFunction.Name, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `f` will not appear in the ABI of its module.
+  public func isPrivate(_ f: IRFunction.Name) -> Bool {
     switch f {
     case .lowered(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .initializer(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .synthesized(let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .implementation(_, let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .existentialized(let g):
-      return isPrivate(g, in: m)
+      return isPrivate(g)
     case .typeWitnessConstructor, .applied, .slide, .plateau:
       return true
     }
