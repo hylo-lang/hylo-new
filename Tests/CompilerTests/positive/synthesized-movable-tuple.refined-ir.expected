@@ -1,0 +1,308 @@
+fun $synthesized[Movable.take_value.take_value@set for Self: Void](let %p0: Movable<Self>, set %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink Void
+  %r1 = place_cast %p1 as set Void
+  %r2 = access [sink] %r0
+  %r3 = assume_state %r2 uninitialized
+  %r4 = end %r2
+  %r12 = end %r0
+  %r5 = access [set] %r1
+  %r6 = assume_state %r5 initialized
+  %r7 = end %r5
+  %r13 = end %r1
+  %r8 = access [set] %p3
+  %r9 = assume_state %r8 initialized
+  %r10 = end %r8
+  %r11 = return
+}
+
+fun $synthesized[Movable.take_value.take_value@inout for Self: Void](let %p0: Movable<Self>, inout %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink Void
+  %r1 = place_cast %p1 as inout Void
+  %r2 = access [sink] %r0
+  %r3 = assume_state %r2 uninitialized
+  %r4 = end %r2
+  %r12 = end %r0
+  %r14 = access [sink] %r1
+  %r15 = assume_state %r14 uninitialized
+  %r16 = end %r14
+  %r5 = access [set] %r1
+  %r6 = assume_state %r5 initialized
+  %r7 = end %r5
+  %r13 = end %r1
+  %r8 = access [set] %p3
+  %r9 = assume_state %r8 initialized
+  %r10 = end %r8
+  %r11 = return
+}
+
+fun $synthesized[Movable.take_value.take_value@set for Self: T0[2]]<T0>(let %p0: Movable<Self>, set %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink T0[2]
+  %r1 = place_cast %p1 as set T0[2]
+  %r2 = witness_table_capture %p0 at 0 as Movable<T0>
+  %r3 = subfield %r0 at 0 as T0
+  %r4 = subfield %r1 at 0 as T0
+  %r5 = implementation "take_value@set" in %r2 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r6 = access [let] %r5
+  %r7 = alloca Void, #preferred
+  %r8 = access [let] %r2
+  %r9 = access [set] %r4
+  %r10 = access [sink] %r3
+  %r11 = access [set] %r7
+  %r12 = apply %r6(%r8, %r9, %r10) => %r11
+  %r13 = end %r11
+  %r14 = end %r10
+  %r15 = end %r9
+  %r16 = end %r8
+  %r17 = end %r6
+  %r18 = subfield %r0 at 1 as T0
+  %r19 = subfield %r1 at 1 as T0
+  %r20 = implementation "take_value@set" in %r2 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r21 = access [let] %r20
+  %r22 = alloca Void, #preferred
+  %r23 = access [let] %r2
+  %r24 = access [set] %r19
+  %r25 = access [sink] %r18
+  %r26 = access [set] %r22
+  %r27 = apply %r21(%r23, %r24, %r25) => %r26
+  %r28 = end %r26
+  %r29 = end %r25
+  %r37 = end %r0
+  %r30 = end %r24
+  %r38 = end %r1
+  %r31 = end %r23
+  %r32 = end %r21
+  %r33 = access [set] %p3
+  %r34 = assume_state %r33 initialized
+  %r35 = end %r33
+  %r39 = access [sink] %r7
+  %r40 = assume_state %r39 uninitialized
+  %r41 = end %r39
+  %r42 = access [sink] %r22
+  %r43 = assume_state %r42 uninitialized
+  %r44 = end %r42
+  %r36 = return
+}
+
+fun $synthesized[Movable.take_value.take_value@inout for Self: T0[2]]<T0>(let %p0: Movable<Self>, inout %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink T0[2]
+  %r1 = place_cast %p1 as inout T0[2]
+  %r2 = witness_table_capture %p0 at 0 as Movable<T0>
+  %r3 = subfield %r0 at 0 as T0
+  %r4 = subfield %r1 at 0 as T0
+  %r5 = implementation "take_value@inout" in %r2 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r6 = access [let] %r5
+  %r7 = alloca Void, #preferred
+  %r8 = access [let] %r2
+  %r9 = access [inout] %r4
+  %r10 = access [sink] %r3
+  %r11 = access [set] %r7
+  %r12 = apply %r6(%r8, %r9, %r10) => %r11
+  %r13 = end %r11
+  %r14 = end %r10
+  %r15 = end %r9
+  %r16 = end %r8
+  %r17 = end %r6
+  %r18 = subfield %r0 at 1 as T0
+  %r19 = subfield %r1 at 1 as T0
+  %r20 = implementation "take_value@inout" in %r2 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r21 = access [let] %r20
+  %r22 = alloca Void, #preferred
+  %r23 = access [let] %r2
+  %r24 = access [inout] %r19
+  %r25 = access [sink] %r18
+  %r26 = access [set] %r22
+  %r27 = apply %r21(%r23, %r24, %r25) => %r26
+  %r28 = end %r26
+  %r29 = end %r25
+  %r37 = end %r0
+  %r30 = end %r24
+  %r38 = end %r1
+  %r31 = end %r23
+  %r32 = end %r21
+  %r33 = access [set] %p3
+  %r34 = assume_state %r33 initialized
+  %r35 = end %r33
+  %r39 = access [sink] %r7
+  %r40 = assume_state %r39 uninitialized
+  %r41 = end %r39
+  %r42 = access [sink] %r22
+  %r43 = assume_state %r42 uninitialized
+  %r44 = end %r42
+  %r36 = return
+}
+
+fun $synthesized[Movable.take_value.take_value@set for Self: {T0, T1, T0, T1}]<T0, T1>(let %p0: Movable<Self>, set %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink {T0, T1, T0, T1}
+  %r1 = place_cast %p1 as set {T0, T1, T0, T1}
+  %r2 = witness_table_capture %p0 at 0 as Movable<T0>
+  %r3 = witness_table_capture %p0 at 1 as Movable<T1>
+  %r4 = subfield %r0 at 0 as T0
+  %r5 = subfield %r1 at 0 as T0
+  %r6 = implementation "take_value@set" in %r2 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r7 = access [let] %r6
+  %r8 = alloca Void, #preferred
+  %r9 = access [let] %r2
+  %r10 = access [set] %r5
+  %r11 = access [sink] %r4
+  %r12 = access [set] %r8
+  %r13 = apply %r7(%r9, %r10, %r11) => %r12
+  %r14 = end %r12
+  %r15 = end %r11
+  %r16 = end %r10
+  %r17 = end %r9
+  %r18 = end %r7
+  %r19 = subfield %r0 at 1 as T1
+  %r20 = subfield %r1 at 1 as T1
+  %r21 = implementation "take_value@set" in %r3 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r22 = access [let] %r21
+  %r23 = alloca Void, #preferred
+  %r24 = access [let] %r3
+  %r25 = access [set] %r20
+  %r26 = access [sink] %r19
+  %r27 = access [set] %r23
+  %r28 = apply %r22(%r24, %r25, %r26) => %r27
+  %r29 = end %r27
+  %r30 = end %r26
+  %r31 = end %r25
+  %r32 = end %r24
+  %r33 = end %r22
+  %r34 = subfield %r0 at 2 as T0
+  %r35 = subfield %r1 at 2 as T0
+  %r36 = implementation "take_value@set" in %r2 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r37 = access [let] %r36
+  %r38 = alloca Void, #preferred
+  %r39 = access [let] %r2
+  %r40 = access [set] %r35
+  %r41 = access [sink] %r34
+  %r42 = access [set] %r38
+  %r43 = apply %r37(%r39, %r40, %r41) => %r42
+  %r44 = end %r42
+  %r45 = end %r41
+  %r46 = end %r40
+  %r47 = end %r39
+  %r48 = end %r37
+  %r49 = subfield %r0 at 3 as T1
+  %r50 = subfield %r1 at 3 as T1
+  %r51 = implementation "take_value@set" in %r3 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r52 = access [let] %r51
+  %r53 = alloca Void, #preferred
+  %r54 = access [let] %r3
+  %r55 = access [set] %r50
+  %r56 = access [sink] %r49
+  %r57 = access [set] %r53
+  %r58 = apply %r52(%r54, %r55, %r56) => %r57
+  %r59 = end %r57
+  %r60 = end %r56
+  %r68 = end %r0
+  %r61 = end %r55
+  %r69 = end %r1
+  %r62 = end %r54
+  %r63 = end %r52
+  %r64 = access [set] %p3
+  %r65 = assume_state %r64 initialized
+  %r66 = end %r64
+  %r70 = access [sink] %r8
+  %r71 = assume_state %r70 uninitialized
+  %r72 = end %r70
+  %r73 = access [sink] %r23
+  %r74 = assume_state %r73 uninitialized
+  %r75 = end %r73
+  %r76 = access [sink] %r38
+  %r77 = assume_state %r76 uninitialized
+  %r78 = end %r76
+  %r79 = access [sink] %r53
+  %r80 = assume_state %r79 uninitialized
+  %r81 = end %r79
+  %r67 = return
+}
+
+fun $synthesized[Movable.take_value.take_value@inout for Self: {T0, T1, T0, T1}]<T0, T1>(let %p0: Movable<Self>, inout %p1: Self, sink %p2: Self, set %p3: Void) {
+%b0:
+  %r0 = place_cast %p2 as sink {T0, T1, T0, T1}
+  %r1 = place_cast %p1 as inout {T0, T1, T0, T1}
+  %r2 = witness_table_capture %p0 at 0 as Movable<T0>
+  %r3 = witness_table_capture %p0 at 1 as Movable<T1>
+  %r4 = subfield %r0 at 0 as T0
+  %r5 = subfield %r1 at 0 as T0
+  %r6 = implementation "take_value@inout" in %r2 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r7 = access [let] %r6
+  %r8 = alloca Void, #preferred
+  %r9 = access [let] %r2
+  %r10 = access [inout] %r5
+  %r11 = access [sink] %r4
+  %r12 = access [set] %r8
+  %r13 = apply %r7(%r9, %r10, %r11) => %r12
+  %r14 = end %r12
+  %r15 = end %r11
+  %r16 = end %r10
+  %r17 = end %r9
+  %r18 = end %r7
+  %r19 = subfield %r0 at 1 as T1
+  %r20 = subfield %r1 at 1 as T1
+  %r21 = implementation "take_value@inout" in %r3 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r22 = access [let] %r21
+  %r23 = alloca Void, #preferred
+  %r24 = access [let] %r3
+  %r25 = access [inout] %r20
+  %r26 = access [sink] %r19
+  %r27 = access [set] %r23
+  %r28 = apply %r22(%r24, %r25, %r26) => %r27
+  %r29 = end %r27
+  %r30 = end %r26
+  %r31 = end %r25
+  %r32 = end %r24
+  %r33 = end %r22
+  %r34 = subfield %r0 at 2 as T0
+  %r35 = subfield %r1 at 2 as T0
+  %r36 = implementation "take_value@inout" in %r2 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r37 = access [let] %r36
+  %r38 = alloca Void, #preferred
+  %r39 = access [let] %r2
+  %r40 = access [inout] %r35
+  %r41 = access [sink] %r34
+  %r42 = access [set] %r38
+  %r43 = apply %r37(%r39, %r40, %r41) => %r42
+  %r44 = end %r42
+  %r45 = end %r41
+  %r46 = end %r40
+  %r47 = end %r39
+  %r48 = end %r37
+  %r49 = subfield %r0 at 3 as T1
+  %r50 = subfield %r1 at 3 as T1
+  %r51 = implementation "take_value@inout" in %r3 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r52 = access [let] %r51
+  %r53 = alloca Void, #preferred
+  %r54 = access [let] %r3
+  %r55 = access [inout] %r50
+  %r56 = access [sink] %r49
+  %r57 = access [set] %r53
+  %r58 = apply %r52(%r54, %r55, %r56) => %r57
+  %r59 = end %r57
+  %r60 = end %r56
+  %r68 = end %r0
+  %r61 = end %r55
+  %r69 = end %r1
+  %r62 = end %r54
+  %r63 = end %r52
+  %r64 = access [set] %p3
+  %r65 = assume_state %r64 initialized
+  %r66 = end %r64
+  %r70 = access [sink] %r8
+  %r71 = assume_state %r70 uninitialized
+  %r72 = end %r70
+  %r73 = access [sink] %r23
+  %r74 = assume_state %r73 uninitialized
+  %r75 = end %r73
+  %r76 = access [sink] %r38
+  %r77 = assume_state %r76 uninitialized
+  %r78 = end %r76
+  %r79 = access [sink] %r53
+  %r80 = assume_state %r79 uninitialized
+  %r81 = end %r79
+  %r67 = return
+}
