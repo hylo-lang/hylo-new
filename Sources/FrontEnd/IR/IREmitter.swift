@@ -1436,8 +1436,10 @@ internal struct IREmitter {
   private mutating func lower(call e: Call.ID, output target: IRValue) -> IRValue {
     // Compute the value of the callee, which may be a function or subscript.
     let f = loweredCallee(program[e].callee, appliedBy: e, writingResultTo: target)
-    let callee = f.typeArguments.isEmpty
-    ? f.value : lowering(program[e].callee, { $0._type_apply(f.value, to: f.typeArguments) })
+    let callee =
+      f.typeArguments.isEmpty
+      ? f.value
+      : lowering(program[e].callee, { $0._type_apply(f.value, to: f.typeArguments) })
 
     // There's at least one operand per argument, more if the callee accepts using parameters.
     var arguments = f.arguments
@@ -1672,9 +1674,9 @@ internal struct IREmitter {
     for conformance: ConformanceDeclaration.ID, _ arguments: TypeArguments
   ) -> IRFunction.ID {
     let name: IRFunction.Name =
-    isSynthesized
-    ? .synthesized(requirement, arguments)
-    : .implementation(requirement, conformance, arguments)
+      isSynthesized
+      ? .synthesized(requirement, arguments)
+      : .implementation(requirement, conformance, arguments)
 
     // Did we already declare the function?
     if let i = program[module].ir.functions.index(forKey: name) { return i }
@@ -2231,7 +2233,7 @@ internal struct IREmitter {
     guard
       let s = program.cast(scrutinee, to: TupleLiteral.self),
       program[s].elements.count == program[pattern].elements.count
-        else {
+    else {
       return visitor(&self, .init(pattern), scrutinee, path)
     }
 
@@ -2578,10 +2580,8 @@ internal struct IREmitter {
     if arguments.isEmpty { return callee }
 
     // The callee must have a universal type.
-    guard
-      let t = currentFunction.result(of: callee),
-      let u = program.types.cast(t.type, to: UniversalType.self)
-        else { badOperand() }
+    let t = currentFunction.result(of: callee)!
+    let u = program.types.cast(t.type, to: UniversalType.self)!
 
     // Compute the type substitution.
     let a = program.types.dealiased(arguments)
