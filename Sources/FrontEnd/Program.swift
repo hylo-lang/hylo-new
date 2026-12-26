@@ -498,12 +498,10 @@ public struct Program: Sendable {
 
   /// Returns `true` iff `n` delineates a public scope.
   public func isPublic<T: SyntaxIdentity>(_ n: T) -> Bool {
-    if tag(of: n) == ExtensionDeclaration.self {
-      return true
-    } else if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
+    if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
       return true
     } else {
-      return false
+      return tag(of: n) == ExtensionDeclaration.self
     }
   }
 
@@ -1963,6 +1961,9 @@ extension Program {
 
     /// `Hylo.Equatable`.
     case equatable = "Equatable"
+
+    /// `Hylo.Equatable.infix==`.
+    case equatableEquals = "Equatable.infix==(other:)"
 
     /// `Hylo.Copyable`
     case copyable = "Copyable"

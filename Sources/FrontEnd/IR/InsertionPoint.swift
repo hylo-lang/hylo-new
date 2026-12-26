@@ -19,3 +19,19 @@ internal enum InsertionPoint {
   }
 
 }
+
+extension IRFunction {
+
+  /// Returns the basic block into which instructions inserted at `p` are added.
+  ///
+  /// - Requires: `p` is a position in `self`.
+  internal func block(containing p: InsertionPoint) -> IRBlock.ID {
+    switch p {
+    case .before(let i):
+      return self.block(defining: i)
+    case .end(let b):
+      return b
+    }
+  }
+
+}

@@ -579,6 +579,8 @@ internal struct IREmitter {
       return lowerAsStatement(program.castUnchecked(s, to: If.self))
     case LoopControl.self:
       return lower(program.castUnchecked(s, to: LoopControl.self))
+    case PatternMatch.self:
+      return lower(program.castUnchecked(s, to: PatternMatch.self))
     case Return.self:
       return lower(program.castUnchecked(s, to: Return.self))
     case While.self:
@@ -651,8 +653,8 @@ internal struct IREmitter {
   /// Generates the IR of `s` lowered as a statement.
   @discardableResult
   private mutating func lowerAsStatement(_ s: If.ID) -> ControlFlow {
-    let onFailure = insertionContext.function!.addBlock()
-    let after = insertionContext.function!.addBlock()
+    let onFailure = _addBlock()
+    let after = _addBlock()
 
     // Lower the conditions.
     for c in program[s].conditions {
@@ -699,6 +701,41 @@ internal struct IREmitter {
     }
 
     return .loopControl
+  }
+
+  /// Implements `lower(store:to:)` for match expressions.
+  private mutating func lower(_ s: PatternMatch.ID) -> ControlFlow {
+    let beforeJumpingToFirst = insertionContext.point!
+    let after = _addBlock()
+    let first = _addBlock()
+
+    insertionContext.point = .end(of: first)
+    let scrutinee = lowered(lvalue: program[s].scrutinee)
+    var witnesses: [AnyTypeIdentity: IRValue] = [:]
+
+    for b in program[s].branches {
+      let onFailure = _addBlock()
+      let onSuccess = lowering(program[b].pattern) { (me) in
+        me._emitMatch(
+          pattern: me.program[b].pattern, scrutinee: scrutinee, onFailure: onFailure,
+          emittingWitnesses: beforeJumpingToFirst, reusing: &witnesses)
+      }
+
+      if let s = onSuccess {
+        insertionContext.point = .end(of: s)
+        lowerAsBranch(StatementIdentity(program[b].body), joiningInto: after)
+      }
+      insertionContext.point = .end(of: onFailure)
+    }
+
+    lowering(s) { (me) in
+      me._emitTrap()
+      me.insertionContext.point = beforeJumpingToFirst
+      me._br(first)
+    }
+
+    insertionContext.point = .end(of: after)
+    return .next
   }
 
   /// Generates the IR of `s`.
@@ -829,7 +866,7 @@ internal struct IREmitter {
       } else {
         let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
         lowering(e) { (me) in
-          let x0 = me._emitApply(builtin: f, ofType: t, to: me.program[e].arguments)
+          let x0 = me._emitApply(builtin: f, instanceOf: t, to: me.program[e].arguments)
           me._emitInitialize(target, with: x0)
         }
       }
@@ -856,7 +893,7 @@ internal struct IREmitter {
   /// application of a memberwise initializer.
   private mutating func lower(memberwiseInitialization e: Call.ID, of target: IRValue) {
     // Memberwise initializers are for structs.
-    let t = currentFunction.result(of: target)!.type
+    let t = currentFunction.type(of: target)
     let s = program.cast(program.declaration(of: t)!, to: StructDeclaration.self)!
 
     // Construct each property in place.
@@ -900,8 +937,8 @@ internal struct IREmitter {
 
   /// Implements `lower(store:to:)` for conditional expressions.
   private mutating func lower(store e: If.ID, to target: IRValue) {
-    let onFailure = insertionContext.function!.addBlock()
-    let tail = insertionContext.function!.addBlock()
+    let onFailure = _addBlock()
+    let after = _addBlock()
 
     // Typer should have guaranteed that the expression is single-expression bodied.
     let (e0, e1) = program.branches(of: e)!
@@ -909,13 +946,13 @@ internal struct IREmitter {
       insertionContext.point = .end(of: lowerCondition(c, onFailure: onFailure))
     }
     lower(store: e0, to: target)
-    lowering(after: e0, { $0._br(tail) })
+    lowering(after: e0, { $0._br(after) })
 
     insertionContext.point = .end(of: onFailure)
     lower(store: e1, to: target)
-    lowering(after: e1, { $0._br(tail) })
+    lowering(after: e1, { $0._br(after) })
 
-    insertionContext.point = .end(of: tail)
+    insertionContext.point = .end(of: after)
   }
 
   /// Generates IR for using `n` as a condition of a test jumping to `onFailure` if the condition
@@ -923,15 +960,12 @@ internal struct IREmitter {
   private mutating func lowerCondition(
     _ n: ConditionIdentity, onFailure: IRBlock.ID
   ) -> IRBlock.ID {
-    let onSuccess = insertionContext.function!.addBlock()
+    let onSuccess = _addBlock()
 
     // Is the condition a simple Boolean expression?
     if let e = program.castToExpression(n) {
       let w = lowered(lvalue: e)
-      lowering(e) { (me) in
-        let b = me._loadWrappedBuiltin(w)
-        me._condbr(b, onSuccess, onFailure)
-      }
+      lowering(e, { $0._condbr(bool: w, onSuccess, onFailure) })
       insertionContext.point = .end(of: onSuccess)
     }
 
@@ -1188,7 +1222,7 @@ internal struct IREmitter {
 
       // If the reference is bound to a generic type, its type arguments have to be extracted from
       // the receiver's expression.
-      let output = currentFunction.result(of: receiver)!.type
+      let output = currentFunction.type(of: receiver)
       if let ts = program.types.select(output, \TypeApplication.arguments) {
         return f.instantiated(with: ts)
       } else {
@@ -1334,8 +1368,7 @@ internal struct IREmitter {
     let poly = loweredCallee(program[e].callee, appliedBy: c, writingResultTo: r)
 
     // Gather the type parameters of the callee; there should be as many as arguments.
-    let f = currentFunction.result(of: poly.value)!.type
-    let (context, _) = program.types.contextAndHead(f)
+    let (context, _) = program.types.contextAndHead(currentFunction.type(of: poly.value))
 
     // Construct a mapping from type parameter to its argument.
     let ps = context.parameters.dropFirst(poly.typeArguments.count)
@@ -2141,7 +2174,7 @@ internal struct IREmitter {
   ) -> R {
     lowering(into: f) { (me) in
       assert(!me.insertionContext.function!.isDefined, "function is already defined")
-      me.insertionContext.point = .end(of: me.insertionContext.function!.addBlock())
+      me.insertionContext.point = .end(of: me._addBlock())
       me.insertionContext.anchor = anchor
       return action(&me)
     }
@@ -2309,7 +2342,7 @@ internal struct IREmitter {
     _ callee: IRValue, _ arguments: [IRValue], into result: IRValue,
     argumentAccesses: ArgumentAccessHandling
   ) {
-    let t = currentFunction.result(of: callee)!.type
+    let t = currentFunction.type(of: callee)
     let u = program.types.seenAsTermAbstraction(t)!
     assert(!program.types.hasContext(t))
     assert(program.types[u].inputs.count == arguments.count)
@@ -2331,9 +2364,12 @@ internal struct IREmitter {
     }
   }
 
-  /// Calls `f(arguments...)`, where `f` has type `t`.
+  /// Calls `f(arguments...)`, where `f` has type `t` and is not `Builtin.assume_[un]initialized`.
+  ///
+  /// - Note: Calls to `Builtin.assume_[un]initialized` are lowered as `assume_state` instructions,
+  ///   which do not define registers..
   internal mutating func _apply_builtin(
-    _ callee: BuiltinFunction, ofType t: Arrow.ID, to arguments: [IRValue]
+    _ callee: BuiltinFunction, instanceOf t: Arrow.ID, to arguments: [IRValue]
   ) -> IRValue {
     assert(program.types[t].inputs.count == arguments.count)
     let p = program.types[t].inputs.map(\.access)
@@ -2365,7 +2401,8 @@ internal struct IREmitter {
     return insert(s)!
   }
 
-  /// Inserts a `condbr` instruction.
+  /// Inserts a `condbr` instruction branching to `onSuccess` when `condition` is non-zero and to
+  /// `onFailure` otherwise.
   internal mutating func _condbr(
     _ condition: IRValue, _ onSuccess: IRBlock.ID, _ onFailure: IRBlock.ID
   ) {
@@ -2373,6 +2410,15 @@ internal struct IREmitter {
       condition: condition, onSuccess: onSuccess, onFailure: onFailure,
       anchor: currentAnchor)
     insert(s)
+  }
+
+  /// Inserts a `condbr` instruction branching to `onSuccess` when `condition`, which is a place
+  /// storing an instance of `Hylo.Bool`, denotes `true` and to `onFailure` otherwise.
+  internal mutating func _condbr(
+    bool condition: IRValue, _ onSuccess: IRBlock.ID, _ onFailure: IRBlock.ID
+  ) {
+    let b = _loadWrappedBuiltin(condition)
+    return _condbr(b, onSuccess, onFailure)
   }
 
   /// Inserts an `end` instruction.
@@ -2429,7 +2475,7 @@ internal struct IREmitter {
   ) -> IRValue {
     // Nothing to do if the source is known to be an instance of `target`.
     let t = program.types.dealiased(target.erased)
-    if currentFunction.result(of: source)!.type == t {
+    if currentFunction.type(of: source) == t {
       return source
     }
 
@@ -2454,7 +2500,7 @@ internal struct IREmitter {
   internal mutating func _project(
     _ callee: IRValue, _ arguments: consuming [IRValue], afterFormingAccesses formAccesses: Bool
   ) -> IRValue {
-    let t = currentFunction.result(of: callee)!.type
+    let t = currentFunction.type(of: callee)
     let u = program.types.seenAsTermAbstraction(t)!
     assert(!program.types.hasContext(t))
     assert(program.types[u].inputs.count == arguments.count)
@@ -2497,7 +2543,7 @@ internal struct IREmitter {
     // The instruction is equivalent to the identity if the path is empty.
     if path.isEmpty { return whole }
 
-    let (root, _) = currentFunction.result(of: whole) ?? badOperand()
+    let root = currentFunction.type(of: whole)
     let ts = program.withTyper(typing: module) { (tp) in
       path.reduce(into: [root]) { (t, p) in t.append(tp.fields(of: t.last!)![p]) }
     }
@@ -2667,7 +2713,7 @@ internal struct IREmitter {
     // Create a new basic block in the target for each basic block in the source, except the entry.
     // Instructions in the latter are inserted after `boundary`.
     for b in source.blocks.addresses where b != source.entry {
-      properties[b] = insertionContext.function!.addBlock()
+      properties[b] = _addBlock()
     }
 
     // Use the dominance relationship to ensure definitions are visited before their uses.
@@ -2717,6 +2763,7 @@ internal struct IREmitter {
 
   /// Inserts the IR for extracting the built-in value stored in an instance of `Hylo.Bool`.
   private mutating func _loadWrappedBuiltin(_ wrapper: IRValue) -> IRValue {
+    assert(currentFunction.type(of: wrapper) == program.standardLibraryType(.bool))
     let x0 = _subfield(wrapper, at: [0])
     let x1 = _access([.let], from: x0)
     let x2 = _load(x1)
@@ -2805,6 +2852,75 @@ internal struct IREmitter {
     return _subfield(x, at: p!)
   }
 
+  /// Generates IR for checking whether `pattern` matches `scrutinee` and returns the basic block
+  /// in which control flow is transferred if it does.
+  ///
+  /// The pattern is visited in pre-order (innermost, left-to-right). Tests are emitted for each
+  /// expression and extracting pattern, adding new basic blocks as necessary. The result is the
+  /// last basic block inserted or, if `pattern` is irrefutable, the basic block containing the
+  /// current insertion point.
+  ///
+  /// `witnesses` is a table mapping a type to a witness of its conformance to `Equatable`. It is
+  /// extended by this method for each root expression in `pattern` for missing entries, emitting
+  /// new witnesses at at `witnessInsertionPoint`. A diagnostic is reported and a trap is inserted
+  /// if a conformance cannot be resolved. In that case, the result is `nil`.
+  ///
+  /// - Requires:
+  ///   - `pattern` and `scrutinee` have the same type.
+  ///   - `witnessInsertionPoint` dominates the current insertion point.
+  private mutating func _emitMatch(
+    pattern: PatternIdentity, scrutinee: IRValue, onFailure: IRBlock.ID,
+    emittingWitnesses witnessInsertionPoint: InsertionPoint,
+    reusing witnesses: inout [AnyTypeIdentity: IRValue],
+  ) -> IRBlock.ID? {
+    /// Returns
+    func equatable(_ t: AnyTypeIdentity) -> IRValue? {
+      // Did we already resolved the witness?
+      if let w = witnesses[t] { return w }
+
+      // Can we resolve a conformance to `Equatable`?
+      else if let e = conformanceWitness(of: t, is: .equatable) {
+        var p: InsertionPoint? = .some(witnessInsertionPoint)
+        swap(&p, &insertionContext.point)
+        let w = _emit(witness: e)
+        witnesses[t] = w
+        swap(&p, &insertionContext.point)
+        return w
+      }
+
+      // No conformance.
+      else { return nil }
+    }
+
+    switch program.tag(of: pattern) {
+    case BindingPattern.self, ExtractorPattern.self, TuplePattern.self:
+      unimplemented("pattern matching for \(program.tag(of: pattern))")
+
+    case WildcardLiteral.self:
+      // The pattern matches everything.
+      return currentFunction.block(containing: insertionContext.point!)
+
+    default:
+      // The pattern is an expression whose value should be equal to the scrutinee.
+      let s = currentFunction.type(of: scrutinee)
+      guard let conformanceToEquatable = equatable(s) else {
+        _emitTrap()
+        return nil
+      }
+
+      let rhs = lowered(lvalue: program.castToExpression(pattern)!)
+      let areEqual = _alloca(program.standardLibraryType(.bool))
+      _emitApply(
+        requirement: program.standardLibraryDeclaration(.equatableEquals),
+        implementedIn: conformanceToEquatable,
+        to: [scrutinee, rhs], writingResultTo: areEqual)
+
+      let onSuccess = _addBlock()
+      _condbr(bool: areEqual, onSuccess, onFailure)
+      return onSuccess
+    }
+  }
+
   /// Generates IR for forwarding the arguments of the current function to `implementation`.
   ///
   /// This method is called during the construction of a witness table to generate the definition
@@ -2813,7 +2929,7 @@ internal struct IREmitter {
     _ implementation: IRValue, with arguments: [IRValue],
     instantiatedWith conformerArguments: TypeArguments
   ) {
-    let signature = program.types.contextAndHead(currentFunction.result(of: implementation)!.type)
+    let signature = program.types.contextAndHead(currentFunction.type(of: implementation))
     let shape = program.types.cast(signature.head, to: Arrow.self)!
 
     // Gather term arguments that should be forwarded to the implementation.
@@ -2828,7 +2944,7 @@ internal struct IREmitter {
     }
 
     for (i, p) in ps.enumerated() {
-      if p.type != currentFunction.result(of: operands[i])!.type {
+      if p.type != currentFunction.type(of: operands[i]) {
         operands[i] = _place_cast(operands[i], as: p.access, p.type)
       }
     }
@@ -2875,11 +2991,11 @@ internal struct IREmitter {
     // the type of `result` should have the form `() -> P<T>`, where `P<T>` is the type of the
     // witness we're supposed to return.
     let expected = program.types.dealiased(w.type)
-    if !terms.isEmpty || (currentFunction.result(of: result)!.type != expected) {
+    if !terms.isEmpty || (currentFunction.type(of: result)  != expected) {
       result = _project(result, terms, afterFormingAccesses: true)
     }
 
-    assert(currentFunction.result(of: result)!.type == expected)
+    assert(currentFunction.type(of: result) == expected)
     return result
   }
 
@@ -2946,23 +3062,35 @@ internal struct IREmitter {
   internal mutating func _emitTrap() {
     let t = BuiltinFunction.trap.type(uniquingTypesWith: &program.types)
     let u = program.types.castUnchecked(t, to: Arrow.self)
-    _ = _apply_builtin(.trap, ofType: u, to: [])
+    _ = _apply_builtin(.trap, instanceOf: u, to: [])
   }
 
-  /// Calls `f(arguments...)` where `f` is a builtin function of type `t`
-  /// other than `assume_[un]initialized`.
-  ///
-  /// - Note: Calls to `Builtin.assume_[un]initialized` are lowered directly to `assume_state`
-  ///   instructions rather than function applications.
+  /// Calls `f(arguments...)` where `f` has type `t` and is not `Builtin.assume_[un]initialized`.
   private mutating func _emitApply(
-    builtin f: BuiltinFunction, ofType t: Arrow.ID,
+    builtin f: BuiltinFunction, instanceOf t: Arrow.ID,
     to arguments: [LabeledExpression],
   ) -> IRValue {
     let xs = zip(program.types[t].inputs, arguments).map { (p, a) in
       let x0 = lowered(lvalue: a.value)
       return _access([p.access], from: x0)
     }
-    return _apply_builtin(f, ofType: t, to: xs)
+    return _apply_builtin(f, instanceOf: t, to: xs)
+  }
+
+  /// Generates IR applying the implementation of `requirement` referred to in `table`, which is a
+  /// conformance witness, to `arguments` and writing the result to `result`.
+  private mutating func _emitApply(
+    requirement: DeclarationIdentity, implementedIn table: IRValue,
+    to arguments: [IRValue], writingResultTo result: IRValue
+  ) {
+    let interface = program.withTyper(typing: module) { (tp) in
+      tp.typeOfInterface(presenting: requirement)
+    }
+
+    let x0 = _implementation(requirement, in: table, as: interface.erased)
+    let x1 = _access([.let], from: x0)
+    _apply(x1, Array(table, prependedTo: arguments), into: result, argumentAccesses: .formAndClose)
+    _end(IRAccess.self, openedBy: x1)
   }
 
   /// Generates IR for defining a place projecting `source` as a place of type `target` with
@@ -2977,7 +3105,7 @@ internal struct IREmitter {
     if target[.hasGenericParameter] {
       return _place_cast(source, as: access, target)
     } else {
-      assert(target == currentFunction.result(of: source)!.type)
+      assert(target == currentFunction.type(of: source))
       return _access([access], from: source)
     }
   }
@@ -3022,8 +3150,7 @@ internal struct IREmitter {
   /// control-flow graph of the function is not modified.
   @discardableResult
   internal mutating func _emitDeinitialize(_ source: IRValue) -> Bool {
-    let (t, _) = currentFunction.result(of: source) ?? badOperand()
-    return _emitDeinitialize(.init(source, instanceOf: t))
+    _emitDeinitialize(.init(source, instanceOf: currentFunction.type(of: source)))
   }
 
   /// Generates IR deinitializing `source` and returns `true` iff `source` is deinitializable;
@@ -3136,16 +3263,9 @@ internal struct IREmitter {
   internal mutating func _emitDeinitializeWhole(
     _ source: IRValue, usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.standardLibraryDeclaration(.deinitializableDeinit)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [w, source], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    let r = program.standardLibraryDeclaration(.deinitializableDeinit)
+    _emitApply(requirement: r, implementedIn: w, to: [source], writingResultTo: void)
   }
 
   /// Generates IR deinitializing `source` by applying a memberwise deinitialization through a
@@ -3256,7 +3376,7 @@ internal struct IREmitter {
     assert(currentFunction.isPlace(source))
     assert(currentFunction.isPlace(target))
 
-    let (sourceType, _) = currentFunction.result(of: source) ?? badOperand()
+    let sourceType = currentFunction.type(of: source)
 
     // Machine types are always copied.
     if program.types.tag(of: sourceType) == MachineType.self {
@@ -3292,16 +3412,11 @@ internal struct IREmitter {
     _ semantics: AccessEffect, _ source: IRValue, to target: IRValue,
     usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.movableTakeValue(access: semantics)
-    let interface = program.withTyper(typing: module) { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    }
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    let x2 = _alloca(.void)
-    _apply(x1, [w, target, source], into: x2, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    let void = _alloca(.void)
+    _emitApply(
+      requirement: program.movableTakeValue(access: semantics),
+      implementedIn: w,
+      to: [target, source], writingResultTo: void)
   }
 
   /// Generates IR move-initializing or move-assigning `target` with `source`, which is an instance
@@ -3362,15 +3477,10 @@ internal struct IREmitter {
     _ source: IRValue, to target: IRValue,
     usingNonTrivialConformance w: IRValue
   ) {
-    let requirement = program.standardLibraryDeclaration(.copyableCopy)
-    let interface = program.withTyper(typing: module, { (tp) in
-      tp.typeOfInterface(presenting: requirement)
-    })
-
-    let x0 = _implementation(requirement, in: w, as: interface)
-    let x1 = _access([.let], from: x0)
-    _apply(x1, [w, source], into: target, argumentAccesses: .formAndClose)
-    _end(IRAccess.self, openedBy: x1)
+    _emitApply(
+      requirement: program.standardLibraryDeclaration(.copyableCopy),
+      implementedIn: w,
+      to: [source], writingResultTo: target)
   }
 
   /// Generates IR copying the bytes of `source` to `target`.
