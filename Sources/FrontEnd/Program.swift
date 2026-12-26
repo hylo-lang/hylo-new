@@ -496,8 +496,7 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` if `d` and all its enclosing scopes are public.
-  ///
-  /// Note that the scope of an extension is always public.
+  /// Note that the scope introduced by an extension is always public.
   public func isPublicToModuleBoundary<T: SyntaxIdentity>(_ n: T) -> Bool {
     // `n` should be public itself.
     if !isPublic(n) { return false }
