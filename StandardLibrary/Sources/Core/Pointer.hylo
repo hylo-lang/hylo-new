@@ -7,6 +7,32 @@ public struct Pointer<Pointee> is Deinitializable {
   /// Creates an instance from its underlying builtin value.
   memberwise init
 
+  /// Creates an instance that does not address any usable storage, equal to `.null()`.
+  @inline(always)
+  public init() {
+    &self.value = Builtin.zeroinitializer_ptr()
+  }
+
+  /// Creates an instance referring to the same address as `p`.
+  ///
+  /// - Note: the result does not keep the object it points to alive.
+  @inline(always)
+  public init<Other>(type_punning p: Pointer<Other>) {
+    &self.value = p.value
+  }
+
+  /// Creates an instance with the same memory representation as `address`.
+  @inline(always)
+  public init(bit_pattern address: Int) {
+    &self.value = Builtin.inttoptr_word(address.value)
+  }
+
+  /// Creates an instance with the same memory representation as `address`.
+  @inline(always)
+  public init(bit_pattern address: UInt) {
+    &self.value = Builtin.inttoptr_word(address.value)
+  }
+
   /// The value pointed to by `self`.
   ///
   /// - Requires: `self` points to a complete object of type `Pointee`.
@@ -19,14 +45,6 @@ public struct Pointer<Pointee> is Deinitializable {
     /// - Requires: while this projection is active, no other projection that includes the pointee
     ///   is active.
     inout { yield &(self.value as* (inout Pointee)) }
-  }
-
-  /// Creates an instance referring to the same address as `p`.
-  ///
-  /// - Note: the result does not keep the object it points to alive.
-  @inline(always)
-  public init<Other>(type_punning p: Pointer<Other>) {
-    &self.value = p.value
   }
 
   /// Returns `self` offset by `n` element positions in the storage for an array of `Pointee`.
@@ -45,12 +63,6 @@ public struct Pointer<Pointee> is Deinitializable {
   @inline(always)
   public static fun null() -> Self {
     .new()
-  }
-
-  /// Creates an instance that does not address any usable storage, equal to `.null()`.
-  @inline(always)
-  public init() {
-    &self.value = Builtin.zeroinitializer_ptr()
   }
 
   // MARK: Conformance to Copyable.
