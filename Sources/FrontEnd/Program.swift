@@ -529,9 +529,18 @@ public struct Program: Sendable {
     }
   }
 
+  /// Returns true iff `d`'s parent is either not a trait or private.
+  private func parentIsPrivateIfTrait<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
+    if let p = parent(containing: d, as: TraitDeclaration.self) {
+      isPrivate(p)
+    } else {
+      true
+    }
+  }
+
   /// Returns `true` iff `d` will not appear in the ABI of its module.
   public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    !isExposed(d) && !isPublicToModuleBoundary(d)
+    !isExposed(d) && !isPublicToModuleBoundary(d) && parentIsPrivateIfTrait(d)
   }
 
   /// Returns `true` iff `d` will not appear in the ABI of its module.
@@ -554,7 +563,11 @@ public struct Program: Sendable {
     case .initializer(let d):
       return isPrivate(d)
     case .synthesized(let d, _):
-      return isPrivate(d)
+      // `f` either:
+      //  - implements a requirement, which is only called directly from the module (private); or
+      //  - projects the synthesized conformance of a structural type (i.e., a tuple). This
+      //    conformance may be used from another module upon cross-module inlining.
+      return isRequirement(d)
     case .implementation(_, let d, _):
       return isPrivate(d)
     case .existentialized(let g):
@@ -1978,7 +1991,7 @@ extension Program {
 
     /// `Hylo.Movable.take_value(from:)`
     case movableTakeValue = "Movable.take_value(from:)"
-    
+
     /// `Hylo.Movable.take_value(from:)@set`
     case movableTakeValueSet = "Movable.take_value(from:)@set"
 
@@ -2056,7 +2069,7 @@ extension Program {
     switch k {
     case .inout: standardLibraryDeclaration(.movableTakeValueInout)
     case .set: standardLibraryDeclaration(.movableTakeValueSet)
-    default: preconditionFailure("unexpected access effect \(k)") 
+    default: preconditionFailure("unexpected access effect \(k)")
     }
   }
 

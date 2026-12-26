@@ -1,0 +1,3 @@
+negative/illegal-inlining-in-trait.hylo:8.13-16: error: use of non-exposed function in inlined function
+  fun g() { f() }
+            ~~~
