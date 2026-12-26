@@ -247,6 +247,10 @@ internal struct IREmitter {
       fatalError("incomplete witness table at \(s)")
     }
 
+    for (i, p) in currentFunction.signature.termParameters.enumerated() {
+      if let d = p.declaration { associate(d, with: .parameter(i)) }
+    }
+
     for r in requirements.conformances {
       let implementation = table.conformance(implementing: r) ?? incompleteTable()
       entries.append(_emit(witness: implementation))
@@ -2737,6 +2741,11 @@ internal struct IREmitter {
       return s
     }
 
+    // Is `d` a using parameter of a notionally enclosing conformance declaration?
+    else if let s = _emitUse(capturedUsingParameter: d) {
+      return s
+    }
+
     // Should `d` be hoisted?
     else if program.isLocal(d) {
       // Is `d` referring to a local variable that is not yet in scope?
@@ -2803,6 +2812,37 @@ internal struct IREmitter {
     let g = demandLoweredDeclaration(variable: b)
     let x = _global_access(g)
     return _subfield(x, at: p!)
+  }
+
+  /// Returns the value of `d` if it identifies a using parameter of a conformance declaration
+  /// referred to from a synthesized implementation.
+  ///
+  /// Synthesized implementations of trait requirements are declared without the using parameters
+  /// of their enclosing conformance, so that their signature matches that of an implementation
+  /// interface. Nonetheless, these parameters may be necessary to implement a requirement in a
+  /// conditional conformance. In the following, for example, the conformance of `T` to `Movable`
+  /// is used to synthesize the conformance of `Box<T>`.
+  ///
+  ///     given <T is Movable> => Box<T> is Movable {}
+  ///
+  /// Since arguments passed to the using parameters of a conformance are captures of the witnesses
+  /// projected by that conformance, an implementation interface can access the parameters of the
+  /// enclosing conformance by looking at the captures of its first parameter.
+  private mutating func _emitUse(capturedUsingParameter d: DeclarationIdentity) -> IRValue? {
+    // Nothing to do unless the current function is a synthesized implementation of a requirement.
+    guard
+      let enclosure = program.flatCast(currentAnchor.scope.node, to: ConformanceDeclaration.self),
+      isSynthesizedImplementation(currentFunction.name)
+    else { return nil }
+
+    // Look for `d` in the using parameters of the conformance.
+    let conformance = demandLoweredDeclaration(functionOrConformance: .init(enclosure))
+    let usings = program[module].ir[conformance].signature.termParameters
+    if let i = usings.firstIndex(where: { (u) in u.declaration == d }) {
+      return _witness_table_capture(i, of: .parameter(0), as: usings[i].type)
+    } else {
+      return nil
+    }
   }
 
   /// Generates IR for forwarding the arguments of the current function to `implementation`.
