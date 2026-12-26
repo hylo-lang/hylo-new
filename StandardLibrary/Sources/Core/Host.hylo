@@ -1,0 +1,21 @@
+// MARK: Memory
+
+/// Allocates `size` bytes of uninitialized storage, returning a pointer to it.
+///
+/// On success, the result is a pointer to uninitialized storage large enough to store `size` bytes
+/// and aligned for any scalar type. This storage must be deallocated with `free`. On failure, the
+/// result is a null pointer.
+@extern_c_indirect("c_malloc_indirect")
+public fun malloc(size: Int) -> Pointer<Never>
+
+/// Deallocates storage pointed to by `address`, which was previously allocated by `malloc`.
+@extern_c_indirect("c_free_indirect")
+public fun free(address: Pointer<Never>)
+
+// MARK: Descriptors and Streams
+
+@extern_c_indirect("c_fdopen_indirect")
+public fun fdopen(descriptor: Int, mode: Pointer<UInt8>) -> Pointer<Never>
+
+@extern_c_indirect("c_fwrite_indirect")
+public fun fwrite(data: Pointer<UInt8>, size: Int, count: Int, stream: Pointer<Never>) -> Int
