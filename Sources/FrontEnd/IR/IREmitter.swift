@@ -2021,7 +2021,7 @@ internal struct IREmitter {
     insertionContext.function!
   }
 
-  /// The site with which new instructions should be associated.
+  /// The site with which new instructions should be associated, assuming it is defined.
   internal var currentAnchor: Anchor {
     insertionContext.anchor!
   }
