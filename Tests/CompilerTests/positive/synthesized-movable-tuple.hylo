@@ -2,6 +2,14 @@
 fun move<T is Movable>(k: sink T) -> T { k }
 
 public fun main() {
-  var a = ()
-  _ = move(a)
+  // Empty tuple.
+  _ = move(())
+
+  // Buffer.
+  let a = move((1, 2))
+  precondition(a.1 == 2)
+
+  // Heterogeneous tuple of 4 elements with 2 distinct types.
+  let b = move((1, false, 2, true))
+  precondition(b.3)
 }

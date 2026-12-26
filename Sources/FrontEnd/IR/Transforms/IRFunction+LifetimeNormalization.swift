@@ -467,7 +467,7 @@ private struct Transfer: AbstractTransferFunction {
     // Emit the move.
     program.withEmitter(insertingIn: module) { (emitter) in
       emitter.lowering(after: i.erased, in: &f) { (e) in
-        e._emitMove([k], s.source, to: s.target)
+        e._emitMove(k, s.source, to: s.target)
       }
     }
 

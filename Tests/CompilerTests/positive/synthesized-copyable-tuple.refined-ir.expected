@@ -1,0 +1,102 @@
+fun $synthesized[Copyable.copy for Self: Void](let %p0: Copyable<Self>, let %p1: Self, set %p2: Self) {
+%b0:
+  %r1 = place_cast %p2 as set Void
+  %r2 = access [set] %r1
+  %r3 = assume_state %r2 initialized
+  %r4 = end %r2
+  %r0 = end %r1
+  %r5 = return
+}
+
+fun $synthesized[Copyable.copy for Self: T0[2]]<T0>(let %p0: Copyable<Self>, let %p1: Self, set %p2: Self) {
+%b0:
+  %r0 = place_cast %p1 as let T0[2]
+  %r1 = place_cast %p2 as set T0[2]
+  %r2 = witness_table_capture %p0 at 0 as Copyable<T0>
+  %r3 = subfield %r0 at 0 as T0
+  %r4 = subfield %r1 at 0 as T0
+  %r5 = implementation "copy" in %r2 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r6 = access [let] %r5
+  %r7 = access [let] %r2
+  %r8 = access [let] %r3
+  %r9 = access [set] %r4
+  %r10 = apply %r6(%r7, %r8) => %r9
+  %r11 = end %r9
+  %r12 = end %r8
+  %r13 = end %r7
+  %r14 = end %r6
+  %r15 = subfield %r0 at 1 as T0
+  %r16 = subfield %r1 at 1 as T0
+  %r17 = implementation "copy" in %r2 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r18 = access [let] %r17
+  %r19 = access [let] %r2
+  %r20 = access [let] %r15
+  %r21 = access [set] %r16
+  %r22 = apply %r18(%r19, %r20) => %r21
+  %r23 = end %r21
+  %r29 = end %r1
+  %r24 = end %r20
+  %r28 = end %r0
+  %r25 = end %r19
+  %r26 = end %r18
+  %r27 = return
+}
+
+fun $synthesized[Copyable.copy for Self: {T0, T1, T0, T1}]<T0, T1>(let %p0: Copyable<Self>, let %p1: Self, set %p2: Self) {
+%b0:
+  %r0 = place_cast %p1 as let {T0, T1, T0, T1}
+  %r1 = place_cast %p2 as set {T0, T1, T0, T1}
+  %r2 = witness_table_capture %p0 at 0 as Copyable<T0>
+  %r3 = witness_table_capture %p0 at 1 as Copyable<T1>
+  %r4 = subfield %r0 at 0 as T0
+  %r5 = subfield %r1 at 0 as T0
+  %r6 = implementation "copy" in %r2 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r7 = access [let] %r6
+  %r8 = access [let] %r2
+  %r9 = access [let] %r4
+  %r10 = access [set] %r5
+  %r11 = apply %r7(%r8, %r9) => %r10
+  %r12 = end %r10
+  %r13 = end %r9
+  %r14 = end %r8
+  %r15 = end %r7
+  %r16 = subfield %r0 at 1 as T1
+  %r17 = subfield %r1 at 1 as T1
+  %r18 = implementation "copy" in %r3 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r19 = access [let] %r18
+  %r20 = access [let] %r3
+  %r21 = access [let] %r16
+  %r22 = access [set] %r17
+  %r23 = apply %r19(%r20, %r21) => %r22
+  %r24 = end %r22
+  %r25 = end %r21
+  %r26 = end %r20
+  %r27 = end %r19
+  %r28 = subfield %r0 at 2 as T0
+  %r29 = subfield %r1 at 2 as T0
+  %r30 = implementation "copy" in %r2 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r31 = access [let] %r30
+  %r32 = access [let] %r2
+  %r33 = access [let] %r28
+  %r34 = access [set] %r29
+  %r35 = apply %r31(%r32, %r33) => %r34
+  %r36 = end %r34
+  %r37 = end %r33
+  %r38 = end %r32
+  %r39 = end %r31
+  %r40 = subfield %r0 at 3 as T1
+  %r41 = subfield %r1 at 3 as T1
+  %r42 = implementation "copy" in %r3 as [Void](let Copyable<Self>, self: let Self) let -> Self
+  %r43 = access [let] %r42
+  %r44 = access [let] %r3
+  %r45 = access [let] %r40
+  %r46 = access [set] %r41
+  %r47 = apply %r43(%r44, %r45) => %r46
+  %r48 = end %r46
+  %r54 = end %r1
+  %r49 = end %r45
+  %r53 = end %r0
+  %r50 = end %r44
+  %r51 = end %r43
+  %r52 = return
+}

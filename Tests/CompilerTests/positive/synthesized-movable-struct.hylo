@@ -46,9 +46,12 @@ struct NonTrivial is Deinitializable & Movable {
   memberwise init
 }
 
-struct Thing is Deinitializable & Movable {
+struct Thing is Deinitializable {
   var z: Int
   memberwise init
+}
+
+given thing_movable: Thing is Movable {
   fun take_value(from other: sink Self) auto {
     set   { &self.z = other.z }
     inout { &self.z = other.z }
