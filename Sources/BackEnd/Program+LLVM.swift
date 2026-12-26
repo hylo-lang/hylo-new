@@ -1357,7 +1357,9 @@ extension Program {
         if d.module != ctx.hylo { return constructor }
       }
     } else {
-      ctx.llvm.setLinkage(.linkOnceODR, for: constructor)
+      // Note: since witness constructors of structural types should all be identical, we may want
+      // to have them get eventually merged in final libraries.
+      ctx.llvm.setLinkage(.private, for: constructor)
     }
 
     // We're here because we must define the constructor, either because the type being witnessed

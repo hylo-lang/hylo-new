@@ -247,6 +247,10 @@ internal struct IREmitter {
       fatalError("incomplete witness table at \(s)")
     }
 
+    for (i, p) in currentFunction.signature.termParameters.enumerated() {
+      if let d = p.declaration { associate(d, with: .parameter(i)) }
+    }
+
     for r in requirements.conformances {
       let implementation = table.conformance(implementing: r) ?? incompleteTable()
       entries.append(_emit(witness: implementation))
@@ -1432,8 +1436,10 @@ internal struct IREmitter {
   private mutating func lower(call e: Call.ID, output target: IRValue) -> IRValue {
     // Compute the value of the callee, which may be a function or subscript.
     let f = loweredCallee(program[e].callee, appliedBy: e, writingResultTo: target)
-    let callee = f.typeArguments.isEmpty
-      ? f.value : lowering(program[e].callee, { $0._type_apply(f.value, to: f.typeArguments) })
+    let callee =
+      f.typeArguments.isEmpty
+      ? f.value
+      : lowering(program[e].callee, { $0._type_apply(f.value, to: f.typeArguments) })
 
     // There's at least one operand per argument, more if the callee accepts using parameters.
     var arguments = f.arguments
@@ -2050,7 +2056,7 @@ internal struct IREmitter {
     insertionContext.function!
   }
 
-  /// The site with which new instructions should be associated.
+  /// The site with which new instructions should be associated, assuming it is defined.
   internal var currentAnchor: Anchor {
     insertionContext.anchor!
   }
@@ -2574,10 +2580,8 @@ internal struct IREmitter {
     if arguments.isEmpty { return callee }
 
     // The callee must have a universal type.
-    guard
-      let t = currentFunction.result(of: callee),
-      let u = program.types.cast(t.type, to: UniversalType.self)
-    else { badOperand() }
+    let t = currentFunction.result(of: callee)!
+    let u = program.types.cast(t.type, to: UniversalType.self)!
 
     // Compute the type substitution.
     let a = program.types.dealiased(arguments)
@@ -2784,6 +2788,11 @@ internal struct IREmitter {
       return s
     }
 
+    // Is `d` a using parameter of a notionally enclosing conformance declaration?
+    else if let s = _emitUse(capturedUsingParameter: d) {
+      return s
+    }
+
     // Should `d` be hoisted?
     else if program.isLocal(d) {
       // Is `d` referring to a local variable that is not yet in scope?
@@ -2918,6 +2927,37 @@ internal struct IREmitter {
       let onSuccess = _addBlock()
       _condbr(bool: areEqual, onSuccess, onFailure)
       return onSuccess
+    }
+  }
+
+  /// Returns the value of `d` if it identifies a using parameter of a conformance declaration
+  /// referred to from a synthesized implementation.
+  ///
+  /// Synthesized implementations of trait requirements are declared without the using parameters
+  /// of their enclosing conformance, so that their signature matches that of an implementation
+  /// interface. Nonetheless, these parameters may be necessary to implement a requirement in a
+  /// conditional conformance. In the following, for example, the conformance of `T` to `Movable`
+  /// is used to synthesize the conformance of `Box<T>`.
+  ///
+  ///     given <T is Movable> => Box<T> is Movable {}
+  ///
+  /// Since arguments passed to the using parameters of a conformance are captures of the witnesses
+  /// projected by that conformance, an implementation interface can access the parameters of the
+  /// enclosing conformance by looking at the captures of its first parameter.
+  private mutating func _emitUse(capturedUsingParameter d: DeclarationIdentity) -> IRValue? {
+    // Nothing to do unless the current function is a synthesized implementation of a requirement.
+    guard
+      let enclosure = program.flatCast(currentAnchor.scope.node, to: ConformanceDeclaration.self),
+      isSynthesizedImplementation(currentFunction.name)
+    else { return nil }
+
+    // Look for `d` in the using parameters of the conformance.
+    let conformance = demandLoweredDeclaration(functionOrConformance: .init(enclosure))
+    let usings = program[module].ir[conformance].signature.termParameters
+    if let i = usings.firstIndex(where: { (u) in u.declaration == d }) {
+      return _witness_table_capture(i, of: .parameter(0), as: usings[i].type)
+    } else {
+      return nil
     }
   }
 
