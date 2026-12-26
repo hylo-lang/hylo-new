@@ -480,20 +480,8 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` if the contents of `d` is visible in all modules.
-  ///
-  /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
-  /// it are public. Note that the scope of an extension is always public.
-  public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    // Is `d` explicitly exposed?
-    if (annotation("exposed", appliedTo: d) != nil) { return true }
-
-    // Otherwise, `d` and its enclosing scopes must be public.
-    if !self[d].is(.public) { return false }
-    var p = parent(containing: d)
-    while let a = p.node, isPublic(a) {
-      p = parent(containing: a)
-    }
-    return p.isFile
+  public func isExposed<T: SyntaxIdentity>(_ n: T) -> Bool {
+    annotation("exposed", appliedTo: n) != nil
   }
 
   /// Returns `true` iff `n` delineates a public scope.
@@ -505,6 +493,21 @@ public struct Program: Sendable {
     } else {
       return false
     }
+  }
+
+  /// Returns `true` if `d` and all its enclosing scopes are public.
+  ///
+  /// Note that the scope of an extension is always public.
+  public func isPublicToModuleBoundary<T: SyntaxIdentity>(_ n: T) -> Bool {
+    // `n` should be public itself.
+    if !isPublic(n) { return false }
+
+    // All scopes containing `n` should be public.
+    var p = parent(containing: n)
+    while let a = p.node, isPublic(a) {
+      p = parent(containing: a)
+    }
+    return p.isFile
   }
 
   /// Returns `true` iff `d` will not appear in the ABI of its module.
@@ -525,13 +528,13 @@ public struct Program: Sendable {
     case StructDeclaration.self:
       return isPrivate(castUnchecked(d, to: StructDeclaration.self))
     default:
-      return false
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
     }
   }
 
   /// Returns `true` iff `d` will not appear in the ABI of its module.
   public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    !isExposed(d)
+    !isExposed(d) && !isPublicToModuleBoundary(d)
   }
 
   /// Returns `true` iff `d` will not appear in the ABI of its module.
@@ -542,7 +545,7 @@ public struct Program: Sendable {
     } else if let p = parent(containing: d, as: TraitDeclaration.self) {
       return isPrivate(p)
     } else {
-      return !isExposed(d)
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
     }
   }
 
