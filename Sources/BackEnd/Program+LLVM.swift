@@ -1183,7 +1183,7 @@ extension Program {
     of g: Function.UnsafeReference, compiledFrom ir: IRFunction,
     in ctx: inout ModuleGenerationContext
   ) {
-    if isPrivate(ir.name, in: ctx.hylo) {
+    if isPrivate(ir.name) {
       assert(ir.isDefined || externCName(of: ir.name) != nil)
       ctx.llvm.setLinkage(.private, for: g)
     }
@@ -1349,7 +1349,7 @@ extension Program {
     // then linkage depends on the visibility of its declaration. If it's structural, then we can
     // assume all definitions are identical.
     if let d = declaration(whereStructOrEnum: types[t].head) {
-      if isPrivate(d, in: ctx.hylo) {
+      if isPrivate(d) {
         ctx.llvm.setLinkage(.private, for: constructor)
         assert(d.module == ctx.hylo)
       } else {
