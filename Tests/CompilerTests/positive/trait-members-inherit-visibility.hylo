@@ -1,0 +1,12 @@
+// Checks that a default implementation defined in the standard library (`infix!=`) can
+// be used by a conformance declared in another module.
+
+struct S is Deinitializable & Equatable {
+  memberwise init
+
+  fun infix== (other: Self) -> Bool { true }
+}
+
+public fun main() {
+  precondition(!(S() != S()))
+}
