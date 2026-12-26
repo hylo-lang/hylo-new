@@ -412,7 +412,7 @@ extension Program {
       ctx.value[v] = insertCallBuiltinPredicate(p, for: t, with: s.arguments, in: &ctx)
 
     case .assumeInitialized(_):
-      unreachable("assume_initialized must have been lowered as IRAssumeState.")
+      unreachable("calls to 'assume_initialized' are lowered to 'IRAssumeState' instructions")
 
     case .shl(let t):
       let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
