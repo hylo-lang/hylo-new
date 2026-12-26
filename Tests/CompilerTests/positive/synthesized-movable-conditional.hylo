@@ -6,8 +6,8 @@ public struct Box<T> {
   public memberwise init
 }
 
-public given Box<Int> is Deinitializable {}
-public given Box<Int> is Movable {}
+public given <T is Deinitializable> => Box<T> is Deinitializable {}
+public given <T is Movable> => Box<T> is Movable {}
 
 public fun main() {
   sink let a = Box<Int>(x: 1)
