@@ -3,8 +3,13 @@ import Utilities
 /// A region of the program rooted at a definition.
 ///
 /// A lifetime rooted at a definition `d` is a region starting immediately after `d` and covering
-/// a set of uses dominated by `d`. The "upper boundaries" of a lifetime are the program points
-/// immediately after the uses sequenced last in that region.
+/// a set of uses dominated by `d`. It is represented by a table mapping each basic block in which
+/// the definition is used to a pair of flags (`in`, `out`), where `in` is set iff `d` is live at
+/// the entry of the block, in which case we say the operand is *live-in*, and `out` is set iff `d`
+/// is live at the exit of the block, in which case we say that the operand is *live-out*.
+///
+/// The operand may not be live-in for all successors of a block in which it is live-out. This
+/// situation arises when a definition is used in only a subset of a block's predecessors.
 ///
 /// - Note: The definition of an operand `o` isn't part of `o`'s lifetime.
 internal struct Lifetime: Sendable {
@@ -28,17 +33,19 @@ internal struct Lifetime: Sendable {
   /// A data structure encoding how a block covers the lifetime.
   internal enum BlockCoverage: Sendable {
 
-    /// The operand is live in and out of the block.
+    /// The operand is live-in and live-out.
     case liveInAndOut
 
-    /// The operand is only live out.
+    /// The operand is only live-out.
     case liveOut
 
-    /// The operand is only live in. The payload is its last use, if any.
-    case liveIn(lastUse: Use?)
+    /// The operand is only live-in. The payload is its last use.
+    case liveIn(lastUse: Use)
 
-    /// The operand is neither live in or out, but it's used in the block. The payload is its last
-    /// use, if any.
+    /// The operand is neither live-in or live-out, but it's used in the block.
+    ///
+    /// The payload is its last use, unless the block only contains a definition with no use. In
+    /// that case, the playload is `nil`.
     case closed(lastUse: Use?)
 
   }
@@ -49,7 +56,7 @@ internal struct Lifetime: Sendable {
   internal let operand: IRValue
 
   /// The set of instructions in the lifetime.
-  internal let coverage: Coverage
+  internal private(set) var coverage: Coverage
 
   /// Creates an empty lifetime.
   internal init(operand: IRValue) {
@@ -63,7 +70,7 @@ internal struct Lifetime: Sendable {
     self.coverage = coverage
   }
 
-  /// Indicates whether the lifetime is empty.
+  /// `true` iff the lifetime is empty.
   internal var isEmpty: Bool {
     for blockCoverage in coverage.values {
       switch blockCoverage {
@@ -76,22 +83,12 @@ internal struct Lifetime: Sendable {
     return true
   }
 
-  /// The upper boundaries of the region formed by the elements in `self`.
+  /// Extends `self` to define how `b` is covered.
   ///
-  /// There's one upper boundary per basic block covered in the lifetime that isn't live-out. It
-  /// falls immediately after the last element of `self` also contained in that block, or, in the
-  /// case of a live-in block with no use, immediately before the first instruction.
-  internal var upperBoundaries: some Sequence<Boundary> {
-    coverage.lazy.compactMap { (b, c) -> Boundary? in
-      switch c {
-      case .liveIn(let use):
-        return use.map({ .after($0.user) }) ?? .start(of: b)
-      case .closed(let use):
-        return use.map({ .after($0.user) }) ?? .after(operand.register!)
-      case .liveInAndOut, .liveOut:
-        return nil
-      }
-    }
+  /// - Requires: `b` is not assigned any coverage.
+  internal mutating func defineCoverage(_ c: BlockCoverage, for b: IRBlock.ID) {
+    assert(coverage[b] == nil)
+    coverage[b] = c
   }
 
 }

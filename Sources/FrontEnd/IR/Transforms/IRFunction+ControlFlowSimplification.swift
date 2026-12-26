@@ -1,3 +1,6 @@
+import StableCollections
+import Utilities
+
 extension IRFunction {
 
   /// Eliminates needless basic blocks to simplify the control-flow graph of the function.
@@ -18,7 +21,7 @@ extension IRFunction {
         for p in ps {
           g.define(p, predecessorOf: t)
           g.remove(p, fromPredecessorsOf: b)
-          _ = replaceSuccessor(b, of: p, with: t)
+          replaceSuccessor(b, of: p, with: t)
         }
 
         let ss = Array(g.successors(of: b))

@@ -1,7 +1,8 @@
 import Archivist
 import BigInt
-import Foundation
+import FoundationShim
 import StableCollections
+import Utilities
 
 extension ReadableArchive {
 

@@ -1,5 +1,6 @@
+import FoundationShim
 import OrderedCollections
-import Foundation
+import Utilities
 
 /// A set of diagnostics.
 public struct DiagnosticSet: Hashable, Sendable, CustomStringConvertible {

@@ -1,8 +1,8 @@
 import FrontEnd
 import Utilities
 
-/// The identity of a monomorphic type.
-struct MonomorphicTypeIdentity: Regular {
+/// The identity of a concrete type.
+public struct MonomorphicTypeIdentity: Hashable, Sendable {
 
   /// The underlying type identity having no generic parameters or
   /// unification variables.
@@ -15,5 +15,17 @@ struct MonomorphicTypeIdentity: Regular {
     precondition(!t[.hasGenericParameter] && !t[.hasVariable])
     underlying = t
   }
+
+}
+
+extension MonomorphicTypeIdentity {
+
+  /// Creates an instance with the given bit representation.
+  public init(bits: UInt64) {
+    self = .init(AnyTypeIdentity(bits: bits))
+  }
+
+  /// The bit representation of `self`.
+  public var bits: UInt64 { self.underlying.bits }
 
 }

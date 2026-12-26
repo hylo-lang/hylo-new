@@ -1,0 +1,16 @@
+@inline(never)
+fun move<T is Movable>(k: sink T) -> T { k }
+
+public struct Box<T> {
+  public var x: T
+  public memberwise init
+}
+
+public given <T is Deinitializable> => Box<T> is Deinitializable {}
+public given <T is Movable> => Box<T> is Movable {}
+
+public fun main() {
+  sink let a = Box<Int>(x: 1)
+  let b = move(a)
+  precondition(b.x == 1)
+}

@@ -1,80 +1,38 @@
 import Foundation
+import HostUtilities
 import Utilities
 import XCTest
 
-typealias Host = Utilities.Host
-
-
 final class HostTests: XCTestCase {
 
-  func testFindBinaryExecutableThrowsForUnknownCommand() throws {
-    XCTAssertThrowsError(
-      try Host.findBinaryExecutable(invokedAs: "randomNotFoundExecutable"), "",
-      { (error) in
-        if let e = error as? Host.ExecutableNotFound {
-          XCTAssertEqual(e.name, "randomNotFoundExecutable")
-          XCTAssertEqual(e.description, "Executable not found on PATH: randomNotFoundExecutable")
-        } else {
-          XCTFail("Expected Host.ExecutableNotFound, got \(error)")
-        }
-      })
+  func testEnvironment() {
+    XCTAssertNotNil(Host.environment["PATH"])
+    XCTAssertNil(Host.environment["HYLO_SURELY_UNDEFINED_VARIABLE"])
+    XCTAssertEqual(Host.environment["HYLO_SURELY_UNDEFINED_VARIABLE", default: "x"], "x")
   }
 
-  #if os(Windows)
-    func testFindBinaryExecutableFindsAndExecutesWhereExe() throws {
-      let whereExe = try Host.findBinaryExecutable(invokedAs: "where")
-      XCTAssertEqual(whereExe.lastPathComponent.lowercased(), "where.exe")
-
-      let output = try Process.executionOutput(whereExe, arguments: ["cmd"])
-      XCTAssertTrue(output.lowercased().contains("cmd.exe"))
-    }
-  #else
-    func testFindBinaryExecutableFindsAndExecutesBash() throws {
-      let bash = try Host.findBinaryExecutable(invokedAs: "bash")
-      XCTAssertEqual(bash.lastPathComponent, "bash")
-
-      let output = try Process.executionOutput(bash, arguments: ["-lc", "printf '%s' bash-ok"])
-      XCTAssertEqual(output, "bash-ok")
-    }
-  #endif
-
-  func testExecutionOutputThrowsOnNonzeroExit() throws {
+  func testEnvironmentCaseSensitivity() throws {
     #if os(Windows)
-      let executable = try Host.findBinaryExecutable(invokedAs: "cmd")
-      let arguments = ["/c", "exit", "42"]
+      XCTAssertEqual(Host.environment["pAtH"], Host.environment["PATH"])
     #else
-      let executable = try Host.findBinaryExecutable(invokedAs: "bash")
-      let arguments = ["-lc", "exit 42"]
+      try XCTSkipIf(ProcessInfo.processInfo.environment["pAtH"] != nil)
+      XCTAssertNil(Host.environment["pAtH"])
     #endif
-
-    XCTAssertThrowsError(
-      try Process.executionOutput(executable, arguments: arguments), "",
-      { (error) in
-        if let e = error as? Process.NonzeroExit {
-          XCTAssertEqual(e.exitCode, 42)
-          XCTAssertEqual(e.executable, executable)
-          XCTAssertEqual(e.arguments, arguments)
-
-          XCTAssert(e.description.contains("exited with status 42"))
-        } else {
-          XCTFail("Expected Process.NonzeroExit, got \(error)")
-        }
-      })
   }
 
-  func testExecuteReturnsReportOnNonzeroExit() throws {
-    #if os(Windows)
-      let executable = try Host.findBinaryExecutable(invokedAs: "cmd")
-      let arguments = ["/c", "exit", "42"]
-    #else
-      let executable = try Host.findBinaryExecutable(invokedAs: "bash")
-      let arguments = ["-lc", "exit 42"]
-    #endif
+  func testForceWriteReadonly() throws {
+    try FileManager.default.withUniqueTemporaryDirectory { (d) in
+      let f = d.appendingPathComponent("a.txt")
 
-    let r = try Process.execute(executable, arguments: arguments)
-    XCTAssertEqual(r.exitCode, 42)
-    XCTAssertEqual(r.standardOutput, "")
-    XCTAssertEqual(r.standardError, "")
+      try "a".forceWriteReadonly(to: f, encoding: .utf8)
+      XCTAssertEqual(try String(contentsOf: f, encoding: .utf8), "a")
+      XCTAssertFalse(FileManager.default.isWritableFile(atPath: f.path))
+
+      // Overwrites the file although it is read-only.
+      try "b".forceWriteReadonly(to: f, encoding: .utf8)
+      XCTAssertEqual(try String(contentsOf: f, encoding: .utf8), "b")
+      XCTAssertFalse(FileManager.default.isWritableFile(atPath: f.path))
+    }
   }
 
 }

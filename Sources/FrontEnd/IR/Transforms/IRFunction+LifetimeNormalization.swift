@@ -1,3 +1,4 @@
+import StableCollections
 import Utilities
 
 extension IRFunction {
@@ -20,7 +21,7 @@ extension IRFunction {
     emittingInto m: Module.ID, using typer: inout Typer
   ) -> Bool {
     var initial = Transfer.Context()
-    for (i, t) in termParameters.enumerated() {
+    for (i, t) in signature.termParameters.enumerated() {
       addParameter(t, offset: i, to: &initial)
     }
 
@@ -115,6 +116,8 @@ private struct Transfer: AbstractTransferFunction {
         pc = interpret(f.castUnchecked(i, to: IREnumTag.self), from: &f)
       case IRGlobalAccess.self:
         pc = interpret(f.castUnchecked(i, to: IRGlobalAccess.self), from: &f)
+      case IRImplementation.self:
+        pc = interpret(f.castUnchecked(i, to: IRImplementation.self), from: &f)
       case IRLoad.self:
         pc = interpret(f.castUnchecked(i, to: IRLoad.self), from: &f)
       case IRMemoryCopy.self:
@@ -147,6 +150,10 @@ private struct Transfer: AbstractTransferFunction {
         pc = interpret(f.castUnchecked(i, to: IRUnreachable.self), from: &f)
       case IRWitnessTable.self:
         pc = interpret(f.castUnchecked(i, to: IRWitnessTable.self), from: &f)
+      case IRWitnessTableCapture.self:
+        pc = interpret(f.castUnchecked(i, to: IRWitnessTableCapture.self), from: &f)
+      case IRTypeWitness.self:
+        pc = interpret(f.castUnchecked(i, to: IRTypeWitness.self), from: &f)
       case IRYield.self:
         pc = interpret(f.castUnchecked(i, to: IRYield.self), from: &f)
       case let t:
@@ -164,25 +171,38 @@ private struct Transfer: AbstractTransferFunction {
     predecessors: SortedDictionary<IRBlock.ID, Context>, from f: inout IRFunction
   ) -> IRBlockSet {
     var changed: IRBlockSet = []
-    for (k, v) in context.locals {
+
+    var i = context.locals.startIndex
+    while i < context.locals.endIndex {
+      let (k, v) = context.locals[i]
       switch v {
       case .object(let o):
+        i = context.locals.index(after: i)
         assert(unstableParts(o.value).isEmpty)
 
-      case .place(let a):
+      case .place(let a) where context.memory[a.location.root] != nil:
+        i = context.locals.index(after: i)
+
+        // Are there unstable parts that need deinitialization in the predecessors?
         let o = context.withObject(at: a, computingLayoutWith: &self.typer, { (o, _) in o })
         let parts = unstableParts(o.value)
-        if !parts.isEmpty {
-          for (p, c) in predecessors {
-            inContext(c) { (me) in
-              if me.ensureDeinitialized(parts, at: k, before: f.blocks[p].last!, in: &f) {
-                changed.insert(p)
-              }
+        if parts.isEmpty { continue }
+        for (p, c) in predecessors {
+          inContext(c) { (me) in
+            if me.ensureDeinitialized(parts, at: k, atEndOf: p, in: &f) {
+              changed.insert(p)
             }
           }
         }
+
+      default:
+        // We get here when `v` refers to a place that has been removed after interpreting the
+        // instruction that terminates its lifetime in a predecessor. The entry can be removed
+        // since it depends on the lifetime of a place that is dead in the current context.
+        context.locals.remove(at: i)
       }
     }
+
     return changed
   }
 
@@ -315,11 +335,10 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRApply.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    let t = f.result(of: s.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
+    let t = f.resultAsTermAbstraction(of: s.callee, in: program)!
 
     passArgument(.set, s.result, insertingDeinitializationBefore: i.erased, in: &f)
-    for (p, v) in zip(program.types[u].inputs, s.arguments) {
+    for (p, v) in zip(program.types[t].inputs, s.arguments) {
       passArgument(p.access, v, insertingDeinitializationBefore: i.erased, in: &f)
     }
 
@@ -420,6 +439,14 @@ private struct Transfer: AbstractTransferFunction {
 
   /// Interprets `i`, which is in `f`.
   private mutating func interpret(
+    _ i: IRImplementation.ID, from f: inout IRFunction
+  ) -> AnyInstructionIdentity? {
+    context.declare(i.erased, from: f, initially: .initialized)
+    return f.instruction(after: i.erased)
+  }
+
+  /// Interprets `i`, which is in `f`.
+  private mutating func interpret(
     _ i: IRLoad.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
@@ -433,7 +460,7 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRMemoryCopy.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    consume(place: s.source, with: i.erased, in: f)
+    checkInitialized(place: s.source, in: f, at: program.span(s.anchor))
     initialize(place: s.target, in: f)
     return f.instruction(after: i.erased)
   }
@@ -449,7 +476,7 @@ private struct Transfer: AbstractTransferFunction {
     // Emit the move.
     program.withEmitter(insertingIn: module) { (emitter) in
       emitter.lowering(after: i.erased, in: &f) { (e) in
-        e._emitMove([k], s.source, to: s.target)
+        e._emitMove(k, s.source, to: s.target)
       }
     }
 
@@ -504,10 +531,9 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRProject.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    let t = f.result(of: s.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
+    let t = f.resultAsTermAbstraction(of: s.callee, in: program)!
 
-    for (p, v) in zip(program.types[u].inputs, s.arguments) {
+    for (p, v) in zip(program.types[t].inputs, s.arguments) {
       applyParameterPrecondition(p.access, v, insertingDeinitializationBefore: i.erased, in: &f)
     }
 
@@ -525,9 +551,8 @@ private struct Transfer: AbstractTransferFunction {
 
     closeProjection(place, openedWith: opener.access, closedBy: i.erased, in: &f)
 
-    let t = f.result(of: opener.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
-    for (p, v) in zip(program.types[u].inputs, opener.arguments) {
+    let t = f.resultAsTermAbstraction(of: opener.callee, in: program)!
+    for (p, v) in zip(program.types[t].inputs, opener.arguments) {
       applyParameterPostcondition(p.access, v)
     }
 
@@ -541,7 +566,21 @@ private struct Transfer: AbstractTransferFunction {
   private mutating func interpret(
     _ i: IRProperty.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
-    context.declare(i.erased, from: f, initially: .initialized)
+    let s = f.at(i)
+
+    // If the property is referring to a stored property in a struct whose layout is visible, the
+    // instruction behaves like `subfield`.
+    if let index = program.storedPropertyIndex(of: s.part, in: s.anchor.scope) {
+      let field = context.locals[s.whole]!.place!.appending(index)
+      context.locals[.register(i.erased)] = .place(field)
+    }
+
+    // Otherwise, it defines a new place.
+    else {
+      assert(isInitialized(place: s.whole), "abstract property on uninitialized object")
+      context.declare(i.erased, from: f, initially: .initialized)
+    }
+
     return f.instruction(after: i.erased)
   }
 
@@ -595,7 +634,7 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRSubfield.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    let a = context.locals[s.base]!.place!.appending(contentsOf: s.path)
+    let a = context.locals[s.whole]!.place!.appending(s.part)
     context.locals[.register(i.erased)] = .place(a)
     return f.instruction(after: i.erased)
   }
@@ -615,6 +654,7 @@ private struct Transfer: AbstractTransferFunction {
     context.declare(i.erased, from: f, initially: .initialized)
     return f.instruction(after: i.erased)
   }
+
   /// Interprets `i`, which is in `f`.
   private mutating func interpret(
     _ i: IRUnreachable.ID, from f: inout IRFunction
@@ -632,9 +672,25 @@ private struct Transfer: AbstractTransferFunction {
 
   /// Interprets `i`, which is in `f`.
   private mutating func interpret(
+    _ i: IRWitnessTableCapture.ID, from f: inout IRFunction
+  ) -> AnyInstructionIdentity? {
+    context.declare(i.erased, from: f, initially: .initialized)
+    return f.instruction(after: i.erased)
+  }
+
+  /// Interprets `i`, which is in `f`.
+  private mutating func interpret(
+    _ i: IRTypeWitness.ID, from f: inout IRFunction
+  ) -> AnyInstructionIdentity? {
+    context.declare(i.erased, from: f, initially: .initialized)
+    return f.instruction(after: i.erased)
+  }
+
+  /// Interprets `i`, which is in `f`.
+  private mutating func interpret(
     _ i: IRYield.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
-    let (k, _, _) = f.output.remote!
+    let (k, _) = f.signature.output.remote!
     passArgument(k, f.at(i).projectee, insertingDeinitializationBefore: i.erased, in: &f)
     return f.instruction(after: i.erased)
   }
@@ -701,16 +757,13 @@ private struct Transfer: AbstractTransferFunction {
     }
   }
 
-  /// Returns the declaration binding `v`, which computes the source of an access in `f`, or `nil`
-  /// if such a declaration cannot be identified.
-  private func binding(declaring v: IRValue, in f: IRFunction) -> VariableDeclaration.ID? {
-    if let d = f.declaration(v) {
-      return program.cast(d, to: VariableDeclaration.self)
-    } else if let r = v.register, let s = f.at(r) as? IRSubfield, let d = s.declaration {
-      return program.cast(d, to: VariableDeclaration.self)
-    } else {
-      return nil
-    }
+  /// Returns the introducer of the binding declared by `d`, if any.
+  private func introducer(binding d: DeclarationIdentity) -> BindingPattern.Introducer? {
+    guard
+      let v = program.cast(d, to: VariableDeclaration.self),
+      let b = program.bindingDeclaration(containing: v)
+    else { return nil }
+    return program[program[b].pattern].introducer.value
   }
 
   /// Returns the introducer of the binding associated with `v`, which computes the source of an
@@ -719,22 +772,23 @@ private struct Transfer: AbstractTransferFunction {
     binding v: IRValue, in f: IRFunction
   ) -> (BindingPattern.Introducer?, IRValue) {
     var s = v
-    while true {
-      // Is `s` attached to a binding declaration?
-      if let b = binding(declaring: s, in: f).flatMap(program.bindingDeclaration(containing:)) {
-        let k = program[program[b].pattern].introducer.value
-        if (k == .let) && (!program.isLocal(b) || program.isMember(b)) {
-          return (.sinklet, s)
-        } else {
-          return (k, s)
-        }
+    while let r = s.register {
+      if let s = f.at(r) as? IRProperty, let i = introducer(binding: s.part) {
+        let presented = (i == .let) && program.isMember(s.part) ? .sinklet : i
+        return (presented, s.whole)
+      } else if let next = f.source(r) {
+        s = next
+      } else {
+        break
       }
+    }
 
-      // Should we look further?
-      else if let r = s.register.flatMap(f.source(_:)) { s = r }
-
+    if let d = f.declaration(s), let i = introducer(binding: d) {
+      let presented = (i == .let) && !program.isLocal(d) ? .sinklet : i
+      return (presented, s)
+    } else {
       // No binding declaration.
-      else { return (nil, s) }
+      return (nil, s)
     }
   }
 
@@ -759,7 +813,7 @@ private struct Transfer: AbstractTransferFunction {
 
     case (.some(.sinklet), let source):
       // An `inout` access to a `sink let` binding is always invalid.
-      if (k == .inout) || f.isBoundImmutably(source) { return false }
+      if (k == .inout) || isBoundImmutably(source, in: f) { return false }
 
       // Otherwise validity depends on the sequencing of the access relative to other uses.
       let a = context.locals[s.source]!.place!
@@ -773,7 +827,56 @@ private struct Transfer: AbstractTransferFunction {
       unreachable()
 
     case (_, let source):
-      return !f.isBoundImmutably(source)
+      return !isBoundImmutably(source, in: f)
+    }
+  }
+
+  /// Returns `true` iff `v` cannot be used to modify or update a value.
+  private func isBoundImmutably(_ v: IRValue, in f: IRFunction) -> Bool {
+    switch v {
+    case .parameter(let i):
+      return f.signature.termParameters[i].access == .let
+    case .register(let i):
+      return isBoundImmutably(i, in: f)
+    default:
+      return false
+    }
+  }
+
+  /// Returns `true` iff the result of `i` cannot be used to modify or update a value.
+  private func isBoundImmutably(_ i: AnyInstructionIdentity, in f: IRFunction) -> Bool {
+    switch f.tag(of: i) {
+    case IRAlloca.self:
+      return false
+    case IRAccess.self:
+      return (f.at(i) as! IRAccess).capabilities == [.let]
+    case IRCase.self:
+      return isBoundImmutably((f.at(i) as! IRCase).source, in: f)
+    case IRPlaceCast.self:
+      return (f.at(i) as! IRPlaceCast).access == .let
+    case IRPointerToPlace.self:
+      return (f.at(i) as! IRPointerToPlace).access == .let
+    case IRProject.self:
+      return (f.at(i) as! IRProject).access == .let
+    case IRProperty.self:
+      return isBoundImmutably(f.castUnchecked(i, to: IRProperty.self), in: f)
+    case IRSubfield.self:
+      return isBoundImmutably((f.at(i) as! IRSubfield).whole, in: f)
+    default:
+      return true
+    }
+  }
+
+  /// Returns `true` iff the result of `i` cannot be used to modify or update a value.
+  private func isBoundImmutably(_ i: IRProperty.ID, in f: IRFunction) -> Bool {
+    if
+      let v = program.cast(f.at(i).part, to: VariableDeclaration.self),
+      let d = program.bindingDeclaration(containing: v),
+      program[program[d].pattern].introducer.value != .let
+    {
+      return isBoundImmutably(f.at(i).whole, in: f)
+    } else {
+      return true
     }
   }
 
@@ -876,7 +979,7 @@ private struct Transfer: AbstractTransferFunction {
     _ parts: [IndexPath], at place: IRValue,
     before i: AnyInstructionIdentity, in f: inout IRFunction
   ) -> Bool {
-    // Nothing to do if `parts` is empty.
+    // Nothing to do if there are no parts to deinitialize.
     if parts.isEmpty { return true }
 
     // Otherwise, construct an emitter to insert deinitialization.
@@ -895,30 +998,32 @@ private struct Transfer: AbstractTransferFunction {
     }
   }
 
-  /// Ensures that the objects identified by `parts` relative to `place` are deinitialized,
-  /// inserting deinitialization before `i`, which is in `f`, is necessary.
+  /// Ensures that the objects identified by `parts` relative to `place` are deinitialized at the
+  /// end of `b`, which is in `f`, returning `true` if `b` was successfully modified.
+  ///
+  /// Parts of `place` that are not initialized are ignored. New instructions are inserted before
+  /// `b`'s last instruction, which is a terminator.
   private mutating func ensureDeinitialized(
     _ parts: [IndexPath], at place: IRValue,
-    before i: AnyInstructionIdentity, in f: inout IRFunction
+    atEndOf b: IRBlock.ID, in f: inout IRFunction
   ) -> Bool {
     let a = context.locals[place]!.place!
     let o = context.withObject(at: a, computingLayoutWith: &typer, { (o, _) in o })
     let initialized = parts.filter(initializedParts(o.value).contains(_:))
 
-    if !initialized.isEmpty {
-      let success = deinitialize(initialized, at: place, before: i, in: &f)
-      if !success { context.setError() }
-      return success
+    if deinitialize(initialized, at: place, before: f.blocks[b].last!, in: &f) {
+      return !initialized.isEmpty
     } else {
+      context.setError()
       return false
     }
   }
 
-  /// Ensures that place `v`, which is in `f`, is fully deinitialized, inserting deinitialization
-  /// before `i` if necessary.
+  /// Ensures that place `v`, which is in `f`, is fully deinitialized, updating the context and
+  /// inserting deinitialization before `i` if necessary.
   private mutating func ensureDeinitialized(
-    place v: IRValue, before i: AnyInstructionIdentity,
-    in f: inout IRFunction
+    place v: IRValue,
+    before i: AnyInstructionIdentity, in f: inout IRFunction
   ) {
     let a = context.locals[v]!.place!
     var o = context.withObject(at: a, computingLayoutWith: &typer, { (o, _) in o })

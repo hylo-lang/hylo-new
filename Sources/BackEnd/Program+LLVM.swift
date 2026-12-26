@@ -1,6 +1,7 @@
 import BigInt
 import FrontEnd
 import OrderedCollections
+import StableCollections
 import SwiftyLLVM
 import Utilities
 
@@ -57,23 +58,18 @@ extension Program {
   private func llvmName(
     function f: IRFunction.ID, in ctx: borrowing ModuleGenerationContext
   ) -> String {
-    let v = self[ctx.hylo].ir[f].name
-    if case .lowered(let d) = v, let n = externName(of: d) {
-      return n
-    } else {
-      return mangled(v)
-    }
+    llvmName(function: self[ctx.hylo].ir[f].name)
   }
 
-  /// Returns the name of the C function implementing `f` iff `f` was lowered from a declaration
-  /// annotated with `@extern_c_indirect`.
-  private func externCName(
-    of f: IRFunction.ID, in ctx: borrowing ModuleGenerationContext
-  ) -> String? {
-    if case .lowered(let d) = self[ctx.hylo].ir[f].name {
-      return externCName(of: d)
+  /// Returns the name of the function corresponding to `f` in LLVM IR.
+  ///
+  /// The result is the mangled name of `f` unless its declaration has been annotated to specify a
+  /// particular name (e.g., `@extern`).
+  private func llvmName(function f: IRFunction.Name) -> String {
+    if case .lowered(let d) = f, let e = externName(of: d) {
+      return e
     } else {
-      return nil
+      return mangled(f)
     }
   }
 
@@ -95,7 +91,7 @@ extension Program {
     // Get the declaraiton of LLVM function corresponding to `f`. It is possible that this function
     // has already been declared if it has been referred to by some code that was compiled first.
     let result = demandFunction(f, in: &ctx)
-    incorporate(contentsOf: f, into: result, in: &ctx)
+    incorporate(contentsOf: self[ctx.hylo].ir[f], into: result, in: &ctx)
 
     // If `f` is the module's entry, define a "main" function that just applies it.
     if isEntry(f, of: ctx.hylo) {
@@ -104,13 +100,11 @@ extension Program {
     }
   }
 
-  /// Compiles the contents of `source` into `result`.
+  /// Compiles the contents of `ir` into `result`.
   private mutating func incorporate(
-    contentsOf source: IRFunction.ID, into result: FunctionMetadata,
+    contentsOf ir: IRFunction, into result: FunctionMetadata,
     in ctx: inout ModuleGenerationContext
   ) {
-    let ir = self[ctx.hylo].ir[source]
-
     // Nothing to do for functions having no definition.
     guard let sourceEntry = ir.entry else { return }
 
@@ -158,7 +152,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: AnyInstructionIdentity, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -189,6 +183,8 @@ extension Program {
       return incorporate(ctx.ir.castUnchecked(i, to: IRConstantString.self), in: &ctx)
     case IRGlobalAccess.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRGlobalAccess.self), in: &ctx)
+    case IRImplementation.self:
+      return incorporate(ctx.ir.castUnchecked(i, to: IRImplementation.self), in: &ctx)
     case IRLoad.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRLoad.self), in: &ctx)
     case IRMemoryCopy.self:
@@ -211,10 +207,14 @@ extension Program {
       return incorporate(ctx.ir.castUnchecked(i, to: IRSubfield.self), in: &ctx)
     case IRSwitch.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRSwitch.self), in: &ctx)
+    case IRTypeWitness.self:
+      return incorporate(ctx.ir.castUnchecked(i, to: IRTypeWitness.self), in: &ctx)
     case IRUnreachable.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRUnreachable.self), in: &ctx)
     case IRWitnessTable.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRWitnessTable.self), in: &ctx)
+    case IRWitnessTableCapture.self:
+      return incorporate(ctx.ir.castUnchecked(i, to: IRWitnessTableCapture.self), in: &ctx)
     case IRYield.self:
       return incorporate(ctx.ir.castUnchecked(i, to: IRYield.self), in: &ctx)
     case let s:
@@ -222,7 +222,7 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -232,7 +232,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRAlloca.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -245,22 +245,22 @@ extension Program {
       let n = insertLoadTypeSize(from: ctx.value[t]!, in: &ctx)
       let x = ctx.module.llvm.insertAlloca(
         arrayOf: n, ctx.module.llvm.i8, at: ctx.insertionPoint!)
-      ctx.module.llvm.setAlignment(ctx.module.dynamicAllocationAlignment(), for: x)
+      ctx.module.llvm.setAlignment(ctx.module.dynamicAllocationAlignment().bytes, for: x)
       ctx.value[v] = x.v
     }
 
     // Size and alignment are determined at compile-time.
     else {
-      let t = metadata(of: s.storage, in: &ctx.module)
+      let t = metadata(s.storage, in: &ctx.module)
       let x = ctx.module.llvm.insertAlloca(t.llvm, atEntryOf: ctx.llvm)
-      ctx.module.llvm.setAlignment(t.layout.alignment, for: x)
+      ctx.module.llvm.setAlignment(t.layout.alignment.bytes, for: x)
       ctx.value[v] = x.v
     }
 
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApply.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -276,7 +276,7 @@ extension Program {
     // Is the call indirect?
     else {
       let f = codegen(s.callee, in: &ctx)
-      let a = types.seenAsTermAbstraction(ctx.ir.result(of: s.callee)!.type)!
+      let a = types.seenAsTermAbstraction(ctx.ir.type(of: s.callee))!
       let p = prototype(types[a], in: &ctx.module)
       let x = insertArguments(s.arguments, mappedWith: p.mapping, in: &ctx)
       insertCall(f, describedBy: p, with: x, writingResultTo: s.result, in: &ctx)
@@ -285,7 +285,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRApplyBuiltin.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -300,89 +300,110 @@ extension Program {
       ctx.value[v] = ctx.value[s.arguments[0]]!
 
     case .zeroinitializer(let t):
-      ctx.value[v] = metadata(of: t, in: &ctx.module).llvm.unsafe[].null
+      ctx.value[v] = metadata(t, in: &ctx.module).llvm.unsafe[].null
 
-    case .advancedByBytes(let t):
-      let u = types.demand(MachineType.ptr)
-      let p = insertLoad([s.arguments[0]], of: u, in: &ctx)[0]
-      let offsets = insertLoad([s.arguments[1]], of: t, in: &ctx)
-      ctx.value[v] = ctx.module.llvm.insertGetElementPointerInBounds(
-        of: p, typed: ctx.module.llvm.i8, indices: offsets , at: ctx.insertionPoint!).v
+    case .advancedByBytes(let t, let inBounds):
+      let p = metadata(types.demand(MachineType.ptr), in: &ctx.module)
+      let b = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: p.llvm, in: &ctx)
+      let offsets = insertLoad([s.arguments[1]], instancesOf: t, in: &ctx)
+      if inBounds {
+        ctx.value[v] = ctx.module.llvm.insertGetElementPointerInBounds(
+          of: b, typed: ctx.module.llvm.i8, indices: offsets, at: ctx.insertionPoint!).v
+      } else {
+        ctx.value[v] = ctx.module.llvm.insertGetElementPointer(
+          of: b, typed: ctx.module.llvm.i8, indices: offsets, at: ctx.insertionPoint!).v
+      }
+
+    case .alloca(let t):
+      let n = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.iptr.t, in: &ctx)
+      let b = metadata(t, in: &ctx.module)
+      let a = ctx.module.llvm.insertAlloca(arrayOf: n, b.llvm, at: ctx.insertionPoint!)
+      ctx.module.llvm.setAlignment(b.layout.alignment.bytes, for: a)
+      ctx.value[v] = a.v
 
     case .add(let o, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertAdd(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedAdditionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.sadd.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedAdditionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.uadd.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fadd(let f, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFAdd(xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
     case .sub(let o, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSub(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedSubtractionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.ssub.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedSubtractionWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.usub.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fsub(let f, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFSub(xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
     case .mul(let o, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertMul(
         overflow: o.llvm, xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .signedMultiplicationWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.smul.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .unsignedMultiplicationWithOverflow(let t):
       ctx.value[v] = insertCallBuiltinBinaryWithOverflow(
         IntrinsicFunction.llvm.umul.with.overflow, for: t, with: s.arguments, in: &ctx)
+
     case .fmul(let f, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFMul(xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
     case .udiv(let e, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedDiv(
         exact: e, xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .sdiv(let e, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignedDiv(
         exact: e, xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .fdiv(let f, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFDiv(xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
-    case .lshr(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
-      ctx.value[v] = ctx.module.llvm.insertLShr(xs[0], xs[1], at: ctx.insertionPoint!).v
-
     case .urem(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUnsignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .srem(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignedRem(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .frem(let f, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFRem(xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
@@ -393,80 +414,145 @@ extension Program {
     case .assumeInitialized(_):
       unreachable("assume_initialized must have been lowered as IRAssumeState.")
 
+    case .shl(let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      ctx.value[v] = ctx.module.llvm.insertShl(xs[0], xs[1], at: ctx.insertionPoint!).v
+
+    case .ashr(let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      ctx.value[v] = ctx.module.llvm.insertAShr(xs[0], xs[1], at: ctx.insertionPoint!).v
+
+    case .lshr(let t):
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
+      ctx.value[v] = ctx.module.llvm.insertLShr(xs[0], xs[1], at: ctx.insertionPoint!).v
+
     case .and(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseAnd(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .or(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseOr(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
+
     case .xor(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertBitwiseXor(xs[0].v, xs[1].v, at: ctx.insertionPoint!).v
 
     case .fcmp(let f, let p, let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: t, in: &ctx)
       let i = ctx.module.llvm.insertFloatingPointComparison(
         p.llvm, xs[0], xs[1], at: ctx.insertionPoint!)
       ctx.module.llvm.setFastMathFlags(f.llvm, for: i)
       ctx.value[v] = i.v
 
     case .fptrunc(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPTrunc(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fpext(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fptoui(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToUI(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
     case .fptosi(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertFPToSI(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
+    case .ctpop(let t):
+      let integer = metadata(t, in: &ctx.module)
+      let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx)
+      let f = ctx.module.llvm.intrinsic(named: IntrinsicFunction.llvm.ctpop, for: [integer.llvm])!
+      ctx.value[v] = ctx.module.llvm.insertCall(f, on: [a], at: ctx.insertionPoint!).v
+
+    case .ctlz(let t):
+      let integer = metadata(t, in: &ctx.module)
+      let xs = [
+        insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx),
+        ctx.module.llvm.i1.unsafe[].null,
+      ]
+      let f = ctx.module.llvm.intrinsic(named: IntrinsicFunction.llvm.ctlz, for: [integer.llvm])!
+      ctx.value[v] = ctx.module.llvm.insertCall(f, on: xs, at: ctx.insertionPoint!).v
+
+    case .cttz(let t):
+      let integer = metadata(t, in: &ctx.module)
+      let xs = [
+        insertLoad(ctx.value[s.arguments[0]]!, instanceOf: integer.llvm, in: &ctx),
+        ctx.module.llvm.i1.unsafe[].null,
+      ]
+      let f = ctx.module.llvm.intrinsic(named: IntrinsicFunction.llvm.cttz, for: [integer.llvm])!
+      ctx.value[v] = ctx.module.llvm.insertCall(f, on: xs, at: ctx.insertionPoint!).v
 
     case .trunc(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertTrunc(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+
+    case .truncateOrZeroExtend(let from, let to):
+      let t = metadata(from, in: &ctx.module)
+      let u = metadata(to, in: &ctx.module)
+      let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: t.llvm, in: &ctx)
+      if (t.llvm == u.llvm) {
+        ctx.value[v] = a
+      } else if t.layout.size.fixed! < u.layout.size.fixed! {
+        ctx.value[v] = ctx.module.llvm.insertZeroExtend(a, to: u.llvm, at: ctx.insertionPoint!).v
+      } else {
+        ctx.value[v] = ctx.module.llvm.insertTrunc(a, to: u.llvm, at: ctx.insertionPoint!).v
+      }
+
+    case .truncateOrSignExtend(let from, let to):
+      let t = metadata(from, in: &ctx.module)
+      let u = metadata(to, in: &ctx.module)
+      let a = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: t.llvm, in: &ctx)
+      if (t.llvm == u.llvm) {
+        ctx.value[v] = a
+      } else if t.layout.size.fixed! < u.layout.size.fixed! {
+        ctx.value[v] = ctx.module.llvm.insertSignExtend(a, to: u.llvm, at: ctx.insertionPoint!).v
+      } else {
+        ctx.value[v] = ctx.module.llvm.insertTrunc(a, to: u.llvm, at: ctx.insertionPoint!).v
+      }
 
     case .zext(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertZeroExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .sext(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSignExtend(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .uitofp(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertUIToFP(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
     case .sitofp(let from, let to):
-      let xs = insertLoad(s.arguments, of: from, in: &ctx)
+      let xs = insertLoad(s.arguments, instancesOf: from, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertSIToFP(
-        xs[0], to: metadata(of: to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        xs[0], to: metadata(to, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
 
-    case .inttoptr(let t):
-      let xs = insertLoad(s.arguments, of: t, in: &ctx)
-      ctx.value[v] = ctx.module.llvm.insertIntToPtr(xs[0], at: ctx.insertionPoint!).v
+    case .inttoptr:
+      let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.iptr.t, in: &ctx)
+      ctx.value[v] = ctx.module.llvm.insertIntToPtr(
+        x, to: ctx.module.llvm.ptr, at: ctx.insertionPoint!).v
 
-    case .ptrtoint(let t):
-      let u = types.demand(MachineType.ptr)
-      let xs = insertLoad(s.arguments, of: u, in: &ctx)
+    case .ptrtoint:
+      let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertPtrToInt(
-        xs[0], to: metadata(of: t, in: &ctx.module).llvm, at: ctx.insertionPoint!).v
+        x, to: ctx.module.llvm.iptr, at: ctx.insertionPoint!).v
     }
 
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -476,12 +562,12 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRCase.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let m = metadata(ctx.ir.type(of: s.source), in: &ctx.module)
     let t = StructType.UnsafeReference(m.llvm)!
 
     let x = ctx.module.llvm.insertGetStructElementPointer(
@@ -492,36 +578,35 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IREnumTag.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let m = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
-    let t = StructType.UnsafeReference(m.llvm)!
+    let m = metadata(ctx.ir.type(of: s.source), in: &ctx.module)
 
-    let tag = t.unsafe[].fields[0].t
-    let iptr = ctx.module.llvm.iptr.t
+    let tag = m.layout.fields[0]
 
     // Read the value of the tag, which is always at index 0 but whose size depends on the enum.
-    let x0 = ctx.module.llvm.insertGetStructElementPointer(
-      of: ctx.value[s.source]!, typed: t, index: 0, at: ctx.insertionPoint!)
+    let x0 = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: ctx.value[s.source]!, typed: m.llvm, indices: [0], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
     let x1 = ctx.module.llvm.insertLoad(tag, from: x0, at: ctx.insertionPoint!)
 
     // The value of the discriminator may need to be zero-extended, since `enum_tag` is expected
     // to load a `Builtin.word` into register.
-    let v = IRValue.register(i.erased)
+    let iptr = ctx.module.llvm.iptr.t
     if tag != iptr.t {
       let x2 = ctx.module.llvm.insertZeroExtend(x1, to: iptr, at: ctx.insertionPoint!)
-      ctx.value[v] = x2.v
+      ctx.value[.register(i.erased)] = x2.v
     } else {
-      ctx.value[v] = x1.v
+      ctx.value[.register(i.erased)] = x1.v
     }
 
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRConditionalBranch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -533,7 +618,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRConstantString.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -548,51 +633,66 @@ extension Program {
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
     let x = demandGlobal(s.source, in: &ctx.module)
-    let y = ctx.module.llvm.insertAlloca(ctx.module.llvm.ptr, at: ctx.insertionPoint!)
-    ctx.module.llvm.insertStore(x, to: y, at: ctx.insertionPoint!)
-
-    let v = IRValue.register(i.erased)
-    ctx.value[v] = y.v
+    ctx.value[.register(i.erased)] = x.v
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
+  internal mutating func incorporate(
+    _ i: IRImplementation.ID, in ctx: inout FunctionGenerationContext
+  ) -> AnyInstructionIdentity? {
+    let s = ctx.ir.at(i)
+
+    // Compute the LLVM representation of the table.
+    let tableTypeInHylo = ctx.ir.type(of: s.table)
+    let (concept, _) = types.seenAsTraitApplication(tableTypeInHylo)!
+    let tableType = metadata(conformanceTo: concept, in: &ctx.module)
+    let table = codegen(s.table, in: &ctx)
+
+    // The contents of a witness table follow the ordering of its requirements.
+    let index = requirements(of: concept).index(of: s.requirement)!
+    let part = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: table, typed: tableType.llvm,
+      indices: [0, index], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
+
+    let p = typeOfProperty(s.requirement, usedAsInstanceOf: s.interface, in: &ctx.module)
+    let a = ctx.module.llvm.insertLoad(p, from: part, at: ctx.insertionPoint!).v
+    ctx.value[.register(i.erased)] = a
+
+    return ctx.ir.instruction(after: i.erased)
+  }
+
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRLoad.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let t = metadata(of: ctx.ir.resolved(s.type)!.type, in: &ctx.module)
+    let t = metadata(ctx.ir.resolved(s.type)!.type, in: &ctx.module)
     let x = ctx.module.llvm.insertLoad(t.llvm, from: ctx.value[s.source]!, at: ctx.insertionPoint!)
     let v = IRValue.register(i.erased)
     ctx.value[v] = x.v
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRMemoryCopy.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let t = metadata(of: ctx.ir.result(of: s.source)!.type, in: &ctx.module)
+    let t = metadata(ctx.ir.type(of: s.source), in: &ctx.module)
     let n = t.layout.size.fixed ?? fatalError("unexpected dynamic size")
-
-    let ptr = ctx.module.llvm.ptr
-    let i32 = ctx.module.llvm.i32
-    let memcpy = ctx.module.llvm.intrinsic(
-      named: IntrinsicFunction.llvm.memcpy, for: [ptr.t, ptr.t, i32.t])!
 
     let x0 = codegen(s.target, in: &ctx).v
     let x1 = codegen(s.source, in: &ctx).v
-    let x2 = i32.unsafe[].constant(n).v
-    let x3 = ctx.module.llvm.i1.unsafe[].constant(0).v
-    _ = ctx.module.llvm.insertCall(
-      memcpy, on: [x0, x1, x2, x3],
-      at: ctx.insertionPoint!)
+    let x2 = ctx.module.llvm.i32.unsafe[].constant(n).v
+    _ = ctx.module.llvm.insertMemcpy(
+      to: x0, from: x1, count: x2, alignedAt: t.layout.alignment.bytes, at: ctx.insertionPoint!)
 
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPlaceCast.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -602,7 +702,7 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRPointerToPlace.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -612,29 +712,24 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
-  /// The instruction is compiled as a direct call iff the subscriptsubscript being applied is an
-  /// addressor. Otherwise, code dominated by `i` is compiled into a different function that is
-  /// passed as a callback to the subscript. The call to this subscript returns the identifier of
-  /// the basic block to which control-flow should be transferred, if any.
+  /// Code dominated by `i` is compiled into a different function that is passed as a callback to
+  /// the subscript. The latter returns the identifier of the basic block to which control flow
+  /// should be transferred, if any.
   ///
-  /// This method extends `ctx.factoredOut` with the basic blocks that have been compiled into the
+  /// If `i` is part of a plateau or slide, then `regionBoundary` is the instruction at the start
+  /// of the corresponding region. In that case, it serves to identify the basic blocks that have
+  /// been incorporated in the function passing the region as a callback.
+  ///
+  /// The method extends `ctx.factoredOut` with the basic blocks that have been compiled into the
   /// callback. These basic blocks cannot have been visited yet, since they are dominated by `i`.
   /// They shall not be incorporated into the function being compiled.
   internal mutating func incorporate(
-    _ i: IRProject.ID, in ctx: inout FunctionGenerationContext
+    _ i: IRProject.ID, dominatedBy regionBoundary: AnyInstructionIdentity? = nil,
+    in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-
-    // Is the callee an addressor?
-    if let n = seenAsAddressor(s.callee, in: ctx) {
-      let f = demandFunction(named: n, in: &ctx.module)
-      let x = insertArguments(s.arguments, mappedWith: f.prototype.mapping, in: &ctx)
-      let y = ctx.module.llvm.insertCall(f.value, on: x, at: ctx.insertionPoint!)
-      _ = y
-      fatalError()
-    }
 
     // Otherwise, compile the plateau following the project instruction.
     let (plateau, captures, covered) = definePlateau(dominatedBy: i, in: &ctx)
@@ -650,6 +745,9 @@ extension Program {
       }
     }
 
+    // Determine the basic block at the root of the region in which `i` is being incorporated.
+    let regionEntry = regionBoundary.map(ctx.ir.block(defining:)) ?? ctx.ir.entry!
+
     switch s.callee {
     case .function(let n, _):
       let f = demandFunction(named: n, in: &ctx.module)
@@ -660,15 +758,19 @@ extension Program {
       // Compute the branches of a switch terminator redirecting control-flow.
       let after = ctx.module.llvm.insertCall(f.value, on: x, at: ctx.insertionPoint!)
       let i32 = ctx.module.llvm.i32
+
+      let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
       let cases = successors.elements.map { (b: IRBlock.ID) -> SwiftyLLVM.Module.SwitchCase in
-        let n = i32.unsafe[].constant(b.rawValue).v
-        let b = ctx.demandBasicBlock(b)
-        return (n, b)
+        let label = i32.unsafe[].constant(b.rawValue).v
+        if ctx.dominance.dominates(regionEntry, b) {
+          return (label, ctx.demandBasicBlock(b))
+        } else {
+          return (label, done)
+        }
       }
 
       // If none of the blocks covered by the plateau has a successor, we can assume the plateau
       // always returns 0 and there is no need for conditional branching.
-      let done = ctx.module.llvm.appendBlock(to: ctx.llvm)
       if cases.isEmpty {
         ctx.module.llvm.insertBr(to: done, at: ctx.insertionPoint!)
       } else {
@@ -693,42 +795,17 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRProperty.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
-    let s = ctx.ir.at(i)
-
-    // Compute the LLVM types of the whole and its part.
-    let recordHyloType = ctx.ir.result(of: s.record)!.type
-    let w = metadata(of: recordHyloType, in: &ctx.module)
-    let p = typeOfProperty(declaredBy: s.property, withType: s.propertyType, in: &ctx.module)
-
-    // If the whole is a witness table, the property is a requirement of the trait for which the
-    // table is witnessing a conformance.
-    if let (concept, _) = types.seenAsTraitApplication(recordHyloType) {
-      // The contents of a witness table follow the ordering of its requirements.
-      let index = requirements(of: concept).index(of: s.property)!
-      let whole = codegen(s.record, in: &ctx)
-      let part = ctx.module.llvm.insertGetElementPointerInBounds(
-        of: whole, typed: w.llvm,
-        indices: [0, index], indexType: ctx.module.llvm.i32,
-        at: ctx.insertionPoint!)
-
-      let x = ctx.module.llvm.insertLoad(p, from: part, at: ctx.insertionPoint!)
-      let v = FrontEnd.IRValue.register(i.erased)
-      ctx.value[v] = x.v
+    incorporate(i, in: &ctx) { (me, s) in
+      me.storedPropertyIndex(of: s.part, in: s.anchor.scope) ?? unimplemented()
     }
-
-    // Otherwise, the property is a public property of some resilient type.
-    else {
-      fatalError("TODO: resilient records")
-    }
-
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   ///
   /// If the return value of the function being built is passed by output parameter, this method
   /// assumes that this value has already been stored in the memory referred to that parameter it
@@ -741,7 +818,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRStore.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -753,40 +830,15 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSubfield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
-    let s = ctx.ir.at(i)
-
-    let i32 = ctx.module.llvm.i32
-    let base = ctx.ir.result(of: s.base)!.type
-    var current = base
-    var indices = [i32.unsafe[].constant(0).v]
-    for p in s.path {
-      // Get the logical index of the property in its concrete representation.
-      let m = metadata(of: current, in: &ctx.module)
-      let i = m.layout.propertyToField[p]
-
-      // Stop if the property has been erased. The resulting path will be that of its container.
-      if i < 0 { break }
-
-      // Otherwise, move to the next component.
-      indices.append(i32.unsafe[].constant(m.layout.propertyToField[p]).v)
-      current = fields(of: current, visibleFrom: ctx.module.hylo)![p]
-    }
-
-    let b = ctx.value[s.base]!
-    let m = metadata(of: base, in: &ctx.module)
-    let x = ctx.module.llvm.insertGetElementPointerInBounds(
-      of: b, typed: m.llvm, indices: indices, at: ctx.insertionPoint!)
-
-    let v = IRValue.register(i.erased)
-    ctx.value[v] = x.v
+    incorporate(i, in: &ctx, computingMemberIndexWith: { (_, s) in s.part })
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRSwitch.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -807,7 +859,39 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
+  internal mutating func incorporate(
+    _ i: IRTypeWitness.ID, in ctx: inout FunctionGenerationContext
+  ) -> AnyInstructionIdentity? {
+    let s = ctx.ir.at(i)
+
+    // Trivial if the instruction projects a constant.
+    if s.operands.isEmpty {
+      let w = demandGlobalTypeWitness(s.constructor, in: &ctx.module).v
+      ctx.value[.register(i.erased)] = w.v
+      return ctx.ir.instruction(after: i.erased)
+    }
+
+    let int = ctx.module.llvm.iptr
+
+    // Otherwise, we have to construct a type witness by calling a constructor.
+    let u = types.cast(s.constructor, to: UniversalType.self)!
+    let witnessType = rawType(witnessOf: types[u].head, in: &ctx.module)
+    let constructor = demandTypeWitnessConstructor(u, in: &ctx.module)
+    let arguments = s.operands.map { (x) in
+      ctx.module.llvm.insertPtrToInt(ctx.value[x]!, to: int, at: ctx.insertionPoint!).v
+    }
+
+    let witness = ctx.module.llvm.insertAlloca(witnessType, atEntryOf: ctx.result.value)
+    ctx.module.llvm.setAlignment(ctx.module.typeWitnessAlignment().bytes, for: witness)
+    let xs = insertTemporaryArray(of: int, initializedWith: arguments, in: &ctx)
+    _ = ctx.module.llvm.insertCall(constructor, on: [witness.v, xs], at: ctx.insertionPoint!)
+
+    ctx.value[.register(i.erased)] = witness.v
+    return ctx.ir.instruction(after: i.erased)
+  }
+
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRUnreachable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -815,36 +899,89 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRWitnessTable.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
 
-    let entries = s.operands.map { (x) in
-      codegen(x, in: &ctx)
+    // A witness table is composed of a field for each requirement of the trait whose conformance
+    // is witnessed (i.e., the table's entries), followed by the table's captures.
+    let abstractTableType = metadata(s.witnessType, in: &ctx.module)
+    let entriesType = StructType.UnsafeReference(abstractTableType.llvm)!
+    let entriesSize = ctx.module.llvm.layout.storageSize(of: entriesType)
+
+    // Captures are represented as a sequence of pointers laid out contiguously in the order in
+    // which they appear in the instruction.
+    let storageSize = entriesSize + (ctx.module.llvm.layout.pointerSize * s.captures.count)
+
+    // Allocate storage for the entire table.
+    let tableRawType = ctx.module.llvm.arrayType(storageSize, ctx.module.llvm.i8)
+    let storage = ctx.module.llvm.insertAlloca(tableRawType, atEntryOf: ctx.result.value)
+    ctx.module.llvm.setAlignment(abstractTableType.layout.alignment.bytes, for: storage)
+
+    // Store the entries.
+    for (i, e) in s.entries.enumerated() {
+      let v = codegen(e, in: &ctx)
+      let p = ctx.module.llvm.insertGetStructElementPointer(
+        of: storage, typed: entriesType, index: i, at: ctx.insertionPoint!)
+      ctx.module.llvm.insertStore(v, to: p, at: ctx.insertionPoint!)
     }
 
-    let tableType = metadata(of: s.witnessType, in: &ctx.module)
+    let table = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: storage, typed: tableRawType,
+      indices: [0], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
 
-    unimplemented(if: !entries.allSatisfy(\.unsafe[].isConstant),
-      """
-      Runtime-defined IRWitnessTable operand. https://github.com/hylo-lang/hylo-new/issues/342
+    // Store the captures, if any.
+    if !s.captures.isEmpty {
+      // The computation of an individual capture's offset is justified by the assertions made
+      // during the computation of the storage's size and alignment.
+      let stride = ctx.module.llvm.layout.pointerSize
+      for (i, c) in s.captures.enumerated() {
+        let x0 = codegen(c, in: &ctx)
+        let x1 = ctx.module.llvm.insertGetElementPointerInBounds(
+          of: table, typed: ctx.module.llvm.i8,
+          indices: [entriesSize + (i * stride)], indexType: ctx.module.llvm.i32,
+          at: ctx.insertionPoint!)
+        ctx.module.llvm.insertStore(x0, to: x1, at: ctx.insertionPoint!)
+      }
+    }
 
-      In:
-      \(show(ctx.ir))
-
-      """)
-
-    let table = ctx.module.llvm.structConstant(
-      of: StructType.UnsafeReference(tableType.llvm)!, aggregating: entries)
-
-    let v = IRValue.register(i.erased)
-    ctx.value[v] = table.v
+    ctx.value[.register(i.erased)] = table.v
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`.
+  /// Generates the LLVM IR corresponding to `i`.
+  internal mutating func incorporate(
+    _ i: IRWitnessTableCapture.ID, in ctx: inout FunctionGenerationContext
+  ) -> AnyInstructionIdentity? {
+    let s = ctx.ir.at(i)
+
+    let abstractTableTypeInHylo = ctx.ir.type(of: s.source)
+    let abstractTableType = metadata(abstractTableTypeInHylo, in: &ctx.module)
+
+    // Compute a pointer to the start of the witness table.
+    let x0 = codegen(s.source, in: &ctx)
+
+    // Move the pointer to the end of the table's entries.
+    let x1 = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: x0, typed: abstractTableType.llvm,
+      indices: [1], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
+
+    // Move the pointer to the selected capture.
+    let x2 = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: x1, typed: ctx.module.llvm.ptr,
+      indices: [s.index], indexType: ctx.module.llvm.i32,
+      at: ctx.insertionPoint!)
+
+    let x3 = ctx.module.llvm.insertLoad(ctx.module.llvm.ptr, from: x2, at: ctx.insertionPoint!)
+    ctx.value[.register(i.erased)] = x3.v
+    return ctx.ir.instruction(after: i.erased)
+  }
+
+  /// Generates the LLVM IR corresponding to `i`.
   internal mutating func incorporate(
     _ i: IRYield.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
@@ -874,29 +1011,45 @@ extension Program {
     return nil
   }
 
-  /// Returns the LLVM function corresponding to `f`, declaring it if necessary.
-  ///
-  /// If `f` is a subscript, the result is the function that represents its ramp, which accepts a
-  /// caller plateau and its environment as extra parameters. Slides are declared during the code
-  /// generation of a subscript and are typically never called directly from another context.
-  private mutating func demandFunction(
-    _ f: IRFunction.ID, in ctx: inout ModuleGenerationContext
-  ) -> FunctionMetadata {
-    let ir = self[ctx.hylo].ir[f]
-    if let existing = ctx.functionMetadata[ir.name] {
-      return existing
+  /// Generates the LLVM IR corresponding to `i`, which projects a part of a whole, applying
+  /// `memberIndex` to compute the logical index of the part being accessed.
+  private mutating func incorporate<T: IRPart>(
+    _ i: T.ID, in ctx: inout FunctionGenerationContext,
+    computingMemberIndexWith memberIndex: (inout Self, T) -> Int
+  ) {
+    let s = ctx.ir.at(i)
+
+    // Compute the LLVM representation of the whole.
+    let wholeTypeInHylo = ctx.ir.type(of: s.whole)
+    let whole = codegen(s.whole, in: &ctx)
+
+    // Lookup the offset of the property.
+    let index = memberIndex(&self, s)
+
+    // Do we have to read the offset from a type witness?
+    if let witness = s.wholeWitness {
+      // Get the base address of the record offsets.
+      let recordOffsets = insertGetRecordOffsets(
+        ctx.value[witness]!, at: ctx.insertionPoint!, in: &ctx.module)
+
+      // Load the offset of the property.
+      let offsetAddress = ctx.module.llvm.insertGetElementPointerInBounds(
+        of: recordOffsets, typed: ctx.module.llvm.iptr,
+        indices: [index], indexType: ctx.module.llvm.i32, at: ctx.insertionPoint!)
+      let offset = ctx.module.llvm.insertLoad(
+        ctx.module.llvm.iptr, from: offsetAddress, at: ctx.insertionPoint!)
+
+      // Advance the base address of the whole by the offset of the part.
+      let a = ctx.module.llvm.insertGetElementPointerInBounds(
+        of: whole, typed: ctx.module.llvm.i8, indices: [offset.v], at: ctx.insertionPoint!)
+      ctx.value[.register(i.erased)] = a.v
     }
 
-    let name = llvmName(function: f, in: ctx)
-    let signature = ir.signature()
-
-    let p = prototype(signature.head, in: &ctx)
-    let v = ctx.llvm.declareFunction(name, p.signature)
-    setupAttributes(of: v, compiledFrom: f, in: &ctx)
-
-    let m = FunctionMetadata(prototype: p, value: v, isRamp: ir.isSubscript)
-    ctx.functionMetadata[ir.name] = m
-    return m
+    // Otherwise we can compute the offset at compile-time.
+    else {
+      let a = insertGetFieldAddress(at: index, in: whole, instanceOf: wholeTypeInHylo, in: &ctx)
+      ctx.value[.register(i.erased)] = a
+    }
   }
 
   /// Returns the result of `demandFunction(_:in:)` with the identity of `f`, which is declared in
@@ -904,8 +1057,54 @@ extension Program {
   private mutating func demandFunction(
     named f: IRFunction.Name, in ctx: inout ModuleGenerationContext
   ) -> FunctionMetadata {
-    let k = self[ctx.hylo].ir.identity(function: f)!
-    return demandFunction(k, in: &ctx)
+    let g = self[ctx.hylo].ir.identity(function: f)!
+    return demandFunction(g, in: &ctx)
+  }
+
+  /// Returns the result of `demandFunction(_:in:)` with the identity of `f`, which is declared in
+  /// the module being compiled.
+  private mutating func demandFunction(
+    _ f: IRFunction.ID, in ctx: inout ModuleGenerationContext
+  ) -> FunctionMetadata {
+    let g = self[ctx.hylo].ir[f]
+    return demandFunction(g, in: &ctx)
+  }
+
+  /// Returns the LLVM function corresponding to `ir`, declaring it if necessary.
+  ///
+  /// If `ir` is a subscript, the result is the function that represents its ramp, which accepts a
+  /// caller plateau and its environment as extra parameters. Slides are declared during the code
+  /// generation of a subscript and are typically never called directly from another context.
+  private mutating func demandFunction(
+    _ ir: IRFunction, in ctx: inout ModuleGenerationContext
+  ) -> FunctionMetadata {
+    if let existing = ctx.functionMetadata[ir.name] {
+      return existing
+    }
+
+    let name = llvmName(function: ir.name)
+    let p = prototype(ir.signature.head(), in: &ctx)
+    let v = ctx.llvm.declareFunction(name, p.signature)
+    setupAttributes(of: v, compiledFrom: ir, in: &ctx)
+
+    let m = FunctionMetadata(prototype: p, value: v, isRamp: ir.isSubscript)
+    ctx.functionMetadata[ir.name] = m
+    return m
+  }
+
+  /// Returns the LLVM function corresponding to `ir`, which is a function defined in the standard
+  /// library, declaring it if necessary.
+  private mutating func demandStandardLibraryFunction(
+    _ ir: StandardLibraryEntity, in ctx: inout ModuleGenerationContext
+  ) -> FunctionMetadata {
+    let demanded = IRFunction.Name.lowered(standardLibraryDeclaration(ir))
+    if let existing = ctx.functionMetadata[demanded] {
+      return existing
+    }
+
+    let standardLibrary = self.identity(module: Module.standardLibraryName)!
+    let g = self[standardLibrary].ir.identity(function: demanded)!
+    return demandFunction(self[standardLibrary].ir[g], in: &ctx)
   }
 
   /// Returns the prototype of a LLVM IR function corresponding to a Hylo IR function whose
@@ -927,7 +1126,7 @@ extension Program {
 
     // The input parameters of the IR function come first.
     for p in a.inputs {
-      let t = metadata(of: p.type, in: &ctx)
+      let t = metadata(p.type, in: &ctx)
 
       // Parameters of size 0 are simply ignored.
       if t.layout.size == 0 {
@@ -952,7 +1151,7 @@ extension Program {
       inputs.append(ctx.llvm.functionPointer.t)
       inputs.append(ctx.llvm.ptr.t)
 
-      let u = metadata(of: .void, in: &ctx)
+      let u = metadata(.void, in: &ctx)
       let t = ctx.llvm.functionType(from: inputs, to: ctx.llvm.i32.t)
       return .init(
         signature: t,
@@ -961,7 +1160,7 @@ extension Program {
 
     // Otherwise, the return value depends on the size of its type.
     else {
-      let o = metadata(of: a.output, in: &ctx)
+      let o = metadata(a.output, in: &ctx)
 
       // Can the result be erased?
       if o.layout.size == 0 {
@@ -990,13 +1189,13 @@ extension Program {
     }
   }
 
-  /// Configures the attributes of `g`, which is the LLVM function to which `f` compiles.
+  /// Configures the attributes of `g`, which is the LLVM function to which `ir` compiles.
   private mutating func setupAttributes(
-    of g: Function.UnsafeReference, compiledFrom f: IRFunction.ID,
+    of g: Function.UnsafeReference, compiledFrom ir: IRFunction,
     in ctx: inout ModuleGenerationContext
   ) {
-    if isPrivate(self[ctx.hylo].ir[f].name, in: ctx.hylo) {
-      assert(self[ctx.hylo].ir[f].isDefined || externCName(of: f, in: ctx) != nil)
+    if isPrivate(ir.name) {
+      assert(ir.isDefined || externCName(of: ir.name) != nil)
       ctx.llvm.setLinkage(.private, for: g)
     }
   }
@@ -1031,7 +1230,7 @@ extension Program {
       let m = ctx.result.prototype.mapping
       let t = (j >= 0) ? m.inputs[j].type : m.output!.type
       let x = ctx.module.llvm.insertAlloca(t.llvm, at: ctx.insertionPoint!)
-      ctx.module.llvm.setAlignment(t.layout.alignment, for: x)
+      ctx.module.llvm.setAlignment(t.layout.alignment.bytes, for: x)
       if j >= 0 {
         ctx.module.llvm.insertStore(
           ctx.llvm.unsafe[].parameters[j], to: x, at: ctx.insertionPoint!)
@@ -1079,49 +1278,168 @@ extension Program {
     case .lowered:
       fatalError("TODO: global bindings")
     case .witness(let t):
-      return demandGlobalTypeWitness(of: t, in: &ctx)
+      return demandGlobalTypeWitness(t, in: &ctx)
     }
   }
 
-  /// Returns the global LLVM variable containing the type witness of `t`, declaring it if
-  /// necessary.
+  /// Returns a global LLVM variable representing a witness of `t`, declaring it if necessary.
   ///
-  /// - Requires: `t` is dealiased.
+  /// This method can only be used to form witnesses of closed types (i.e., types in which no
+  /// generic parameter occurs free). Use `insertTypeWitness(_:reusing:at:in:in:)` to construct
+  /// witnesses of non-closed types (e.g., `Pointer<T>` where `T` is a parameter).
+  ///
+  /// - Requires: `t` closed and dealiased.
   private mutating func demandGlobalTypeWitness(
-    of t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
+    _ t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
   ) -> SwiftyLLVM.GlobalVariable.UnsafeReference {
-    // TODO: type arguments/parameters
-    // TODO: witnesses of opaque types
-
     let name = llvmName(global: .witness(t))
+
+    // Did we already computed the type result?
     if let existing = ctx.llvm.global(named: name) {
       return existing
     }
 
+    // Compute the offsets of each member, if known.
+    var offsets: [Int] = []
+    let m = metadata(t, in: &ctx)
+    if !m.layout.size.isDynamic, let s = StructType.UnsafeReference(m.llvm) {
+      for i in m.layout.propertyToField {
+        offsets.append(i > 0 ? ctx.llvm.layout.offset(of: i, in: s) : 0)
+      }
+    } else {
+      assert(m.layout.propertyToField.isEmpty)
+    }
+
+    // TODO: Resilience
+
     // Declare the symbol.
-    let symbol = ctx.llvm.declareGlobalVariable(name, ctx.typeWitnessHeader)
+    let int = ctx.llvm.iptr
+    let witnessType = ctx.llvm.structType(
+      Array(ctx.typeWitnessHeader.t, prependedTo: repeatElement(int.t, count: offsets.count)))
+    let symbol = ctx.llvm.declareGlobalVariable(name, witnessType)
+
+    ctx.llvm.setAlignment(ctx.typeWitnessAlignment().bytes, for: symbol)
     ctx.llvm.setLinkage(.private, for: symbol)
 
-    // The symbol is defined iff the layout of the type is fixed, so that it may be inlined in
-    // the module. Otherwise, the witness is for a type whose layout is defined externally.
-    let m = metadata(of: t, in: &ctx)
-    guard let s = m.layout.size.fixed else { return symbol }
+    // Build the value of the witness.
+    let sizeAndAlignment = ctx.llvm.i64.unsafe[].constant(
+      UInt64((m.layout.size.fixed ?? 0) << 16) | UInt64(m.layout.alignment.bytes))
+    let head = ctx.llvm.structConstant(
+      of: ctx.typeWitnessHeader, aggregating: [sizeAndAlignment.v])
+    let tail = offsets.map({ (o) in int.unsafe[].constant(o).v })
 
-    let fields: [LLVMValue] = [
-      demandGlobalString(show(t), in: &ctx).v,
-      ctx.llvm.i32.unsafe[].constant(s).v,
-      ctx.llvm.i16.unsafe[].constant(m.layout.alignment).v,
-      ctx.llvm.i16.unsafe[].zero.v,
-    ]
-
-    let alignment = ctx.llvm.layout.preferredAlignment(of: ctx.typeWitnessHeader)
-    ctx.llvm.setAlignment(alignment, for: symbol)
-
-    let initializer = ctx.llvm.structConstant(of: ctx.typeWitnessHeader, aggregating: fields)
+    // Define the symbol.
+    let initializer = ctx.llvm.structConstant(
+      of: witnessType, aggregating: Array(head.v, prependedTo: tail))
     ctx.llvm.setInitializer(initializer, for: symbol)
     ctx.llvm.setGlobalConstant(true, for: symbol)
 
     return symbol
+  }
+
+  /// Returns a function implementing a type witness constructor for applications of `t`.
+  private mutating func demandTypeWitnessConstructor(
+    _ t: UniversalType.ID, in ctx: inout ModuleGenerationContext
+  ) -> SwiftyLLVM.Function.UnsafeReference {
+    let name = mangled(IRFunction.Name.typeWitnessConstructor(t))
+
+    // Did we already compute the type result?
+    if let existing = ctx.llvm.function(named: name) {
+      return existing
+    }
+
+    let ptr = ctx.llvm.ptr
+    let int = ctx.llvm.iptr
+    let i32 = ctx.llvm.i32
+    let i64 = ctx.llvm.i64
+
+    // Declare the witness constructor.
+    let constructor = ctx.llvm.declareFunction(name, ctx.typeWitnessConstructor)
+
+    // The linkage of the constructor depends on the type being witnessed. If it's struct or enum,
+    // then linkage depends on the visibility of its declaration. If it's structural, then we can
+    // assume all definitions are identical.
+    if let d = declaration(whereStructOrEnum: types[t].head) {
+      if isPrivate(d) {
+        ctx.llvm.setLinkage(.private, for: constructor)
+        assert(d.module == ctx.hylo)
+      } else {
+        ctx.llvm.setLinkage(.external, for: constructor)
+        if d.module != ctx.hylo { return constructor }
+      }
+    } else {
+      // Note: since witness constructors of structural types should all be identical, we may want
+      // to have them get eventually merged in final libraries.
+      ctx.llvm.setLinkage(.private, for: constructor)
+    }
+
+    // We're here because we must define the constructor, either because the type being witnessed
+    // is structural or because it is declared in the current module.
+    let e = ctx.llvm.appendBlock(to: constructor)
+    var p = ctx.llvm.endOf(e)
+
+    // The first parameter denotes the witness being initialized; the second parameter is an array
+    // containing the witnesses of the type arguments.
+    let receiver = constructor.unsafe[].parameters[0]
+    var witnesses: [AnyTypeIdentity: (LLVMValue, knownEvaluated: Bool)] = [:]
+    for (i, argument) in types[t].parameters.enumerated() {
+      let v = ctx.llvm.insertGetElementPointerInBounds(
+        of: constructor.unsafe[].parameters[1], typed: ptr, indices: [i], indexType: i32, at: p)
+      witnesses[argument.erased] = (ctx.llvm.insertLoad(int, from: v, at: p).v, false)
+    }
+
+    // Are there fields of which we have to compute the offsets?
+    if let rs = fields(of: types[t].head, visibleFrom: ctx.hylo) {
+      let offsets = insertGetRecordOffsets(receiver.v, at: p, in: &ctx)
+
+      // Can we compute the layout at compile-time?
+      if let layout = record(fields: rs, in: &ctx) {
+        let sizeAndAlignment = ctx.llvm.i64.unsafe[].constant(
+          UInt64((layout.size.fixed ?? 0) << 16) | UInt64(layout.alignment.bytes)).v
+        ctx.llvm.insertStore(sizeAndAlignment, to: receiver, at: p)
+
+        let d = ctx.llvm.structType(layout.fields, packed: true)
+        for i in layout.propertyToField {
+          let n = i > 0 ? ctx.llvm.layout.offset(of: i, in: d) : 0
+          let o = ctx.llvm.insertGetElementPointerInBounds(
+            of: offsets, typed: int, indices: [i], indexType: ctx.llvm.i32, at: p)
+          ctx.llvm.insertStore(int.unsafe[].constant(n), to: o, at: p)
+        }
+      }
+
+      // Is there just a single member?
+      else if let m = rs.uniqueElement {
+        let w = insertTypeWitness(m, reusing: &witnesses, at: &p, in: constructor, in: &ctx)
+        let sizeAndAlignment = ctx.llvm.insertLoad(i64, from: w, at: p)
+        ctx.llvm.insertStore(sizeAndAlignment, to: receiver, at: p)
+        ctx.llvm.insertStore(int.unsafe[].constant(0), to: offsets, at: p)
+      }
+
+      // Otherwise, compute the layout at run-time.
+      else {
+        // Create a buffer with the witnesses of all stored members.
+        let membersType = ctx.llvm.arrayType(rs.count, ptr)
+        let members = ctx.llvm.insertAlloca(membersType, atEntryOf: constructor)
+        for (i, m) in rs.enumerated() {
+          let argument = insertTypeWitness(
+            m, reusing: &witnesses, at: &p, in: constructor, in: &ctx)
+          let parameter = ctx.llvm.insertGetElementPointerInBounds(
+            of: members, typed: membersType, indices: [0, i], indexType: i32, at: p)
+          ctx.llvm.insertStore(argument, to: parameter, at: p)
+        }
+
+        let length = int.unsafe[].constant(rs.count)
+        let sizeAndAlignment = insertCallStandardLibraryFunction(
+          .initializeRecordOffsets, with: [offsets.v, members.v, length.v],
+          at: p, in: constructor, in: &ctx)
+        ctx.llvm.insertStore(sizeAndAlignment, to: receiver, at: p)
+      }
+    } else {
+      unimplemented("type witness constructor for \(show(t))")
+    }
+
+    ctx.llvm.insertReturn(at: p)
+    return constructor
   }
 
   /// Returns the internal representation of a Hylo string (i.e., an instance of `Hylo.String`)
@@ -1170,31 +1488,58 @@ extension Program {
     return w
   }
 
+  /// Returns a pointer to the field at `index` relative to `record`, which is a pointer to storage
+  /// for an instance of `recordTypeInHylo`.
+  private mutating func insertGetFieldAddress(
+    at index: Int, in record: LLVMValue, instanceOf recordTypeInHylo: AnyTypeIdentity,
+    in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    let m = metadata(recordTypeInHylo, in: &ctx.module)
+    let i = m.layout.propertyToField[index]
+
+    // If the property's been erased, the result is the address of the whole.
+    if i < 0 { return record }
+
+    // Otherwise, we compute it with getelementptr.
+    let i32 = ctx.module.llvm.i32
+    let indices = [i32.unsafe[].constant(0).v, i32.unsafe[].constant(i).v]
+    let address = ctx.module.llvm.insertGetElementPointerInBounds(
+      of: record, typed: m.llvm, indices: indices, at: ctx.insertionPoint!)
+    return address.v
+  }
+
   /// Returns the LLVM values corresponding to `xs`, which are instances of `t`, loaded in memory.
   ///
   /// `xs` is an array of IR values denoting places of type `t`, which are defined in the current
   /// context. This method inserts a load for each of these values in the compiled function.
   private mutating func insertLoad(
-    _ xs: [FrontEnd.IRValue], of t: MachineType.ID, in ctx: inout FunctionGenerationContext
+    _ xs: [FrontEnd.IRValue], instancesOf t: MachineType.ID,
+    in ctx: inout FunctionGenerationContext
   ) -> [LLVMValue] {
-    let m = metadata(of: t, in: &ctx.module)
+    let m = metadata(t, in: &ctx.module)
     return xs.map { (x) in
-      ctx.module.llvm.insertLoad(m.llvm, from: ctx.value[x]!, at: ctx.insertionPoint!).v
+      insertLoad(ctx.value[x]!, instanceOf: m.llvm, in: &ctx)
     }
+  }
+
+  /// Returns the instance stored at `x`, which is an instance of `t`, loaded in memory.
+  private mutating func insertLoad(
+    _ x: LLVMValue, instanceOf t: LLVMType,
+    in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    ctx.module.llvm.insertLoad(t, from: x, at: ctx.insertionPoint!).v
   }
 
   /// Returns the size of a type witnessed by `witness`, which is a pointer to the start of a type
   /// witness stored in memory.
   private mutating func insertLoadTypeSize(
     from witness: LLVMValue, in ctx: inout FunctionGenerationContext
-  ) -> SwiftyLLVM.Load.UnsafeReference {
+  ) -> LLVMValue {
     let x0 = ctx.module.llvm.insertLoad(
-      ctx.module.llvm.ptr, from: witness, at: ctx.insertionPoint!)
-    let x1 = ctx.module.llvm.insertGetStructElementPointer(
-      of: x0, typed: ctx.module.typeWitnessHeader, index: 1, at: ctx.insertionPoint!)
-    let x2 = ctx.module.llvm.insertLoad(
-      ctx.module.llvm.i32, from: x1, at: ctx.insertionPoint!)
-    return x2
+      ctx.module.llvm.i64, from: witness, at: ctx.insertionPoint!)
+    let x1 = ctx.module.llvm.insertAShr(
+      x0, ctx.module.llvm.i64.unsafe[].constant(16), at: ctx.insertionPoint!)
+    return x1.v
   }
 
   /// Returns the representations of `arguments`, which are passed to `callee`, in LLVM IR.
@@ -1248,15 +1593,14 @@ extension Program {
         callee.v, typed: shape.signature.t, on: xs, at: ctx.insertionPoint!)
 
     case .byValue:
+      let o = codegen(result, in: &ctx)
       let x = ctx.module.llvm.insertCall(
         callee.v, typed: shape.signature.t, on: xs, at: ctx.insertionPoint!)
-      let o = codegen(result, in: &ctx)
       ctx.module.llvm.insertStore(x, to: o, at: ctx.insertionPoint!)
       // TODO: Alignment
 
     case .byReference:
-      let o = codegen(result, in: &ctx)
-      xs.append(o)
+      xs.append(codegen(result, in: &ctx))
       _ = ctx.module.llvm.insertCall(
         callee.v, typed: shape.signature.t, on: xs, at: ctx.insertionPoint!)
     }
@@ -1267,13 +1611,13 @@ extension Program {
     _ callee: FrontEnd.IntegerPredicate, for integer: MachineType.ID, with xs: [FrontEnd.IRValue],
     in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
-    let loaded = insertLoad(xs, of: integer, in: &ctx)
+    let loaded = insertLoad(xs, instancesOf: integer, in: &ctx)
     let result = ctx.module.llvm.insertIntegerComparison(
       .init(callee), loaded[0], loaded[1], at: ctx.insertionPoint!)
     return result.v
   }
 
-  /// Generates the LLVM IR code for applying `callee`, which is the name of a function in the
+  /// Generates the LLVM IR for applying `callee`, which is the name of a function in the
   /// family of `llvm.x.with.overflow`, to `xs`.
   ///
   /// - Requires: `xs` is a list of pointers to the actual operands.
@@ -1282,14 +1626,14 @@ extension Program {
     in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
     let bool = types.demand(MachineType.i(1))
-    let pair = types.tuple(of: [integer.erased, bool.erased])
+    let pair = types.demand(Tuple([integer.erased, bool.erased]))
 
-    let m = metadata(of: integer, in: &ctx.module)
-    let n = metadata(of: pair, in: &ctx.module)
+    let m = metadata(integer, in: &ctx.module)
+    let n = metadata(pair, in: &ctx.module)
     let f = ctx.module.llvm.intrinsic(named: callee, for: [m.llvm])!
 
     // Apply the intrinsic.
-    let loaded = insertLoad(xs, of: integer, in: &ctx)
+    let loaded = insertLoad(xs, instancesOf: integer, in: &ctx)
     let result = ctx.module.llvm.insertCall(f, on: loaded, at: ctx.insertionPoint!)
 
     // Unpack the tuple returned by the intrinsic and re-pack it with Hylo's layout.
@@ -1304,7 +1648,42 @@ extension Program {
     return adapted
   }
 
-  /// Generates the LLVM IR code for returning from the function being compiled.
+  /// Generates LLVM IR for applying the standard library function `callee` to the `xs`.
+  ///
+  /// - Requires: No input argument is erased or passed by reference.
+  private mutating func insertCallStandardLibraryFunction(
+    _ callee: Program.StandardLibraryEntity, with xs: consuming [LLVMValue],
+    at p: borrowing InsertionPoint,
+    in f: Function.UnsafeReference,
+    in ctx: inout ModuleGenerationContext
+  ) -> LLVMValue {
+    let function = demandStandardLibraryFunction(callee, in: &ctx)
+    precondition(function.prototype.mapping.inputs.count == xs.count)
+
+    let s = function.prototype.signature
+    for (i, parameter) in function.prototype.mapping.inputs.enumerated() {
+      precondition(parameter.convention == .byValue(i))
+      let v = ctx.llvm.poisonValue(of: s.unsafe[].parameters[i])
+      xs[i] = ctx.llvm.insertInsertValue(xs[i], at: 0, into: v, at: p).v
+    }
+
+    switch function.prototype.mapping.output!.convention {
+    case .erased, .byValue:
+      // Non-erased results define a register.
+      return ctx.llvm.insertCall(function.value, on: xs, at: p).v
+
+    case .byReference:
+      // Allocate memory for the result, which is returned by reference.
+      let t = function.prototype.mapping.output!.type
+      let r = ctx.llvm.insertAlloca(t.llvm, atEntryOf: f)
+      ctx.llvm.setAlignment(t.layout.alignment.bytes, for: r)
+      xs.append(r.v)
+      _ = ctx.llvm.insertCall(function.value, on: xs, at: p).v
+      return ctx.llvm.insertLoad(t.llvm, from: r, at: p).v
+    }
+  }
+
+  /// Generates the LLVM IR for returning from the function being compiled.
   private func insertReturn(in ctx: inout FunctionGenerationContext) {
     let p = ctx.module.functionMetadata[ctx.ir.name]!.prototype.mapping.output!
 
@@ -1317,6 +1696,188 @@ extension Program {
       let y = ctx.module.llvm.insertLoad(p.type.llvm, from: x, at: ctx.insertionPoint!)
       // TODO: alignment
       ctx.module.llvm.insertReturn(y, at: ctx.insertionPoint!)
+    }
+  }
+
+  /// Generates the LLVM IR computing the base address of the buffer containing the offsets of the
+  /// record type witnessed by `typeWitness`.
+  private mutating func insertGetRecordOffsets(
+    _ typeWitness: LLVMValue, at p: borrowing InsertionPoint, in ctx: inout ModuleGenerationContext
+  ) -> LLVMValue {
+    let headerSize = ctx.llvm.layout.storageSize(of: ctx.typeWitnessHeader)
+    let memberOffsets = ctx.llvm.insertGetElementPointerInBounds(
+      of: typeWitness, typed: ctx.llvm.i8, indices: [headerSize], indexType: ctx.llvm.i32, at: p)
+    return memberOffsets.v
+  }
+
+  /// Returns a witness of `t` or a closure constructing one, using `witnesses` as a cache.
+  ///
+  /// Let `(w0, e0)` be a return value. If `e0` is `true`, then `w0` is a an instance of `ptr`
+  /// referring to a witness of `t`. If `e` is `false`, then `w` is an instance of `iptr` encoding
+  /// a tagged pointer to either a witness of `t` or a closure computing one. The tag is stored in
+  /// the lowest bit of `w`, which is set iff `w` refers to a closure.
+  ///
+  /// A closures is expressed as a tuple `(c, s)`, where `c` is a pointer to another type witness
+  /// constructor and `n` is the size the witnesses that `c` initializes, followed by a tail buffer
+  /// containing the arguments that should be passed to `c`. These arguments are represented as
+  /// tagged pointer using the same encoding as the results of this method.
+  ///
+  /// `witnesses` is a table mapping a type to a pair `(w1, e1)` having the same encoding as the
+  /// results of this method. This table is extended whenever `t` is not already assigned.
+  private mutating func insertMaybeLazyTypeWitness(
+    _ t: AnyTypeIdentity,
+    reusing witnesses: inout [AnyTypeIdentity: (LLVMValue, knownEvaluated: Bool)],
+    at p: borrowing InsertionPoint,
+    in f: Function.UnsafeReference,
+    in ctx: inout ModuleGenerationContext
+  ) -> (value: LLVMValue, knownEvaluated: Bool) {
+    // Trivial if the type is in cache.
+    if let w = witnesses[t] { return w }
+
+    // If the type is closed, we can demand a global type witness.
+    let ps = types.parameters(freeIn: t)
+    if ps.isEmpty {
+      let x0 = demandGlobalTypeWitness(t, in: &ctx).v
+      witnesses[t] = (x0, true)
+      return (x0, true)
+    }
+
+    // Otherwise, we have to construct a lazy value.
+    assert(types.tag(of: t) != GenericParameter.self, "unexpected free type parameter")
+    let int = ctx.llvm.iptr
+    let closure = ctx.llvm.structType(
+      Array(ctx.llvm.functionPointer.t, prependedTo: repeatElement(int.t, count: ps.count + 1)))
+    let w = ctx.llvm.insertAlloca(closure, atEntryOf: f)
+    ctx.llvm.setAlignment(max(2, ctx.llvm.layout.preferredAlignment(of: closure)), for: w)
+
+    // Initialize the constructor.
+    var v = ctx.llvm.poisonValue(of: closure).v
+    let u = types.constructor(binding: ps, in: t)
+    let c = demandTypeWitnessConstructor(u, in: &ctx)
+    v = ctx.llvm.insertInsertValue(c, at: 0, into: v, at: p).v
+
+    // Initialize the arguments.
+    let witnessType = rawType(witnessOf: types[u].head, in: &ctx)
+    let witnessSize = ctx.llvm.layout.storageSize(of: witnessType)
+    v = ctx.llvm.insertInsertValue(int.unsafe[].constant(witnessSize), at: 1, into: v, at: p).v
+    for (i, parameter) in ps.enumerated() {
+      let argument = insertMaybeLazyTypeWitness(
+        parameter.erased, reusing: &witnesses, at: p, in: f, in: &ctx)
+
+      // Wrap the argument in an `Either<ptr, int>` box if necessary.
+      if argument.knownEvaluated {
+        let a = ctx.llvm.insertPtrToInt(argument.value, to: int, at: p)
+        v = ctx.llvm.insertInsertValue(a.v, at: i + 2, into: v, at: p).v
+      } else {
+        v = ctx.llvm.insertInsertValue(argument.value, at: i + 2, into: v, at: p).v
+      }
+    }
+
+    ctx.llvm.insertStore(v, to: w, at: p)
+    let x0 = ctx.llvm.insertPtrToInt(w, to: int, at: p)
+    let x1 = ctx.llvm.insertBitwiseOr(x0, int.unsafe[].constant(1), at: p).v
+    witnesses[t] = (x1, false)
+    return (x1, false)
+  }
+
+  /// Generates LLVM IR building a witness of `t`, using `witnesses` as a cache.
+  ///
+  /// This method calls `insertMaybeLazyTypeWitness(_:reusing:at:at:in:s)` to create the witness
+  /// being returned, generating the necessary code to apply possibly lazy values. The result is
+  /// cached in `witnesses` so that the next call this method with the same `t` is guaranteed to
+  /// reuse the code that may have been generated the first time.
+  private mutating func insertTypeWitness(
+    _ t: AnyTypeIdentity,
+    reusing witnesses: inout [AnyTypeIdentity: (LLVMValue, knownEvaluated: Bool)],
+    at p: inout InsertionPoint,
+    in f: Function.UnsafeReference,
+    in ctx: inout ModuleGenerationContext
+  ) -> LLVMValue {
+    // Get the witness of `t`.
+    let argument = insertMaybeLazyTypeWitness(t, reusing: &witnesses, at: p, in: f, in: &ctx)
+
+    // Trivial if the argument is known to have been evaluated already.
+    if argument.knownEvaluated {
+      return argument.value
+    }
+
+    // Otherwise, we must check at run-time and compute the argument's value if necessary.
+    let done = ctx.llvm.appendBlock(to: f)
+    let lazy = ctx.llvm.appendBlock(to: f)
+    let conclusion = ctx.llvm.appendBlock(to: f)
+
+    let fun = ctx.llvm.functionPointer
+    let int = ctx.llvm.iptr
+    let i32 = ctx.llvm.i32
+
+    // The least significant bit of the argument is a tag.
+    let isLazy = ctx.llvm.insertTrunc(argument.value, to: ctx.llvm.i1, at: p)
+    ctx.llvm.insertCondBr(if: isLazy, then: lazy, else: done, at: p)
+
+    // The argument is a pointer to a type witness.
+    p = ctx.llvm.endOf(done)
+    let w0 = ctx.llvm.insertIntToPtr(argument.value, at: p)
+    ctx.llvm.insertBr(to: conclusion, at: p)
+
+    // The argument is a pointer to a closure that should be applied.
+    p = ctx.llvm.endOf(lazy)
+    let argumentSansTag = ctx.llvm.insertSub(
+      overflow: .nsw, argument.value, int.unsafe[].constant(1), at: p)
+    let pointerToClosure = ctx.llvm.insertIntToPtr(argumentSansTag, at: p)
+    let constructor = ctx.llvm.insertLoad(fun, from: pointerToClosure, at: p)
+
+    // Allocate the witness to initialize.
+    let pointerToWitnessSize = ctx.llvm.insertGetElementPointerInBounds(
+      of: pointerToClosure, typed: ctx.llvm.i8,
+      indices: [ctx.llvm.layout.storageSize(of: fun)], indexType: i32, at: p)
+    let witnessSize = ctx.llvm.insertLoad(int, from: pointerToWitnessSize, at: p)
+    let w1 = ctx.llvm.insertAlloca(arrayOf: witnessSize, ctx.llvm.i8, at: p)
+    ctx.llvm.setAlignment(ctx.typeWitnessAlignment().bytes, for: w1)
+
+    // Apply the constructor to initialize the witness.
+    let arguments = ctx.llvm.insertGetElementPointerInBounds(
+      of: pointerToWitnessSize, typed: int, indices: [1], indexType: i32, at: p)
+    _ = ctx.llvm.insertCall(
+      constructor.v, typed: ctx.typeWitnessConstructor.t, on: [w1.v, arguments.v], at: p)
+    ctx.llvm.insertBr(to: conclusion, at: p)
+
+    // The result comes from either the `done` branch, in which case it is simply the result of
+    // converting the payload to a pointer, or the `lazy` branch, in which case it is an alloca
+    // that has been initialized by applying a closure.
+    p = ctx.llvm.endOf(conclusion)
+    let result = ctx.llvm.insertPhi(ctx.llvm.ptr, merging: [(w0.v, done), (w1.v, lazy)], at: p).v
+
+    witnesses[t] = (result, true)
+    return result
+  }
+
+  /// Generates the LLVM IR allocating a temporary array of `t` initializes with `xs`.
+  ///
+  /// The array is allocated in the function's entry.
+  private mutating func insertTemporaryArray<T: SwiftyLLVM.IRType>(
+    of t: T.UnsafeReference, initializedWith xs: [LLVMValue],
+    in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    // No need to allocate anything if the array is empty.
+    if xs.isEmpty { return ctx.module.llvm.ptr.unsafe[].null }
+
+    // If there is a single element, store it in a simple alloca.
+    else if let x = xs.uniqueElement {
+      let s = ctx.module.llvm.insertAlloca(t, atEntryOf: ctx.result.value)
+      ctx.module.llvm.insertStore(x, to: s, at: ctx.insertionPoint!)
+      return s.v
+    }
+
+    // Otherwise, create a temporary buffer and initializes its contents.
+    else {
+      let a = ctx.module.llvm.arrayType(xs.count, t)
+      let s = ctx.module.llvm.insertAlloca(a, atEntryOf: ctx.result.value)
+      var v = ctx.module.llvm.poisonValue(of: a).v
+      for (i, x) in xs.enumerated() {
+        v = ctx.module.llvm.insertInsertValue(x, at: i, into: v, at: ctx.insertionPoint!).v
+      }
+      ctx.module.llvm.insertStore(v, to: s, at: ctx.insertionPoint!)
+      return s.v
     }
   }
 
@@ -1367,9 +1928,9 @@ extension Program {
   }
 
   /// Defines a thunk representing a Hylo function that calls the C function `foreign` having
-  /// *indirect C calling* convention.
+  /// indirect C calling convention.
   ///
-  /// - See: `Docs/ABI.md`
+  /// - Seealso: Docs/ABI.md
   private mutating func defineIndirectToHyloThunk(
     calling foreign: String, in f: IRFunction.ID, in ctx: inout ModuleGenerationContext
   ) {
@@ -1393,7 +1954,7 @@ extension Program {
 
       case .byValue(let j):
         let x = ctx.llvm.insertAlloca(input.type.llvm, at: p)
-        ctx.llvm.setAlignment(input.type.layout.alignment, for: x)
+        ctx.llvm.setAlignment(input.type.layout.alignment.bytes, for: x)
         ctx.llvm.insertStore(m.value.unsafe[].parameters[j], to: x, at: p)
         arguments.append(x.v)
 
@@ -1410,7 +1971,7 @@ extension Program {
     case .erased: break
     case .byValue:
       let x = ctx.llvm.insertAlloca(output.type.llvm, at: p)
-      ctx.llvm.setAlignment(output.type.layout.alignment, for: x)
+      ctx.llvm.setAlignment(output.type.layout.alignment.bytes, for: x)
       spilledResultPlace = x.v
       arguments.append(x.v)
 
@@ -1444,10 +2005,6 @@ extension Program {
       return codegen(floatingPoint: literal, instanceOf: t, in: &ctx.module)
     case .function(let n, _):
       return demandFunction(named: n, in: &ctx.module).value.v
-    case .type(let t, _):
-      // A type witness is represented by the address of its global metadata (for now).
-      // Runtime type witnesses are not yet supported.
-      return demandGlobalTypeWitness(of: t, in: &ctx.module).v
     default:
       fatalError("no LLVM representation of the Hylo value '\(show(v))'")
     }
@@ -1457,7 +2014,7 @@ extension Program {
   private mutating func codegen(
     integer n: BigInt, instanceOf t: MachineType.ID, in ctx: inout ModuleGenerationContext
   ) -> LLVMValue {
-    let u = metadata(of: t, in: &ctx)
+    let u = metadata(t, in: &ctx)
     let t = IntegerType.UnsafeReference(u.llvm)!
     if n == 0 {
       return t.unsafe[].zero.v
@@ -1472,7 +2029,7 @@ extension Program {
     floatingPoint literal: String, instanceOf t: MachineType.ID,
     in ctx: inout ModuleGenerationContext
   ) -> LLVMValue {
-    let u = metadata(of: t, in: &ctx)
+    let u = metadata(t, in: &ctx)
     let t = FloatingPointType.UnsafeReference(u.llvm)!
     return t.unsafe[].constant(parsing: literal).v
   }
@@ -1484,7 +2041,7 @@ extension Program {
   /// and it returns the metadata of `t`. This result is memoized and returned for all subsequent
   /// calls to this method with the same type and ctx.
   private mutating func metadata<T: TypeIdentity>(
-    of t: T, in ctx: inout ModuleGenerationContext,
+    _ t: T, in ctx: inout ModuleGenerationContext,
     computedWith compute: (inout Self, inout ModuleGenerationContext, T, String) -> TypeMetadata
   ) -> TypeMetadata {
     let n = mangled(t)
@@ -1499,27 +2056,28 @@ extension Program {
 
   /// Returns the LLVM type corresponding of the Hylo type `t`.
   internal mutating func metadata(
-    of t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
+    _ t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     switch types.tag(of: t) {
     case Arrow.self:
-      metadata(of: types.castUnchecked(t, to: Arrow.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Arrow.self), in: &ctx)
     case Enum.self:
-      metadata(of: types.castUnchecked(t, to: Enum.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Enum.self), in: &ctx)
     case GenericParameter.self:
-      metadata(of: types.castUnchecked(t, to: GenericParameter.self), in: &ctx)
+      ctx.opaqueTypeMetadata
     case MachineType.self:
-      metadata(of: types.castUnchecked(t, to: MachineType.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: MachineType.self), in: &ctx)
+    case Metatype.self:
+      // A metatype is represented by a witness of its inhabitant type.
+      ctx.opaqueTypeMetadata
     case Struct.self:
-      metadata(of: types.castUnchecked(t, to: Struct.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Struct.self), in: &ctx)
     case Tuple.self:
-      metadata(of: types.castUnchecked(t, to: Tuple.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: Tuple.self), in: &ctx)
     case TypeApplication.self:
-      metadata(of: types.castUnchecked(t, to: TypeApplication.self), in: &ctx)
-    case TypeWitness.self:
-      metadata(of: types.castUnchecked(t, to: TypeWitness.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: TypeApplication.self), in: &ctx)
     case UniversalType.self:
-      metadata(of: types.castUnchecked(t, to: UniversalType.self), in: &ctx)
+      metadata(types.castUnchecked(t, to: UniversalType.self), in: &ctx)
     default:
       unimplemented("no LLVM representation of the type '\(show(t))'")
     }
@@ -1527,12 +2085,12 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Arrow.ID, in ctx: inout ModuleGenerationContext
+    _ t: Arrow.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       let v = ctx.llvm.functionPointer.t
       let s = ctx.llvm.layout.storageSize(of: v)
-      let a = ctx.llvm.layout.preferredAlignment(of: v)
+      let a = Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: v))
       let l = ConcreteLayout(fields: [], propertyToField: [], size: .fixed(s), alignment: a)
       return TypeMetadata(llvm: v, layout: l)
     }
@@ -1540,34 +2098,24 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Enum.ID, in ctx: inout ModuleGenerationContext
+    _ t: Enum.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
     // Is there a raw representation?
     if self[types[t].declaration].representation != nil {
       unimplemented("enum raw representation")
     }
 
-    return metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      program.metadata(
-        enum: n, cases: program.storage(of: t.erased, visibleFrom: ctx.hylo)!, in: &ctx)
+    let cases = storage(of: t.erased, visibleFrom: ctx.hylo)!
+    return metadata(t, in: &ctx) { (program, ctx, t, n) in
+      program.metadata(enum: n, cases: cases, in: &ctx)
     }
   }
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: GenericParameter.ID, in ctx: inout ModuleGenerationContext
+    _ t: MachineType.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    let v = ctx.llvm.ptr.t
-    let a = ctx.llvm.layout.preferredAlignment(of: v)
-    let l = ConcreteLayout(fields: [], propertyToField: [], size: .dynamic, alignment: a)
-    return .init(llvm: v, layout: l)
-  }
-
-  /// Returns the LLVM type representation of the Hylo type `t`.
-  private mutating func metadata(
-    of t: MachineType.ID, in ctx: inout ModuleGenerationContext
-  ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       let v = switch program.types[t] {
       case .i(let width):
         ctx.llvm.integerType(Int(width)).t
@@ -1586,7 +2134,7 @@ extension Program {
       }
 
       let s = ctx.llvm.layout.storageSize(of: v)
-      let a = ctx.llvm.layout.preferredAlignment(of: v)
+      let a = Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: v))
       let l = ConcreteLayout(fields: [], propertyToField: [], size: .fixed(s), alignment: a)
       return TypeMetadata(llvm: v, layout: l)
     }
@@ -1594,66 +2142,58 @@ extension Program {
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Struct.ID, in ctx: inout ModuleGenerationContext
+    _ t: Struct.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       // TODO: Resilience
-      let properties = program.fields(of: t.erased, visibleFrom: ctx.hylo)!
-      return program.metadata(record: n, fields: properties, in: &ctx)
+      let fields = program.fields(of: t.erased, visibleFrom: ctx.hylo)!
+      return program.metadata(record: n, fields: fields, in: &ctx)
     }
   }
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: Tuple.ID, in ctx: inout ModuleGenerationContext
+    _ t: Tuple.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      let (properties, isOpenEnded) = program.types.members(of: t)
-      precondition(!isOpenEnded, "no LLVM representation of type '\(program.show(t))'")
-      return program.metadata(record: n, fields: properties, in: &ctx)
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
+      let fields = Array(program.types[t])
+      return program.metadata(record: n, fields: fields, in: &ctx)
     }
   }
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: TypeApplication.ID, in ctx: inout ModuleGenerationContext
+    _ t: TypeApplication.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
-      if let (concept, _) = program.types.seenAsTraitApplication(t) {
-        // Implementations of associated types and nested conformances are stored as object
-        // pointers. Other implementations are stored as function pointers.
-        let rs = program.requirements(of: concept)
-        var fs: [LLVMType] = .init(minimumCapacity: rs.all.count)
-        fs.append(ctx.llvm.ptr.t, count: rs.all.count - rs.members.count)
-        fs.append(ctx.llvm.functionPointer.t, count: rs.members.count)
+    let base = types[t].abstraction
 
-        let v = ctx.llvm.structType(named: n, fs)
-        let s = ctx.llvm.layout.storageSize(of: v)
-        let a = ctx.llvm.layout.preferredAlignment(of: v)
-        let l = ConcreteLayout(
-          fields: [], propertyToField: Array(fs.indices), size: .fixed(s), alignment: a)
-        return TypeMetadata(llvm: v, layout: l)
-      } else if let properties = program.fields(of: t.erased, visibleFrom: ctx.hylo) {
-        return program.metadata(record: n, fields: properties, in: &ctx)
-      } else {
-        unimplemented("no LLVM representation of the type '\(program.show(t))'")
+    switch types.tag(of: base) {
+    case Enum.self:
+      let cases = storage(of: t.erased, visibleFrom: ctx.hylo)!
+      return metadata(t, in: &ctx) { (program, ctx, t, n) in
+        program.metadata(enum: n, cases: cases, in: &ctx)
       }
+
+    case Struct.self:
+      let fields = fields(of: t.erased, visibleFrom: ctx.hylo)!
+      return metadata(t, in: &ctx) { (program, ctx, t, n) in
+        program.metadata(record: n, fields: fields, in: &ctx)
+      }
+
+    case Trait.self:
+      // If `t` a conformance witness, its LLVM representation does not depend on type arguments.
+      return metadata(conformanceTo: types.castUnchecked(base, to: Trait.self), in: &ctx)
+
+    default:
+      unimplemented("no LLVM representation of the type '\(show(t))'")
     }
   }
 
   /// Returns the LLVM type representation of the Hylo type `t`.
   private mutating func metadata(
-    of t: TypeWitness.ID, in ctx: inout ModuleGenerationContext
+    _ t: UniversalType.ID, in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    let p = types.demand(MachineType.ptr)
-    return metadata(of: p, in: &ctx)
-  }
-
-  /// Returns the LLVM type representation of the Hylo type `t`.
-  private mutating func metadata(
-    of t: UniversalType.ID, in ctx: inout ModuleGenerationContext
-  ) -> TypeMetadata {
-    metadata(of: t, in: &ctx) { (program, ctx, t, n) in
+    metadata(t, in: &ctx) { (program, ctx, t, n) in
       if t.erased == .never {
         return program.metadata(record: n, fields: [], in: &ctx)
       } else {
@@ -1662,16 +2202,41 @@ extension Program {
     }
   }
 
-  /// Returns the LLVM type representation of a record type having the given name and fields.
+  /// Returns the LLVM type of a table witnessing the conformance of a type to `concept`.
+  private mutating func metadata(
+    conformanceTo concept: Trait.ID, in ctx: inout ModuleGenerationContext
+  ) -> TypeMetadata {
+    let d = types[concept].declaration
+    let t = withTyper(typing: d.module, { (tp) in tp.typeOfTraitSelf(in: d) })
+
+    return metadata(t, in: &ctx) { (program, ctx, _, n) in
+      // Implementations of associated types and nested conformances are stored as object pointers.
+      // Other implementations are stored as function pointers.
+      let rs = program.requirements(of: concept)
+      var fs: [LLVMType] = .init(minimumCapacity: rs.all.count)
+      fs.append(ctx.llvm.ptr.t, count: rs.all.count - rs.members.count)
+      fs.append(ctx.llvm.functionPointer.t, count: rs.members.count)
+
+      let v = ctx.llvm.structType(named: n, fs)
+      let a = ctx.dynamicAllocationAlignment()
+      let l = ConcreteLayout(fields: [], propertyToField: [], size: .dynamic, alignment: a)
+      return TypeMetadata(llvm: v, layout: l)
+    }
+  }
+
+  /// Returns the LLVM type representation of a record type having the given name and fields iff
+  /// none of these fields has a dynamic size.
   private mutating func metadata(
     record name: String, fields: [AnyTypeIdentity], in ctx: inout ModuleGenerationContext
   ) -> TypeMetadata {
-    let layout = record(fields: fields, in: &ctx)
-    let definition = ctx.llvm.structType(named: name, layout.fields, packed: true)
-
-    assert(ctx.llvm.layout.storageSize(of: definition) <= layout.size.fixed!)
-    assert(ctx.llvm.layout.abiAlignment(of: definition) <= layout.alignment)
-    return TypeMetadata(llvm: definition, layout: layout)
+    if let layout = record(fields: fields, in: &ctx) {
+      let definition = ctx.llvm.structType(named: name, layout.fields, packed: true)
+      assert(ctx.llvm.layout.storageSize(of: definition) <= layout.size.fixed!)
+      assert(ctx.llvm.layout.abiAlignment(of: definition) <= layout.alignment.bytes)
+      return TypeMetadata(llvm: definition, layout: layout)
+    } else {
+      return ctx.opaqueTypeMetadata
+    }
   }
 
   /// Returns the LLVM type representation of a sum type having the given name and cases.
@@ -1680,31 +2245,27 @@ extension Program {
   ) -> TypeMetadata {
     // Trivial if there are less than two cases.
     if cases.count <= 1 {
-      return metadata(record: name, fields: Array(contentsOf: cases.uniqueElement), in: &ctx)
+      return metadata(record: name, fields: Array(unwrapping: cases.uniqueElement), in: &ctx)
     }
 
     // Otherwise, construct a pair leading with the tag.
-    var payloadSize = 0
-    var payloadAlignment = 1
-    for c in cases {
-      let m = metadata(of: c, in: &ctx)
-      payloadSize = max(payloadSize, m.layout.size.fixed!)
-      payloadAlignment = max(payloadAlignment, m.layout.alignment)
-    }
+    let payload = payloadLayout(cases: cases, in: &ctx)
 
-    // Determine the size of the tag.
+    // Determine the layout of the tag.
     assert(cases.count < UInt32.max, "too many enum cases")
-    let tag = ctx.integerTypeToRepresent(cases.count)
+    let tag = ctx.integerTypeToRepresent(count: cases.count)
     let tagSize = ctx.llvm.layout.storageSize(of: tag)
+    let tagAlignment = Alignment(bytes: ctx.llvm.layout.preferredAlignment(of: tag))
+
     var fields: [LLVMType] = [
       tag.t,
-      ctx.llvm.arrayType(payloadSize, ctx.llvm.i8).t
+      ctx.llvm.arrayType(payload.size.fixed ?? 0, ctx.llvm.i8).t
     ]
 
     // Add padding after the tag to satisfy the alignment of the payload if necessary.
-    let payloadOffset = tagSize.rounded(upToNearestMultipleOf: payloadAlignment)
-    if payloadOffset > tagSize {
-      let padding = payloadOffset - tagSize
+    let offset = tagSize.roundedUp(toNearestMultipleOf: payload.alignment)
+    if offset > tagSize {
+      let padding = offset - tagSize
       fields.append(ctx.llvm.arrayType(padding, ctx.llvm.i8).t)
       fields.swapAt(1, 2)
     }
@@ -1712,16 +2273,39 @@ extension Program {
     let pair = ctx.llvm.structType(named: name, fields, packed: true)
     let layout = ConcreteLayout(
       fields: fields, propertyToField: [0, fields.count - 1],
-      size: .fixed(payloadOffset + payloadSize),
-      alignment: max(payloadAlignment, ctx.llvm.layout.preferredAlignment(of: tag)))
+      size: payload.size.fixed.map({ (s) in .fixed(offset + s) }) ?? .dynamic,
+      alignment: max(payload.alignment, tagAlignment))
     return .init(llvm: pair, layout: layout)
   }
 
-  /// Returns the standard layout of a record type having the given fields.
+  /// Returns the layout of an enum with given cases.
+  private mutating func payloadLayout(
+    cases: [AnyTypeIdentity], in ctx: inout ModuleGenerationContext
+  ) -> (size: ConcreteLayout.Footprint, alignment: Alignment) {
+    var size: ConcreteLayout.Footprint = .fixed(0)
+    var alignment: Alignment = .bytes(1)
+
+    for c in cases {
+      let m = metadata(c, in: &ctx)
+      if let s = m.layout.size.fixed, let t = size.fixed {
+        size = .fixed(max(s, t))
+      } else {
+        size = .dynamic
+      }
+
+      alignment = max(alignment, m.layout.alignment)
+    }
+
+    return (size, alignment)
+  }
+
+  /// Returns the layout of a record with given fields iff none of them has a dynamic size.
   private mutating func record(
     fields: [AnyTypeIdentity], in ctx: inout ModuleGenerationContext
-  ) -> ConcreteLayout {
-    let rs = fields.map({ (u) in metadata(of: u, in: &ctx) })
+  ) -> ConcreteLayout? {
+    // Construct an array with the the members ordered according to decreasing alignment, then in
+    // increasing declaration order.
+    let rs = fields.map({ (u) in metadata(u, in: &ctx) })
     let ps = fields.indices.sorted { (a, b) in
       let lhs = rs[a].layout.alignment
       let rhs = rs[b].layout.alignment
@@ -1733,11 +2317,13 @@ extension Program {
     var size = 0
 
     for p in ps {
-      let fieldSize = rs[p].layout.size.fixed ?? fatalError("unexpected dynamic size")
-      if fieldSize == 0 { continue }
+      // Bail out if there is a field with a dynamic size.
+      guard let fieldSize = rs[p].layout.size.fixed else { return nil }
+      // Skip the field if is zero-sized.
+      guard fieldSize > 0 else { continue }
 
       // Compute the offset of the next property.
-      let next = size.rounded(upToNearestMultipleOf: rs[p].layout.alignment)
+      let next = size.roundedUp(toNearestMultipleOf: rs[p].layout.alignment)
 
       // Add padding if necessary.
       if next != size {
@@ -1750,39 +2336,42 @@ extension Program {
       size = next + fieldSize
     }
 
-    let a = if let max = ps.last { rs[max].layout.alignment } else { 1 }
+    // 0-sized types have alignment 1.
+    assert(ps.allSatisfy{ rs[$0].layout.size != 0 || rs[$0].layout.alignment == .bytes(1) })
+    let a = ps.first.map({ (p) in rs[p].layout.alignment }) ?? Alignment.bytes(1)
     return ConcreteLayout(
       fields: elements, propertyToField: fieldToElement, size: .fixed(size), alignment: a)
   }
 
-  /// Returns the LLVM IR type of the entity declared by `d`, which is a property of an opaque
-  /// record having type `t`.
+  /// Returns the LLVM IR type of the entity declared by `d`, which is a property of a record, used
+  /// as an instance of `t`.
   private mutating func typeOfProperty(
-    declaredBy d: DeclarationIdentity, withType t: AnyTypeIdentity,
+    _ d: DeclarationIdentity, usedAsInstanceOf t: AnyTypeIdentity,
     in ctx: inout ModuleGenerationContext
   ) -> LLVMType {
-    if isFunctionOrVariantDeclaration(d) {
+    switch tag(of: d) {
+    case FunctionDeclaration.self, VariantDeclaration.self:
       return ctx.llvm.functionPointer.t
-    } else {
-      return metadata(of: t, in: &ctx).llvm
+    case ConformanceDeclaration.self:
+      return ctx.llvm.ptr.t
+    default:
+      return metadata(t, in: &ctx).llvm
     }
   }
 
-  /// Returns `v` iff identifies a subscript known to have a slide that compiles to a no-op.
-  private func seenAsAddressor(
-    _ v: FrontEnd.IRValue, in ctx: borrowing FunctionGenerationContext
-  ) -> IRFunction.Name? {
-    switch v {
-    case .function(let f, _):
-      if case .remote(_, _, let b) = self[ctx.module.hylo].ir.functions[f]?.output {
-        return b ? f : nil
-      } else {
-        return nil
-      }
-
-    default:
-      return nil
-    }
+  /// Returns the LLVM type of a witness of `t`.
+  ///
+  /// The result describes storage capable of containing a type witness header, followed by a tail
+  /// buffer encoding the stored member offsets iff that type is a record.
+  private mutating func rawType(
+    witnessOf t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
+  ) -> LLVMType {
+    let n = fields(of: t, visibleFrom: ctx.hylo)?.count ?? 0
+    let offsetsSize = ctx.llvm.layout.storageSize(of: ctx.llvm.iptr) * n
+    let witnessType = ctx.llvm.arrayType(
+      ctx.llvm.layout.storageSize(of: ctx.typeWitnessHeader) + offsetsSize,
+      ctx.llvm.i8)
+    return witnessType.t
   }
 
 }

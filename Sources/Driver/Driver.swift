@@ -2,12 +2,15 @@ import Archivist
 import BackEnd
 import Foundation
 import FrontEnd
+import OrderedCollections
 import StandardLibrary
+import Subprocess
 import SwiftyLLVM
+import HostUtilities
 import Utilities
 
 /// Utilities and constants related to the host machine.
-private typealias Host = Utilities.Host
+private typealias Host = HostUtilities.Host
 
 /// A SwiftyLLVM module.
 private typealias LLVMModule = SwiftyLLVM.Module
@@ -16,37 +19,37 @@ private typealias LLVMModule = SwiftyLLVM.Module
 public typealias Module = FrontEnd.Module // Shadowing the name ambiguity
 
 /// A helper to drive the compilation of Hylo source files.
-public struct Driver {
+public struct Driver: ~Copyable {
 
   /// The path containing cached module data.
   public let moduleCachePath: URL?
 
   /// The target specification (triple + CPU + features).
-  public var target: TargetSpecification
+  public let target: TargetSpecification
 
   /// The optimization level for code generation.
-  public var optimization: OptimizationLevel
+  public let optimization: OptimizationLevel
 
   /// The relocation model for code generation.
-  public var relocation: RelocationModel
+  public let relocation: RelocationModel
 
   /// The code model for code generation.
-  public var codeModel: CodeModel
+  public let codeModel: CodeModel
 
-  /// The list of directories in which to search for libraries to link.
-  public var librarySearchPaths: [URL]
+  /// The linker's library search path.
+  public let librarySearchPath: [URL]
 
-  /// The names of the native libraries to link.
-  public var librariesToLink: [String]
+  /// The search path for imported module archives (`.hylomodule` files).
+  public let moduleSearchPath: [URL]
 
-  /// `true` iff compilation and linking depend on the standard library and its shim.
-  public private(set) var usesStandardLibrary: Bool = false
+  /// The names of the native libraries to link (in addition to any imported Hylo dependencies).
+  public let librariesToLink: [String]
 
   /// The program being compiled by the driver.
   public var program: Program
 
   /// A map from a Hylo module to its corresponding LLVM module, populated by `lowerToLLVM(_:)`.
-  private var llvmModules: [Module.ID: LLVMModuleBox] = [:]
+  private var llvmModules: Modules = .init()
 
   /// The relocation model that suits the host platform when none is specified.
   ///
@@ -64,26 +67,38 @@ public struct Driver {
 
   #if USE_BUNDLED_STANDARD_LIBRARY // Set compiler flag in distributable builds.
   /// The root folder of the standard library's sources.
-  private let chosenStandardLibraryRoot = bundledStandardLibrarySources
+  public static let standardLibraryRoot = bundledStandardLibrarySources
   #else
   /// The root folder of the standard library's sources.
-  private let chosenStandardLibraryRoot = localStandardLibrarySources
+  public static let standardLibraryRoot = localStandardLibrarySources
   #endif
+
+  /// The file in `standardLibraryRoot` that implements utilities wrapping the C library.
+  ///
+  /// Build systems linking Hylo objects must compile and link the contents of this file except in
+  /// freestanding mode.
+  public static var standardLibraryCShim: URL {
+    standardLibraryRoot.appending(component: "Sources").appending(component: cShimSource)
+  }
 
   /// Creates an instance with the given properties.
   public init(
-    moduleCachePath: URL? = nil, targetSpecification: TargetSpecification,
+    moduleCachePath: URL? = nil,
+    targetSpecification: TargetSpecification,
     optimization: OptimizationLevel = .none,
     relocation: RelocationModel = Driver.defaultRelocationModel,
     codeModel: CodeModel = .default,
-    librarySearchPaths: [URL] = [], librariesToLink: [String] = []
+    librarySearchPath: [URL] = [],
+    moduleSearchPath: [URL] = [],
+    librariesToLink: [String] = []
   ) {
     self.moduleCachePath = moduleCachePath
     self.target = targetSpecification
     self.optimization = optimization
     self.relocation = relocation
     self.codeModel = codeModel
-    self.librarySearchPaths = librarySearchPaths
+    self.librarySearchPath = librarySearchPath
+    self.moduleSearchPath = moduleSearchPath
     self.librariesToLink = librariesToLink
     self.program = .init()
   }
@@ -109,12 +124,10 @@ public struct Driver {
 
   /// Assigns the trees in `module` to their scopes.
   @discardableResult
-  public mutating func assignScopes(
-    of module: Module.ID
-  ) async -> PhaseResult {
+  public mutating func assignScopes(of module: Module.ID) async -> PhaseResult {
     let clock = ContinuousClock()
-    let elapsed = await clock.measure {
-      await program.assignScopes(module)
+    let elapsed = clock.measure {
+      program.assignScopes(module)
     }
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
@@ -134,9 +147,7 @@ public struct Driver {
 
   /// Lowers the contents of `module` to IR.
   @discardableResult
-  public mutating func lower(
-    _ module: Module.ID
-  ) async -> PhaseResult {
+  public mutating func lower(_ module: Module.ID) async -> PhaseResult {
     let clock = ContinuousClock()
     let elapsed = clock.measure {
       program.lower(module)
@@ -146,171 +157,234 @@ public struct Driver {
 
   /// Applies mandatory transformation passes on the IR of `module`.
   @discardableResult
-  public mutating func applyTransformationPasses(
-    _ module: Module.ID
-  ) async -> PhaseResult {
-    let elapsed = ContinuousClock().measure {
+  public mutating func applyTransformationPasses(_ module: Module.ID) async -> PhaseResult {
+    let clock = ContinuousClock()
+    let elapsed = clock.measure {
       program.applyTransformationPasses(module)
     }
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Lowers the program to LLVM IR and stores the result in `self.llvmModules`.
+  /// Compiles `module` to LLVM IR.
   ///
-  /// - Requires:
-  ///   - `module` has been lowered and all required transformation passes have been run.
-  ///   - `module` has not been lowered to LLVM IR yet.
+  /// - Requires: `module` has been lowered to IR and normalized.
+  @discardableResult
   public mutating func compileToLLVM(_ module: Module.ID) throws -> PhaseResult {
-    precondition(
-      llvmModules[module] == nil, "LLVM IR already generated for '\(moduleName(module))'")
+    // Nothing to do if we already did the work.
+    if llvmModules.contains(module) {
+      return .init(elapsed: .zero, containsError: false)
+    }
 
-    let elapsed = try ContinuousClock().measure {
+    let clock = ContinuousClock()
+    let elapsed = try clock.measure {
       let t = TargetMachine(
         target: target, optimization: optimization, relocation: relocation, codeModel: codeModel)
-      var m = try program.compileToLLVM(module, target: t)
+      var llvm = try program.compileToLLVM(module, target: t)
 
-      try verify(m)
-      m.runDefaultModulePasses(optimization: optimization)
-      try verify(m)
+      try verify(llvm)
+      llvm.runDefaultModulePasses(optimization: optimization)
+      try verify(llvm)
 
-      llvmModules[module] = LLVMModuleBox(consume m)
+      llvmModules.assign(llvm, for: module)
     }
+
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Applies LLVM IR verification passes to `module` iff this file has been compiled in debug
+  /// Applies LLVM IR verification passes to `m` iff this file has been compiled in debug
   /// mode; does nothing otherwise.
   ///
-  /// - Throws: if the contents of `module` failed verification.
-  private func verify(_ module: borrowing SwiftyLLVM.Module) throws {
+  /// - Throws: if the contents of `m` failed verification.
+  private func verify(_ m: borrowing SwiftyLLVM.Module) throws {
     do {
-      try module.verifyInDebugBuilds()
+      try m.verifyInDebugBuilds()
     } catch let e as LLVMError {
-      throw Error(
-        message: """
-        LLVM verification failed with the following message: \(e.description)
-
-        Module contents:
-        \(module.description)
-        """)
+      throw Error.llvmVerificationFailure(message: e.description, contents: m.description)
     }
   }
 
-  /// Generates an executable from `module` and its dependencies.
+  /// Generates an executable from `module` and `cSources`, writing the result to `output`.
   ///
   /// - Requires: `module` has been lowered to LLVM.
-  /// - Throws: if the parent folder of `output` doesn't exist.
   public mutating func generateExecutable(
     from module: Module.ID,
-    withCSources cSources: [URL] = [],
+    withCSources cSources: consuming [URL] = [],
     writingTo output: URL
-  ) throws -> PhaseResult {
-    let elapsed = try ContinuousClock().measure {
-      let modulesToLink = [module]
-      // FIXME: link the dependencies of `module`.
+  ) async throws -> PhaseResult {
+    var modulesToLink = [module]
+    if program.containsStandardLibrary {
+      modulesToLink.append(program.identity(module: Module.standardLibraryName)!)
+      cSources.append(Self.standardLibraryCShim)
+    }
 
-      var cSources = cSources
-
-      if usesStandardLibrary {
-        // FIXME: Enable this after we can lower the standard library
-        // modulesToLink.append(program.modules[.standardLibrary]!.identity)
-        cSources.append(chosenStandardLibraryRoot.appending(component: cShimSource))
-      }
-
-      try FileManager.default.withUniqueTemporaryDirectory { (d) in
-        let hyloObjects = try writeObjectFiles(for: modulesToLink, into: d)
-        let cObjects = try cSources.map { (s) in
-          try compileCToObject(source: s, destinationDirectory: d)
-        }
-        try linkExecutable(from: hyloObjects + cObjects, writingTo: output)
+    let elapsed = try await ContinuousClock().measure {
+      try await FileManager.default.withUniqueTemporaryDirectory { (d) in
+        var objects = try generateObjects(modules: modulesToLink, inDirectory: d)
+        try await objects.append(contentsOf: generateObjects(cSources: cSources, inDirectory: d))
+        try await linkExecutable(from: objects, writingTo: output)
       }
     }
+
     return .init(elapsed: elapsed, containsError: program[module].containsError)
   }
 
-  /// Returns the LLVM IR generated for `module`, if any.
-  public func llvmIR(of module: Module.ID) -> String? {
-    llvmModules[module]?.module.llCode()
+  /// Compiles `module` to an object and writes it to `output`.
+  ///
+  /// - Requires: `module` has been already lowered to LLVM.
+  public func generateObject(module: Module.ID, writingTo output: URL) throws {
+    try llvmModules.withContents(for: module) { (m) in
+      try m.write(.objectFile, to: output.path)
+    }
   }
 
-  /// Returns the assembly of module `m`.
+  /// Compiles `modules` to object files, writes them in `destination`, and returns their paths.
   ///
-  /// - Requires: module `m` has been lowered to LLVM.
-  public func assembly(of m: Module.ID) throws -> String {
-    try llvmModules[m]!.module.compile(.assembly).utf8Decoded
-      .unwrapOrThrow(Error(message: "Failed to decode assembly as an UTF8 string."))
-  }
-
-  /// Writes object files for `modules` into `destinationDirectory` and returns their paths.
-  ///
-  /// - Requires: each element of `modules` has been lowered to LLVM.
-  /// - Throws: if `destinationDirectory` doesn't exist.
+  /// - Requires: the elements of `modules` have been lowered to LLVM.
   @discardableResult
-  public func writeObjectFiles(
-    for modules: [Module.ID], into destinationDirectory: URL
-  ) throws -> [URL] {
+  public func generateObjects(modules: [Module.ID], inDirectory destination: URL) throws -> [URL] {
     try modules.map { (m) in
-      let o = destinationDirectory.appendingPathComponent(moduleName(m) + ".o", isDirectory: false)
-      try llvmModules[m]!.module.write(.objectFile, to: o.path)
+      let o = objectFile(module: m, inDirectory: destination)
+      try generateObject(module: m, writingTo: o)
       return o
     }
   }
 
-  /// Compiles `source` using `clang` to an object file.
-  ///
-  /// Returns the path to the object file within `destinationDirectory`.
-  public func compileCToObject(source: URL, destinationDirectory: URL) throws -> URL {
-    let uniquePrefix = source.hashValue
-    let fileName = source.deletingPathExtension().appendingPathExtension("o").lastPathComponent
-
-    let o = destinationDirectory.appendingPathComponent("\(uniquePrefix)-\(fileName))",
-      isDirectory: false)
-
-    var a = ["-c", source.path, "-o", o.path]
-    if let r = relocation.asClangArgument { a.append(r) }
-
-    _ = try Process.executionOutput(
-      try Host.findBinaryExecutable(invokedAs: "clang"), arguments: a)
-    return o
+  /// Compiles `source` to an object file using clang and writes it to `output`.
+  public func generateObject(cSource source: URL, writingTo output: URL) async throws {
+    try await Self.generateObject(
+      cSource: source, writingTo: output, target: target, relocation: relocation)
   }
 
-  /// Loads `module`, whose sources are at `root`, into `program`.
+  /// Compiles `source` to an object file using clang invoked with the given options and writes it
+  /// to `output`.
+  public static func generateObject(
+    cSource source: URL, writingTo output: URL,
+    target: TargetSpecification, relocation: RelocationModel
+  ) async throws {
+    var a = [
+      "-c", source.path,
+      "-o", output.path,
+      "-target", target.target.triple
+    ]
+    if let r = relocation.asClangArgument {
+      a.append(r)
+    }
+    if Host.operatingSystem == .macOS {
+      a += ["-isysroot", try await macOSSDKPath()]
+    }
+
+    _ = try await subprocessOutput(of: .name("clang"), arguments: a)
+  }
+
+  /// Compiles `sources` using clang to object files, writes them in `destination`, and returns
+  /// their paths.
+  public func generateObjects(
+    cSources sources: [URL], inDirectory destination: URL
+  ) async throws -> ContiguousArray<URL> {
+    try await withThrowingTaskGroup(of: (Int, URL).self) { (g) in
+      for (i, s) in sources.enumerated() {
+        let o = objectFile(cSource: s, inDirectory: destination)
+        g.addTask { [t = target, r = relocation] in
+          try await Self.generateObject(
+            cSource: s, writingTo: o, target: t, relocation: r)
+          return (i, o)
+        }
+      }
+
+      let s = try await g.reduce(into: SortedDictionary<Int, URL>()) { (urls, u) in
+        let (i, url) = u
+        urls[i] = .some(url)
+      }
+      return s.values
+    }
+  }
+
+  /// Returns the LLVM IR generated for `module`.
+  ///
+  /// - Requires: `module` has been lowered to LLVM.
+  public func llvmIR(of module: Module.ID) -> String {
+    llvmModules.withContents(for: module) { (m) in
+      m.llCode()
+    }
+  }
+
+  /// Returns the assembly of `module`.
+  ///
+  /// - Requires: `module` has been lowered to LLVM.
+  public func assembly(of module: Module.ID) throws -> String {
+    try llvmModules.withContents(for: module) { (m) in
+      try m.compile(.assembly).utf8Decoded.unwrapOrThrow(Error.invalidAssemblyEncoding)
+    }
+  }
+
+  /// Returns how an object file compiled from `module` written in `destination` should be named.
+  public func objectFile(module: Module.ID, inDirectory destination: URL) -> URL {
+    destination.appendingPathComponent(program[module].name + ".o", isDirectory: false)
+  }
+
+  /// Returns how an object file compiled from `cSource` written in `destination` should be named.
+  public func objectFile(cSource: URL, inDirectory destination: URL) -> URL {
+    let h = cSource.hashValue
+    let n = cSource.deletingPathExtension().appendingPathExtension("o").lastPathComponent
+    return destination.appendingPathComponent("\(h)-\(n)", isDirectory: false)
+  }
+
+  /// Loads `module` into `program` from source files at `root` combined with those enumerated in
+  /// `additionalSources`, returning the identity of the module.
   ///
   /// If `moduleCachePath` is set, the module is loaded from cache if an archive is found and its
   /// fingerprint matches the fingerprint of the source files in `root`. Otherwise, the module is
-  /// compiled from sources and an archive is stored at `moduleCachePath`. If `moduleCachePath` is
-  /// not set, the module is unconditionally compiled from sources and no archive is stored.
+  /// compiled from sources and an archive is stored at `moduleCachePath`; A cached archive that
+  /// cannot be parsed is compiled from sources and overwritten.
+  @discardableResult
   public mutating func load(
     _ module: Module.Name, withSourcesAt root: URL, additionalSources: [SourceFile] = []
-  ) async throws {
+  ) async throws -> Module.ID {
     let sources = additionalSources + (try sources(at: root))
 
-    // Attempt to load the module from disk.
-    do {
-      if cachingIsEnabled, let data = archive(of: module) {
-        let h = SourceFile.fingerprint(contentsOf: sources)
-        var a = ReadableArchive(data)
-        let (_, fingerprint) = try Module.header(&a)
-        if h == fingerprint {
-          a = ReadableArchive(data)
-          try program.load(module: module, from: &a)
-          return
-        }
+    // If caching is enabled, load the module from disk or compile and cache it if that failed.
+    if cachingIsEnabled {
+      // Load the module from disk or compile and cache it if that failed.
+      if let m = try loadCached(module, matching: sources) {
+        return m
+      } else {
+        let m = try await compileToIR(module, from: sources)
+        try writeToCache(m)
+        return m
       }
-    } catch ArchiveError.invalidInput {
-      let m = """
-        Failed to parse module archive of '\(module)' at '\(moduleCachePath, default: "nil")'.
-
-        Maybe the archive was compiled with a different version of the compiler. \
-        Try erasing the module cache.
-        """
-      throw Error(message: m)
     }
 
-    // Compile the module from sources.
-    let m = program.demandModule(module)
+    // Otherwise, ignore the cache entirely.
+    return try await compileToIR(module, from: sources)
+  }
 
-    if usesStandardLibrary && module != Module.standardLibraryName {
+  /// Loads `module` from its cache and returns `true` iff its fingerprint matches that of `s`
+  private mutating func loadCached(
+    _ module: Module.Name, matching s: [SourceFile]
+  ) throws -> Module.ID? {
+    guard let data = cachedArchive(of: module) else { return nil }
+    do {
+      var a = ReadableArchive(data)
+      let (name, fingerprint) = try Module.header(&a)
+      // Invalid name or fingerprint.
+      guard name == module, fingerprint == SourceFile.fingerprint(contentsOf: s) else {
+        return nil
+      }
+
+      a = ReadableArchive(data)
+      return try program.load(module: module, from: &a).identity
+    } catch is ArchiveError {
+      return nil
+    }
+  }
+
+  /// Compiles the module named `n` from `sources` to refined IR, returning its identifier.
+  private mutating func compileToIR(
+    _ n: Module.Name, from sources: [SourceFile]
+  ) async throws -> Module.ID {
+    let m = program.demandModule(n)
+
+    if program.containsStandardLibrary && (n != Module.standardLibraryName) {
       program[m].addDependency(Module.standardLibraryName)
     }
 
@@ -329,105 +403,227 @@ public struct Driver {
     await applyTransformationPasses(m)
     try throwIfContainsError(m)
 
-    if cachingIsEnabled {
-      let a = try program.archive(module: m)
-      let f = moduleCachePath!.appending(component: module + ".hylomodule")
-      try a.write(into: f)
-    }
+    return m
   }
 
-  /// Loads the standard library with `load(_:withSourcesAt:)` and makes
-  /// standard library a dependency of modules loaded thereafter.
-  /// 
+  /// Writes `module` to the module cache.
+  ///
+  /// - Requires: `cachingIsEnabled` is `true`.
+  private func writeToCache(_ module: Module.ID) throws {
+    let f = moduleCachePath!.appending(component: program[module].name + ".hylomodule")
+    try writeArchive(of: module, to: f)
+  }
+
+  /// Loads the standard library with `load(_:withSourcesAt:)`, makes it a dependency of modules
+  /// loaded thereafter, and returns its identity.
+  ///
   /// Use the `USE_BUNDLED_STANDARD_LIBRARY` compiler flag to control whether the  bundled or local
   /// standard library is used. Defaults to local.
-  public mutating func loadStandardLibrary() async throws {
-    try await load(
-      Module.standardLibraryName, withSourcesAt: chosenStandardLibraryRoot,
-      additionalSources: [SourceFile(contentsOf: generatedStandardLibrarySource)])
-    usesStandardLibrary = true
+  @discardableResult
+  public mutating func loadStandardLibrary() async throws -> Module.ID {
+    #if USE_BUNDLED_STANDARD_LIBRARY
+      let additionalSources: [SourceFile] = []
+    #else
+      let additionalSources = [try SourceFile(contentsOf: generatedStandardLibrarySource)]
+    #endif
+
+    return try await load(
+      Module.standardLibraryName, withSourcesAt: Driver.standardLibraryRoot,
+      additionalSources: additionalSources)
   }
 
-  /// Searches for an archive of `module` in `librarySearchPaths`, returning it if found.
-  public func archive(of module: Module.Name) -> Data? {
-    if let prefix = moduleCachePath {
-      let path = prefix.appending(path: module + ".hylomodule")
-      return try? Data(contentsOf: path)
-    } else {
-      return nil
+  /// Replaces the program of `self` with `p`, which contains an already loaded standard library,
+  /// and makes the standard library a dependency of modules loaded thereafter.
+  ///
+  /// - Requires: `self` hasn't compiled other modules yet.
+  public mutating func installStandardLibrary(compiledIn p: Program) {
+    precondition(p.containsStandardLibrary, "program does not contain the standard library")
+    precondition(program.modules.isEmpty)
+    program = p
+  }
+
+  /// Returns the archive of `module` in the module cache if present, `nil` otherwise.
+  internal func cachedArchive(of module: Module.Name) -> Data? {
+    guard let c = moduleCachePath else { return nil }
+    return try? Data(contentsOf: c.appending(path: module + ".hylomodule"))
+  }
+
+  /// Returns the location and contents of `module`'s archive found in `moduleSearchPath`, if any.
+  ///
+  /// - Throws if an archive exists but cannot be read.
+  private func importedArchive(of module: Module.Name) throws -> (url: URL, data: Data)? {
+    for prefix in moduleSearchPath {
+      let u = prefix.appending(path: module + ".hylomodule")
+      if FileManager.default.fileExists(atPath: u.path) {
+        do {
+          return (u, try Data(contentsOf: u))
+        } catch {
+          throw Error.unreadableModuleArchive(module: module, location: u, cause: error)
+        }
+      }
+    }
+    return nil
+  }
+
+  /// Loads `module` and its dependencies from archives found in `moduleSearchPath`, returning the
+  /// identity of `module`.
+  ///
+  /// Unlike the module cache, which silently recompiles unusable entries, a malformed archive in a
+  /// module search path is reported as an `Error` naming the offending file.
+  @discardableResult
+  public mutating func loadArchivedModule(_ module: Module.Name) throws -> Module.ID {
+    var ms = Set<Module.Name>()
+    return try loadArchivedModule(module, modulesStartedLoading: &ms)
+  }
+
+  /// Loads `module` and its dependencies from archives found in `moduleSearchPath`, returning the
+  /// identity of `module` and using `modulesStartedLoading` to detect circular dependencies.
+  @discardableResult
+  private mutating func loadArchivedModule(
+    _ module: Module.Name, modulesStartedLoading: inout Set<Module.Name>
+  ) throws -> Module.ID {
+    // Nothing to do if the module is already loaded.
+    if let module = program.identity(module: module) { return module }
+
+    if !modulesStartedLoading.insert(module).inserted {
+      throw Error.circularModuleDependency(module: module)
+    }
+
+    guard let (source, data) = try importedArchive(of: module) else {
+      throw Error.moduleArchiveNotFound(module: module, searchPaths: moduleSearchPath)
+    }
+
+    // TODO: save fingerprint of dependencies and check that they match the version `module` was
+    // compiled against.
+
+    // Ensure the dependencies are loaded before we load `module`.
+    var a = ReadableArchive(data)
+
+    let h: (name: Module.Name, fingerprint: UInt64, dependencies: [Module.Name])
+    do { h = try Module.headerAndDependencies(&a) }
+    catch { throw Error.unreadableModuleArchive(module: module, location: source, cause: error) }
+
+    guard h.name == module else {
+      throw Error.moduleNameMismatch(module: module, location: source, name: h.name)
+    }
+    for d in h.dependencies {
+      try loadArchivedModule(d, modulesStartedLoading: &modulesStartedLoading)
+    }
+
+    var body = ReadableArchive(data)
+    do {
+      return try program.load(module: module, from: &body).identity
+    } catch {
+      if error is ArchiveError {
+        throw Error.unreadableModuleArchive(module: module, location: source, cause: error)
+      } else {
+        throw error
+      }
     }
   }
 
-  /// Throws the diagnostics of `m` if those contain an error.
-  private func throwIfContainsError(_ m: Module.ID) throws {
-    if program[m].containsError {
-      throw CompilationError(diagnostics: .init(program[m].diagnostics))
+  /// Writes the archive of `module` to `output`.
+  ///
+  /// The parent directories of `output` are expected to exist.
+  public func writeArchive(of module: Module.ID, to output: URL) throws {
+    try program.archive(module: module).write(into: output)
+  }
+
+  /// Returns a hash of `module` that a build system can use as a rebuild key for its dependents.
+  public func moduleInterfaceHash(of module: Module.ID) throws -> UInt64 {
+    // TODO: Make the interface hash resilient to changes in function bodies.
+    // https://github.com/hylo-lang/hylo-new/issues/321
+
+    // Note: avoiding `.hashValue` for consistency across runs and host platforms.
+    let a = try program.archive(module: module)
+    return FNV1.hash(a, into: FNV1.u64()).state
+  }
+
+  /// Throws the diagnostics of `module` if those contain an error.
+  private func throwIfContainsError(_ module: Module.ID) throws {
+    if program[module].containsError {
+      throw CompilationError(diagnostics: .init(program[module].diagnostics))
     }
   }
 
   /// Links the provided object files into an executable at `output`, using lld.
-  ///
-  /// - Throws: if the parent folder of `output` doesn't exist.
-  private func linkExecutable(from objectFiles: [URL], writingTo output: URL) throws {
-    var arguments = ["-o", output.path]
-    arguments += librarySearchPaths.map({ "-L\($0.path)" })
+  public func linkExecutable(from objectFiles: [URL], writingTo output: URL) async throws {
+    var arguments = ["-o", output.path, "-target", target.target.triple]
+    arguments += librarySearchPath.map({ "-L\($0.path)" })
     arguments += librariesToLink.map({ "-l\($0)" })
     arguments += objectFiles.map(\.path)
 
-    #if os(macOS)
-    let xcrun = try Host.findBinaryExecutable(invokedAs: "xcrun")
-    let sdk = try Process.executionOutput(xcrun, arguments: ["--sdk", "macosx", "--show-sdk-path"])
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    arguments += ["-isysroot", sdk, "-lSystem"]
-    #endif
-    #if os(Linux)
-    // Instruction selection may lower some instructions (e.g., `frem`) to libm calls.
-    arguments += ["-lm"]
-    #endif
-
-    let clang = try Host.findBinaryExecutable(invokedAs: "clang")
-    _ = try Process.executionOutput(clang, arguments: arguments)
-  }
-
-  /// The name of `module`.
-  private func moduleName(_ module: Module.ID) -> String {
-    program.modules.elements[module].key
-  }
-
-  /// A reference-semantic wrapper for the non-copiable `LLVMModule` type.
-  ///
-  /// Allows `LLVMModule` to be stored in a collection.
-  private final class LLVMModuleBox {
-
-    /// The wrapped module.
-    var module: LLVMModule
-
-    /// Wraps `module` by consuming it.
-    init(_ module: consuming LLVMModule) {
-      self.module = module
+    if Host.operatingSystem == .macOS {
+      arguments += ["-isysroot", try await Self.macOSSDKPath(), "-lSystem"]
+    }
+    if Host.operatingSystem == .linux {
+      // Instruction selection may lower some instructions (e.g., `frem`) to libm calls.
+      arguments += ["-lm"]
     }
 
+    _ = try await subprocessOutput(of: .name("clang"), arguments: arguments)
+  }
+
+  /// Returns the path of the macOS SDK.
+  private static func macOSSDKPath() async throws -> String {
+    let path = try await subprocessOutput(
+      of: .name("xcrun"), arguments: ["--sdk", "macosx", "--show-sdk-path"])
+    return path.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// An error thrown by the driver.
-  public struct Error: Swift.Error, CustomStringConvertible {
+  public enum Error: Swift.Error, CustomStringConvertible {
 
-    /// The error message.
-    public let message: String
+    /// The `.hylomodule` archive of `module` at `location` could not be read because of `cause`.
+    case unreadableModuleArchive(module: Module.Name, location: URL, cause: Swift.Error)
 
-    /// The error message.
+    /// The `.hylomodule` archive of `module` at `location` declares another module named `name`.
+    case moduleNameMismatch(module: Module.Name, location: URL, name: Module.Name)
+
+    /// No `.hylomodule` archive of `module` was found in the directories `searchPaths`.
+    case moduleArchiveNotFound(module: Module.Name, searchPaths: [URL])
+
+    /// A circular dependency was detected while loading `module`.
+    case circularModuleDependency(module: Module.Name)
+
+    /// LLVM verification failed with `message` while processing a module with `contents`.
+    case llvmVerificationFailure(message: String, contents: String)
+
+    /// The assembly of a module could not be decoded as an UTF-8 string.
+    case invalidAssemblyEncoding
+
+    /// A textual description of the error.
     public var description: String {
-      message
+      switch self {
+      case .unreadableModuleArchive(let module, let location, let cause):
+        "Failed to read module archive of '\(module)' at '\(location.path)': \(cause)"
+      case .moduleNameMismatch(let module, let location, let name):
+        "Archive of '\(module)' at '\(location.path)' declares a module named '\(name)'."
+      case .moduleArchiveNotFound(let module, let searchPaths):
+        """
+        No archive found for module '\(module)' in module search paths \
+        [\(searchPaths.map(\.path).joined(separator: ", "))].
+        """
+      case .circularModuleDependency(let module):
+        "Circular dependency detected while loading module '\(module)'."
+      case .llvmVerificationFailure(let message, let contents):
+        """
+        LLVM verification failed with the following message: \(message)
+
+        Module contents:
+        \(contents)
+        """
+      case .invalidAssemblyEncoding:
+        "Failed to decode assembly as an UTF8 string."
+      }
     }
 
   }
 
-  /// The result of a compilation phase.
-  ///
-  /// Used for logging and early termination.
+  /// Information about the execution of a compilation phase.
   public struct PhaseResult {
 
-    /// The elapsed time during the subtask's execution.
+    /// The elapsed time during the phase's execution.
     public let elapsed: Duration
 
     /// `true` iff after the subtask's execution, the program contains errors.
@@ -445,9 +641,8 @@ public struct Driver {
 
 /// Returns the source files at `path`.
 ///
-/// If `path` is a file, the result contains that file.
-/// If `path` is a directory, the result contains all source files in that
-/// directory and subdirectories.
+/// If `path` is a file, then the result contains that file. If `path` is a directory, then the
+/// result contains all source files in that directory and subdirectories.
 private func sources(at path: URL) throws -> [SourceFile] {
   if path.pathExtension == "hylo" {
     return [try SourceFile(contentsOf: path)]

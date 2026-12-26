@@ -123,18 +123,6 @@ public struct Module: Sendable {
       return .init(uncheckedFrom: n.erased)
     }
 
-    /// Replaces the node identified by `n` by `newTree`.
-    ///
-    /// - Requires: If `n` identifies a scope, then `T` must conform to `Scope`.
-    internal mutating func replace<T: Expression>(
-      _ n: WildcardLiteral.ID, for newTree: T
-    ) -> T.ID {
-      assert(n.file == identity)
-      syntax[n.offset] = .init(newTree)
-      syntaxToTag[n.offset] = .init(T.self)
-      return .init(uncheckedFrom: n.erased)
-    }
-
     /// Inserts a copy of `n` into `self`.
     fileprivate mutating func clone(_ n: ExpressionIdentity) -> ExpressionIdentity {
       assert(n.file == identity)
@@ -192,12 +180,10 @@ public struct Module: Sendable {
     internal mutating func declare(_ f: IRFunction) -> (inserted: Bool, identity: IRFunction.ID) {
       let inserted = modify(&functions[f.name]) { (slot) in
         if let g = slot {
-          assert(f.signature() == g.signature())
+          assert(f.signature == g.signature)
           return false
         } else {
-          let g = IRFunction(
-            name: f.name, anchor: f.anchor, output: f.output,
-            typeParameters: f.typeParameters, termParameters: f.termParameters)
+          let g = IRFunction(name: f.name, anchor: f.anchor, signature: f.signature)
           slot = .some(g)
           return true
         }
@@ -295,7 +281,7 @@ public struct Module: Sendable {
   }
 
   /// Adds a source file to this module.
-  /// 
+  ///
   /// - Requires: File name `s.name` is not already present in the program.
   @discardableResult
   public mutating func addSource(_ s: SourceFile) -> (inserted: Bool, identity: SourceFile.ID) {
@@ -477,12 +463,12 @@ extension Module: Archivable {
 
     /// Reads an instance of `self` from `archive`.
     internal init<A>(from archive: inout ReadableArchive<A>, in _: inout Any) throws {
-      self.rawValue = try archive.read(UInt32.self, endianness: .little)
+      self.rawValue = try archive.read(UInt32.self, endianness: .lsbFirst)
     }
 
     /// Serializes `self` to `archive`.
     internal func write<A>(to archive: inout WriteableArchive<A>, in _: inout Any) throws {
-      archive.write(rawValue, endianness: .little)
+      archive.write(rawValue, endianness: .lsbFirst)
     }
 
     /// Returns `true` iff `self` is compatible with an archive compiled with `other`.
@@ -529,13 +515,13 @@ extension Module: Archivable {
   public init<A>(from archive: inout ReadableArchive<A>, in context: inout Any) throws {
     // Magic number and version.
     guard
-      try archive.read(UInt32.self, endianness: .little) == Module.serializationMagicNumber,
+      try archive.read(UInt32.self, endianness: .lsbFirst) == Module.serializationMagicNumber,
       try archive.read(SerializationVersion.self).compatible(with: .current)
     else { throw ArchiveError.invalidInput }
 
     // <fingerprint> <module name>
     let name = try archive.read(Name.self)
-    let hash = try archive.read(UInt64.self, endianness: .little)
+    let hash = try archive.read(UInt64.self, endianness: .lsbFirst)
 
     self = try modify(&context, as: SerializationContext.self) { (ctx) in
       ctx.modules[0] = ctx.identities[name]!
@@ -550,6 +536,7 @@ extension Module: Archivable {
       }
 
       var me = Self(name: name, identity: ctx.identities[name]!)
+      me.dependencies = dependencies
 
       // <source count> <identity> <contents> ...
       let count = try Int(archive.readUnsignedLEB128())
@@ -610,12 +597,12 @@ extension Module: Archivable {
     var unwrappedContext = context as? SerializationContext ?? fatalError("bad context")
 
     // Magic number and version.
-    archive.write(Module.serializationMagicNumber, endianness: .little)
+    archive.write(Module.serializationMagicNumber, endianness: .lsbFirst)
     try archive.write(Module.SerializationVersion.current)
 
     // <module name> <fingerprint>
     try archive.write(name)
-    archive.write(fingerprint, endianness: .little)
+    archive.write(fingerprint, endianness: .lsbFirst)
     unwrappedContext.modules[identity] = 0
     unwrappedContext.sources = .init(uniqueKeysWithValues: sources.mapValues(\.source))
 
@@ -650,7 +637,7 @@ extension Module: Archivable {
         try archive.write(s.variableToBinding, in: &ctx, sortedBy: \.key)
         try archive.write(s.syntaxToType, in: &ctx, sortedBy: \.key)
         try archive.write(s.nameToDeclaration, in: &ctx, sortedBy: \.key)
-        try archive.write(s.witnessTables, in: &ctx)
+        try archive.write(s.witnessTables, in: &ctx, sortedBy: \.key)
       }
 
       // IR functions.
@@ -672,14 +659,30 @@ extension Module: Archivable {
   ) throws -> (Module.Name, UInt64) {
     // Magic number and version.
     guard
-      try archive.read(UInt32.self, endianness: .little) == Module.serializationMagicNumber,
+      try archive.read(UInt32.self, endianness: .lsbFirst) == Module.serializationMagicNumber,
       try archive.read(SerializationVersion.self).compatible(with: .current)
     else { throw ArchiveError.invalidInput }
 
     // <module name> <fingerprint>
     let name = try archive.read(Name.self)
-    let hash = try archive.read(UInt64.self, endianness: .little)
+    let hash = try archive.read(UInt64.self, endianness: .lsbFirst)
     return (name, hash)
+  }
+
+  /// Returns the name, fingerprint, and dependencies of the module stored in `archive`.
+  public static func headerAndDependencies<A>(
+    _ archive: inout ReadableArchive<A>
+  ) throws -> (name: Module.Name, fingerprint: UInt64, dependencies: [Module.Name]) {
+    let (name, hash) = try header(&archive)
+
+    // <dependency count> [<dependency name> ...]
+    let dependencyCount = try archive.readUnsignedLEB128()
+    var dependencies: [Module.Name] = []
+    for _ in 0 ..< dependencyCount {
+      dependencies.append(try archive.read(Name.self))
+    }
+
+    return (name, hash, dependencies)
   }
 
 }

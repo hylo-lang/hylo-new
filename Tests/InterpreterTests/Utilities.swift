@@ -2,6 +2,7 @@ import Driver
 import Foundation
 import FrontEnd
 import Interpreter
+import SwiftyLLVM
 import XCTest
 
 extension Program {
@@ -22,8 +23,6 @@ extension Program {
   func interpret() throws {
     var executor = Interpreter(self)
     while executor.isRunning {
-      // TODO: Kept for debugging and observability; remove when no longer needed.
-      print(show(executor.currentInstruction))
       try executor.step()
     }
   }
@@ -41,5 +40,20 @@ public func check<E: Error & Equatable, R>(
 ) {
   XCTAssertThrowsError(try action(), file: file, line: line) {
     XCTAssertEqual($0 as? E, expectedError, "\($0)", file: file, line: line)
+  }
+}
+
+/// Executes `action` and reports test failure if it does not throw `error`.
+public func check<E: Error & Equatable, R>(
+  throws expectedError: E,
+  _ action: () async throws -> R,
+  file: StaticString = #filePath,
+  line: UInt = #line
+) async {
+  do {
+    _ = try await action()
+    XCTFail("Expected \(expectedError), but no error was thrown.", file: file, line: line)
+  } catch {
+    XCTAssertEqual(error as? E, expectedError, "\(error)", file: file, line: line)
   }
 }

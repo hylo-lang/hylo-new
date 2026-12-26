@@ -77,7 +77,7 @@ public struct TypeStore: Sendable {
     switch t {
     case is ErrorType:
       return AnyTypeIdentity.error
-    case let u as Tuple where u == .empty:
+    case let u as Tuple where u == .init():
       return AnyTypeIdentity.void
     case let u as UniversalType where isNever(u):
       return AnyTypeIdentity.never
@@ -91,14 +91,16 @@ public struct TypeStore: Sendable {
   /// Inserts `t` in `self` and returns its identity, assuming `t` is not present in `self`.
   private mutating func insert(_ t: any TypeTree) -> AnyTypeIdentity {
     let i = types.insert(.init(t)).position
-    assert(i < (1 << 55), "too many types")  // 8 bits are reserved for the properties.
+
+    // 8 bits are reserved for the properties.
+    assert(UInt64(i) < (UInt64(1) << 55), "too many types")
     return .init(offset: i, properties: t.properties)
   }
 
   /// Returns the unique type corresponding to the given signature, creating it if necessary.
   internal mutating func demand(_ s: IRFunction.Signature) -> AnyTypeIdentity {
-    let t = demand(s.head).erased
-    return introduce(parameters: s.context, into: t)
+    let t = demand(s.head()).erased
+    return introduce(parameters: s.typeParameters, into: t)
   }
 
   /// Returns the tag of `n`.
@@ -250,18 +252,29 @@ public struct TypeStore: Sendable {
     return u
   }
 
-  /// Returns `n` as the head of an implication having `lhs` on the left-hand side.
-  public mutating func introduce(
-    usings lhs: [AnyTypeIdentity], into n: AnyTypeIdentity
+  /// Returns `n` as the head of an implication having `us` on the left-hand side.
+  public mutating func introduce<S: Collection<AnyTypeIdentity>>(
+    usings us: S, into n: AnyTypeIdentity
   ) -> AnyTypeIdentity {
-    lhs.isEmpty ? n : demand(Implication(context: lhs, head: n)).erased
+    if us.isEmpty {
+      return n
+    } else {
+      return demand(Implication(context: Array(us), head: n)).erased
+    }
   }
 
   /// Returns `n` as the head of a universal type introducing `ps`.
-  public mutating func introduce(
-    parameters ps: [GenericParameter.ID], into n: AnyTypeIdentity
+  ///
+  /// The result is `n` if `ps` is empty. Otherwise, it is a universal type binding the free
+  /// occurrences of type parameters in `n` that are also contained in `ps`.
+  public mutating func introduce<S: Collection<GenericParameter.ID>>(
+    parameters ps: S, into n: AnyTypeIdentity
   ) -> AnyTypeIdentity {
-    ps.isEmpty ? n : demand(UniversalType(parameters: ps, head: n)).erased
+    if ps.isEmpty {
+      return n
+    } else {
+      return demand(UniversalType(parameters: Array(ps), head: n)).erased
+    }
   }
 
   /// Returns `n` without its first requirement.
@@ -308,76 +321,28 @@ public struct TypeStore: Sendable {
     return result
   }
 
-  /// Returns the canonical representation of a tuple containing the given elements.
+  /// Returns `n` as the head of a universal type introducing `ps`, which is the set of the type
+  /// parameters occurring free in `n`.
   ///
-  /// The result is `.void` if `elements` is empty. Otherwise, it is an instance of `Tuple`.
-  public mutating func tuple<S: Sequence<AnyTypeIdentity>>(of elements: S) -> AnyTypeIdentity {
-    let xs = elements.reversed()
-
-    if xs.count == 0 {
-      return .void
-    } else {
-      var result = demand(Tuple.empty)
-      for e in elements.reversed() {
-        result = demand(Tuple.cons(head: e, tail: result.erased))
-      }
-      return result.erased
+  /// - Requires: `ps` is not empty and contains exactly the parameters occurring free in `n`.
+  public mutating func constructor<S: Sequence<GenericParameter.ID>>(
+    binding ps: S, in n: AnyTypeIdentity
+  ) -> UniversalType.ID {
+    // Rename the parameters occurring free in `n` to avoid creating different constructors for
+    // alpha-equivalent types.
+    var ts: TypeArguments = [:]
+    for (i, p) in ps.enumerated() {
+      ts[p] = demand(any: GenericParameter.nth(i, self[p].kind))
     }
-  }
+    assert(!ts.isEmpty)
 
-  /// Returns the canonical representation of a tuple of `count` instances of `element`.
-  ///
-  /// The result of `buffer(t, count: n)` is the same as the result of calling `tuple(of:)` with a
-  /// sequence `n` identical types. The result is `.void` if `count` is equal to 0. Otherwise, it
-  /// is an instance of `Tuple`.
-  public mutating func buffer(_ element: AnyTypeIdentity, count: Int) -> AnyTypeIdentity {
-    if count == 0 {
-      return .void
-    } else {
-      var result = demand(Tuple.empty)
-      for _ in 0 ..< count {
-        result = demand(Tuple.cons(head: element, tail: result.erased))
-      }
-      return result.erased
-    }
-  }
-
-  /// Returns `(types, isOpenEnded)` where `types` contains the members of `t` and `isOpenEnded` is
-  /// `true` iff `t` is open-ended.
-  ///
-  /// A tuple is open-ended if it is of the form `.cons(A, B)` where `B` is not a tuple or `B` is
-  /// an open-ended tuple.
-  public func members(of t: Tuple.ID) -> (types: [AnyTypeIdentity], isOpenEnded: Bool) {
-    var result: [AnyTypeIdentity] = []
-
-    var s = t
-    while case .cons(let a, let b) = self[s] {
-      result.append(a)
-      if let u = cast(b, to: Tuple.self) {
-        s = u
-      } else {
-        return (result.appending(b), isOpenEnded: true)
-      }
+    let renamed = substitute(ts, in: n)
+    let qs = ps.map { (p) -> GenericParameter.ID in
+      ts[p].flatMap({ (q) in castUnchecked(q) }) ?? p
     }
 
-    assert(self[s] == .empty)
-    return (result, isOpenEnded: false)
-  }
-
-  /// Returns the `i`-th member of `t`, if any.
-  public func member(_ i: consuming Int, of t: Tuple.ID) -> AnyTypeIdentity? {
-    var s = t
-    while case .cons(let a, let b) = self[s] {
-      if i == 0 {
-        return a
-      } else if let u = cast(b, to: Tuple.self) {
-        i -= 1
-        s = u
-      } else {
-        return nil
-      }
-    }
-    return nil
+    let result = introduce(parameters: qs, into: renamed)
+    return castUnchecked(result)
   }
 
   /// Assuming `a` identifies the (possibly polymorphic) type of a callable abstraction with an
@@ -476,7 +441,7 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `(P, [A...])` iff `n` has the form `P<A...>`.
+  /// Returns `(P, [A...])` iff `n` has the form `P<A...>` and `P` denotes a trait.
   public func seenAsTraitApplication<T: TypeIdentity>(
     _ n: T
   ) -> (concept: Trait.ID, arguments: TypeArguments)? {
@@ -487,7 +452,7 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `(P, [A...])` iff `n` has the form `P<A...>`.
+  /// Returns `(P, [A...])` iff `n` has the form `P<A...>` and `P` denotes a trait.
   public func seenAsTraitApplication(
     _ n: TypeApplication.ID
   ) -> (concept: Trait.ID, arguments: TypeArguments)? {
@@ -658,7 +623,7 @@ public struct TypeStore: Sendable {
     }
 
     let output = if returnTypeIncludesUpdates {
-      tuple(of: updates.appending(self[n].output)).erased
+      demand(any: Tuple(updates.appending(self[n].output)))
     } else {
       self[n].output
     }
@@ -703,17 +668,17 @@ public struct TypeStore: Sendable {
   /// Projects the type identified by `n`.
   internal subscript(n: AnyTypeIdentity) -> any TypeTree {
     get {
-      switch n.offset {
-      case AnyTypeIdentity.error.offset:
+      switch n {
+      case AnyTypeIdentity.error:
         ErrorType()
-      case AnyTypeIdentity.void.offset:
-        Tuple.empty
-      case AnyTypeIdentity.never.offset:
+      case AnyTypeIdentity.void:
+        Tuple()
+      case AnyTypeIdentity.never:
         UniversalType(parameters: [alpha], head: alpha.erased)
-      case let i where n.isVariable:
-        TypeVariable(identifier: Int(UInt64(i) & ((1 << 54) - 1)))
-      case let i:
-        types[i].wrapped
+      case _ where n.isVariable:
+        TypeVariable(identifier: Int(n.bits & ((1 << 54) - 1)))
+      default:
+        types[n.offset].wrapped
       }
     }
   }
@@ -757,9 +722,6 @@ public struct TypeStore: Sendable {
 
     case .abstract:
       return .init(value: .abstract, type: t)
-
-    case .synthetic:
-      return .init(value: .synthetic, type: t)
 
     case .assumed(let i):
       return .init(value: .assumed(i), type: t)
@@ -867,29 +829,55 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `n` with the keys in `substitutions` substituted with their corresponding values.
+  /// Returns `n` with the keys in `substitutions` substituted with their corresponding values,
+  /// ignoring bound parameters.
+  ///
+  /// Type parameters introduced by a type abstraction are not substituted. For example, the
+  /// substitution of `A` for `T` in `{T, <T> {T, B}}` yields `{A, <T> {T, B}}`.
+  ///
+  /// - Requires: The parameters occurring free in `substitutions` and in `in` are disjoint.
   public mutating func substitute(
     _ substitutions: [AnyTypeIdentity: AnyTypeIdentity], in n: AnyTypeIdentity
   ) -> AnyTypeIdentity {
-    if substitutions.isEmpty {
-      return n
-    } else {
-      return self.map(n) { (s, t) in
-        if let u = substitutions[t] { .stepOver(u) } else { .stepInto(t) }
-      }
-    }
+    substituteImpl(substitutions, in: n)
   }
 
-  /// Returns `n` with the keys in `substitutions` substituted with their corresponding values.
+  /// Returns `n` with the keys in `substitutions` substituted with their corresponding values,
+  /// ignoring bound parameters.
+  ///
+  /// Type parameters introduced by a type abstraction are not substituted. For example, the
+  /// substitution of `A` for `T` in `{T, <T> {T, B}}` yields `{A, <T> {T, B}}`.
+  ///
+  /// - Requires: The parameters occurring free in `substitutions` and in `in` are disjoint.
   public mutating func substitute(
     _ substitutions: TypeArguments, in n: AnyTypeIdentity
   ) -> AnyTypeIdentity {
-    if substitutions.isEmpty {
-      return n
-    } else {
-      return self.map(n) { (s, t) in
-        // The unchecked cast is okay because type of an identity is irrelevant to `Hashable`.
-        if let u = substitutions[.init(uncheckedFrom: t)] { .stepOver(u) } else { .stepInto(t) }
+    substituteImpl(substitutions, in: n)
+  }
+
+  /// Returns `n` with the keys in `substitutions` substituted with their corresponding values,
+  /// ignoring bound parameters.
+  ///
+  /// Type parameters introduced by a type abstraction are not substituted. For example, the
+  /// substitution of `A` for `T` in `{T, <T> {T, B}}` yields `{A, <T> {T, B}}`.
+  ///
+  /// - Requires: The parameters occurring free in `substitutions` and in `in` are disjoint.
+  private mutating func substituteImpl<S: Substitution>(
+    _ substitutions: S, in n: AnyTypeIdentity
+  ) -> AnyTypeIdentity {
+    // Trivial if the substitution table is empty.
+    if substitutions.isEmpty { return n }
+
+    // Otherwise, walk down the tree, making sure to remove bound parameters.
+    return self.map(n) { (s, t) in
+      if let u = s[t] as? UniversalType {
+        let r = substitutions.removing(keys: u.parameters)
+        let h = s.substituteImpl(r, in: u.head)
+        return .stepOver(s.demand(UniversalType(parameters: u.parameters, head: h)).erased)
+      } else if let u = substitutions[t] {
+        return .stepOver(u)
+      } else {
+        return .stepInto(t)
       }
     }
   }
@@ -987,8 +975,6 @@ public struct TypeStore: Sendable {
       result = unifiable(t, u, extending: &ss, handlingCoercionsWith: areCoercible)
     case (let t as TypeApplication, let u as TypeApplication):
       result = unifiable(t, u, extending: &ss, handlingCoercionsWith: areCoercible)
-    case (_ as TypeWitness, _ as TypeWitness):
-      result = false
     case (let t as UniversalType, let u as UniversalType):
       result = unifiable(t, u, extending: &ss, handlingCoercionsWith: areCoercible)
     default:
@@ -1094,13 +1080,9 @@ public struct TypeStore: Sendable {
     _ lhs: Tuple, _ rhs: Tuple, extending ss: inout SubstitutionTable,
     handlingCoercionsWith areCoercible: CoercionHandler
   ) -> Bool {
-    switch (lhs, rhs) {
-    case (.cons(let la, let lb), .cons(let ra, let rb)):
-      return unifiable(la, ra, extending: &ss, handlingCoercionsWith: areCoercible)
-        && unifiable(lb, rb, extending: &ss, handlingCoercionsWith: areCoercible)
-    default:
-      return false
-    }
+    unifiable(
+      lhs, rhs, extending: &ss,
+      by: { (a, b, s) in unifiable(a, b, extending: &s, handlingCoercionsWith: areCoercible) })
   }
 
   /// Returns `true` if `lhs` and `rhs` are unifiable.
@@ -1173,3 +1155,39 @@ public typealias CoercionHandler = (
   _ lhs: AnyTypeIdentity,
   _ rhs: AnyTypeIdentity
 ) -> Bool
+
+/// A type implementing a substitution table.
+private protocol Substitution {
+
+  /// `true` iff the table is empty.
+  var isEmpty: Bool { get }
+
+  /// Accesses the type assigned to `key`.
+  subscript(key: AnyTypeIdentity) -> AnyTypeIdentity? { get }
+
+  /// Returns a copy of `self` in which none of given keys are assigned.
+  func removing<S: Sequence<GenericParameter.ID>>(keys: S) -> Self
+
+}
+
+extension Dictionary<AnyTypeIdentity, AnyTypeIdentity>: Substitution {
+
+  func removing<S: Sequence<GenericParameter.ID>>(keys: S) -> Self {
+    let ks = SortedSet(keys.map(\.erased))
+    return filter({ (k, _) in !ks.contains(k) })
+  }
+
+}
+
+extension TypeArguments: Substitution {
+
+  subscript(key: AnyTypeIdentity) -> AnyTypeIdentity? {
+    // The unchecked cast is okay because the type of an identity is irrelevant to `Hashable`.
+    self[GenericParameter.ID(uncheckedFrom: key)]
+  }
+
+  func removing<S: Sequence<GenericParameter.ID>>(keys: S) -> Self {
+    filter({ (k, _) in !keys.contains(k) })
+  }
+
+}

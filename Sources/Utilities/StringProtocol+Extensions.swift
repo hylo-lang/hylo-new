@@ -1,3 +1,5 @@
+import FoundationShim
+
 extension StringProtocol {
 
   /// `self` with each line prefixed by two spaces.
@@ -31,7 +33,7 @@ extension StringProtocol {
 
   /// Returns `self` with unix-style line endings.
   public func normalizedLineEndings() -> String {
-    replacingOccurrences(of: "\r\n", with: "\n")  // Windows
+    String(self).replacing("\r\n", with: "\n")  // Windows
   }
 
   /// `self` in which escaped sequences have been replaced by the characters that they represent.

@@ -1,4 +1,5 @@
 import Archivist
+import OrderedCollections
 import Utilities
 
 /// A half-open range of textual positions in a source file.
@@ -81,7 +82,7 @@ extension SourceSpan: CustomStringConvertible {
   /// [GNU coding standards](https://www.gnu.org/prep/standards/html_node/Errors.html) whose path
   /// is shown as `pathStyle`.
   ///
-  /// Note: columns are only guaranteed to be reported accurately if the line only contains ASCII 
+  /// Note: columns are only guaranteed to be reported accurately if the line only contains ASCII
   /// characters and no tabs.
   public func gnuStandardText(showingPath pathStyle: FileName.PathStyle = .absolute) -> String {
     let n: String = if case .relative(let u) = pathStyle {

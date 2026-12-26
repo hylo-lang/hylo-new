@@ -9,7 +9,8 @@ import PackageDescription
 
 /// Settings common to all Swift targets.
 let commonSwiftSettings: [SwiftSetting] = [
-  .unsafeFlags(["-warnings-as-errors"])
+  .unsafeFlags(["-warnings-as-errors"]),
+  .enableUpcomingFeature("MemberImportVisibility"),
 ]
 
 let package = Package(
@@ -24,22 +25,27 @@ let package = Package(
     .library(name: "HyloFrontEnd", targets: ["FrontEnd"]),
   ],
   dependencies: [
+    // A fork depending on FoundationEssentials rather than all of Foundation, until
+    // https://github.com/attaswift/BigInt/pull/144 is released.
     .package(
-      url: "https://github.com/attaswift/BigInt.git",
-      from: "5.7.0"),
+      url: "https://github.com/hylo-lang/BigInt.git",
+      revision: "ddf7f7e9680a8db0a039467a4ff9d88686b263cf"),
     .package(
       url: "https://github.com/kyouko-taiga/Archivist.git",
-      from: "1.0.0"),
+      revision: "95a0ebdd1869041434a398ec9b7ce1f9e590c522"),
     .package(
       url: "https://github.com/apple/swift-algorithms.git",
       from: "1.2.0"),
     .package(
       url: "https://github.com/apple/swift-argument-parser.git",
-      from: "1.1.4"),
+      from: "1.7.0"),
     .package(
       url: "https://github.com/apple/swift-collections.git",
       from: "1.1.0"),
     .package(path: "./Swifty-LLVM"),
+    .package(
+      url: "https://github.com/swiftlang/swift-subprocess.git",
+      from: "1.0.0"),
   ],
   targets: [
     .executableTarget(
@@ -47,6 +53,7 @@ let package = Package(
       dependencies: [
         .target(name: "Driver"),
         .target(name: "FrontEnd"),
+        .target(name: "HostUtilities"),
         .target(name: "Utilities"),
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
         .product(name: "SwiftyLLVM", package: "Swifty-LLVM"),
@@ -69,10 +76,26 @@ let package = Package(
       swiftSettings: commonSwiftSettings),
 
     .executableTarget(
+      name: "frontend-smoke-test",
+      dependencies: [
+        .target(name: "FoundationShim"),
+        .target(name: "FrontEnd"),
+        .target(name: "Utilities"),
+      ],
+      swiftSettings: commonSwiftSettings,
+      linkerSettings: [
+        // Increase the stack size for WASM builds (necessary for debug builds).
+        .unsafeFlags(
+          ["-Xlinker", "-z", "-Xlinker", "stack-size=8388608"],
+          .when(platforms: [.wasi]))
+      ]),
+
+    .executableTarget(
       name: "hc-generate-stdlib",
       dependencies: [
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        .target(name: "Utilities")
+        .target(name: "HostUtilities"),
+        .target(name: "Utilities"),
       ],
       swiftSettings: commonSwiftSettings),
 
@@ -81,9 +104,11 @@ let package = Package(
       dependencies: [
         .target(name: "BackEnd"),
         .target(name: "FrontEnd"),
+        .target(name: "HostUtilities"),
         .target(name: "StandardLibrary"),
         .target(name: "Utilities"),
         .product(name: "Archivist", package: "archivist"),
+        .product(name: "Subprocess", package: "swift-subprocess"),
         .product(name: "SwiftyLLVM", package: "Swifty-LLVM"),
       ],
       swiftSettings: commonSwiftSettings),
@@ -101,6 +126,7 @@ let package = Package(
     .target(
       name: "FrontEnd",
       dependencies: [
+        .target(name: "FoundationShim"),
         .target(name: "Utilities"),
         .target(name: "StableCollections"),
         .product(name: "Archivist", package: "archivist"),
@@ -125,10 +151,22 @@ let package = Package(
       plugins: ["GenerateStandardLibraryPlugin"]),
 
     .target(
+      name: "FoundationShim",
+      swiftSettings: commonSwiftSettings),
+
+    .target(
       name: "Utilities",
       dependencies: [
+        .target(name: "FoundationShim"),
         .product(name: "Algorithms", package: "swift-algorithms"),
         .product(name: "Collections", package: "swift-collections"),
+      ],
+      swiftSettings: commonSwiftSettings),
+
+    .target(
+      name: "HostUtilities",
+      dependencies: [
+        .product(name: "Subprocess", package: "swift-subprocess")
       ],
       swiftSettings: commonSwiftSettings),
 
@@ -145,12 +183,26 @@ let package = Package(
       dependencies: [
         .target(name: "Driver"),
         .target(name: "FrontEnd"),
+        .target(name: "HostUtilities"),
         .target(name: "StandardLibrary"),
         .target(name: "Utilities"),
+        .product(name: "Subprocess", package: "swift-subprocess"),
       ],
       exclude: ["negative", "positive", "README.md"],
       swiftSettings: commonSwiftSettings,
       plugins: ["CompilerTestsPlugin"]),
+
+    .testTarget(
+      name: "CommandLineTests",
+      dependencies: [
+        .target(name: "hc"),
+        .target(name: "FrontEnd"),
+        .target(name: "HostUtilities"),
+        .target(name: "Utilities"),
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
+        .product(name: "Subprocess", package: "swift-subprocess"),
+      ],
+      swiftSettings: commonSwiftSettings),
 
     .testTarget(
       name: "FrontEndTests",
@@ -164,12 +216,10 @@ let package = Package(
       name: "BackEndTests",
       dependencies: [
         .target(name: "BackEnd"),
-        .target(name: "Driver")
+        .target(name: "Driver"),
+        .target(name: "HostUtilities"),
+        .target(name: "Utilities"),
       ],
-      swiftSettings: commonSwiftSettings),
-
-    .testTarget(
-      name: "RuntimeTests",
       swiftSettings: commonSwiftSettings),
 
     .testTarget(
@@ -182,7 +232,9 @@ let package = Package(
     .testTarget(
       name: "UtilitiesTests",
       dependencies: [
-        .target(name: "Utilities")
+        .target(name: "HostUtilities"),
+        .target(name: "Utilities"),
+        .product(name: "Subprocess", package: "swift-subprocess"),
       ],
       swiftSettings: commonSwiftSettings),
 

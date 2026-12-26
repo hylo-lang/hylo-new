@@ -102,12 +102,22 @@ final class LexerTests: XCTestCase {
 
   func testFloatingPointerLiteral() throws {
     var scanner = Lexer(tokenizing: "0.0 0_.0_ 0.1__2_ 1e1_000 1.12e+1_3 3.45E-6 1. 1.x 1e -1e2")
-    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "0.0")
-    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "0_.0_")
-    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "0.1__2_")
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "0")
+    try assertNext(from: &scanner, is: .dot)
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "0")
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "0_")
+    try assertNext(from: &scanner, is: .dot)
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "0_")
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "0")
+    try assertNext(from: &scanner, is: .dot)
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "1__2_")
     try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "1e1_000")
-    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "1.12e+1_3")
-    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "3.45E-6")
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "1")
+    try assertNext(from: &scanner, is: .dot)
+    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "12e+1_3")
+    try assertNext(from: &scanner, is: .integerLiteral, withValue: "3")
+    try assertNext(from: &scanner, is: .dot)
+    try assertNext(from: &scanner, is: .floatingPointLiteral, withValue: "45E-6")
     try assertNext(from: &scanner, is: .integerLiteral, withValue: "1")
     try assertNext(from: &scanner, is: .dot)
     try assertNext(from: &scanner, is: .integerLiteral, withValue: "1")
@@ -147,13 +157,15 @@ final class LexerTests: XCTestCase {
 
   func testKeywords() throws {
     let input: SourceFile = """
-      auto case else enum extension false fun given if import infix init inout let match module
-      postfix prefix public return set sink static struct subscript trait true type var where while
-      yield
+      auto break case continue else enum extension false fun given if import infix init inout let
+      match module postfix prefix public return set sink static struct subscript trait true type
+      var where while yield
       """
     var scanner = Lexer(tokenizing: input)
     try assertNext(from: &scanner, is: .auto)
+    try assertNext(from: &scanner, is: .break)
     try assertNext(from: &scanner, is: .case)
+    try assertNext(from: &scanner, is: .continue)
     try assertNext(from: &scanner, is: .else)
     try assertNext(from: &scanner, is: .enum)
     try assertNext(from: &scanner, is: .extension)

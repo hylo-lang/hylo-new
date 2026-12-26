@@ -1,0 +1,15 @@
+struct R<X> is Deinitializable {
+  memberwise init
+}
+
+struct S is Deinitializable {
+  let x: Int
+  memberwise init
+}
+
+fun eat<A is Deinitializable>(a: sink A) { _ = a }
+
+public fun main() {
+  var x = (R<Int>(), (S(x: 1), S(x: 2)))
+  _ = eat(x)
+}

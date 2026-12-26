@@ -9,6 +9,9 @@ extension Optional {
   }
 
   /// If `self` is `nil`, wraps and returns `newValue`; otherwise, returns the wrapped value.
+  ///
+  /// - Seealso: `orAssign`.
+  @discardableResult
   public mutating func wrapIfEmpty(
     _ newValue: @autoclosure () throws -> Wrapped
   ) rethrows -> Wrapped {

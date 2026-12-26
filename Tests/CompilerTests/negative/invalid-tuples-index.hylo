@@ -1,0 +1,7 @@
+//! stage:parsing
+
+fun f0() { t.-1 }
+fun f1() { t.0_1 }
+fun f2() { t.1e2 }
+fun f3() { t.0x2 }
+fun f4() { t.1.0b1 }

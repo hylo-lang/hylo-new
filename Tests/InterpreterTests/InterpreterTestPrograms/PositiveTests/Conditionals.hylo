@@ -1,0 +1,19 @@
+public fun main() {
+  var r = 0
+
+  if true {
+    &r = 1
+  } else {
+    Builtin.trap()
+  }
+
+  precondition(r == 1)
+
+  if false {
+    Builtin.trap()
+  } else {
+    &r = 4
+  }
+
+  precondition(r == 4)
+}

@@ -1,0 +1,36 @@
+//! stage:typing no-std
+
+enum A<T> {
+  case one
+  case two(x: T)
+  case three(_ y: T)
+}
+
+struct B<U> {
+  var u: U
+  memberwise init
+  fun infix+(other: Self) -> Void { () }
+}
+
+fun check<T>(x: T) {}
+
+fun noop() {}
+
+public fun main() {
+  let x = A<Void>.one
+  let y = match x {
+    case .one { B(u: ()) }
+    case .two(sink let a) { B(u: a) }
+    case .three(y: sink let a) { B(u: a) }
+  }
+  check<B<Void>>(y)
+
+  match ((), ()) {
+    // Pattern is an expression.
+    case (noop(), ()) {}
+    // Pattern contains an expression.
+    case (_, y + y) {}
+    // Pattern matches everything.
+    case (_, _) {}
+  }
+}

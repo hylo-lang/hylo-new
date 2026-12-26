@@ -1,0 +1,6 @@
+negative/synthesized-movable-unsupported.hylo:3.11-18: error: manual implementation of 'Movable.take_value(:)' required for 'E'; automatic synthesis not supported yet.
+enum E is Movable {
+          ~~~~~~~
+negative/synthesized-movable-unsupported.hylo:8.8-13: error: manual implementation of 'Movable.take_value(:)' required for '{Int, Int}'; automatic synthesis not supported yet.
+public given {Int, Int} is Movable {}
+       ~~~~~

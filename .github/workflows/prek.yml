@@ -1,0 +1,17 @@
+name: Prek
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+jobs:
+  prek:
+    name: "prek"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run pre-commit hook
+        uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2
+        with:
+          prek-version: '0.5.0'

@@ -24,8 +24,17 @@ public struct IRFunction: Sendable {
     /// The identity of a function implementing a trait requirement.
     case implementation(DeclarationIdentity, ConformanceDeclaration.ID, TypeArguments)
 
+    /// The identity of a type constructor.
+    ///
+    /// A type witness constructor is a function created during code generation that implements the
+    /// construction of a type witness at run-time.
+    case typeWitnessConstructor(UniversalType.ID)
+
     /// The identity of the existentialiezd form of a polymorphic function.
     indirect case existentialized(IRFunction.Name)
+
+    /// The identity of a function underlying a closure.
+    indirect case applied(IRFunction.Name, Int)
 
     /// The identity of a slide resulting from subscript decomposition.
     indirect case slide(IRFunction.Name, Int)
@@ -44,8 +53,12 @@ public struct IRFunction: Sendable {
         return d == x
       case .implementation(let x, _, _):
         return d == x
+      case .typeWitnessConstructor:
+        return false
       case .existentialized(let n):
         return n.isLoweredForm(of: d)
+      case .applied:
+        return false
       case .slide(let n, _):
         return n.isLoweredForm(of: d)
       case .plateau(let n, _):
@@ -63,12 +76,12 @@ public struct IRFunction: Sendable {
     case indirect
 
     /// The result is projected.
-    case remote(AccessEffect, AnyTypeIdentity, isAddressor: Bool)
+    case remote(AccessEffect, AnyTypeIdentity)
 
     /// The payload of `self` iff it denotes a projection.
-    public var remote: (AccessEffect, AnyTypeIdentity, Bool)? {
-      if case .remote(let k, let t, let b) = self {
-        return (k, t, b)
+    public var remote: (AccessEffect, AnyTypeIdentity)? {
+      if case .remote(let k, let t) = self {
+        return (k, t)
       } else {
         return nil
       }
@@ -101,28 +114,43 @@ public struct IRFunction: Sendable {
       self.tag = .init(T.self)
     }
 
+    /// Applies the given substitution to the instance wrapped into `self`.
+    fileprivate mutating func substitute(_ properties: IRSubstitutionTable) {
+      self.instruction = self.instruction.substituting(properties)
+    }
+
   }
 
   /// The types of an IR function's parameters and return value.
+  @Archivable
   public struct Signature: Equatable, Sendable {
 
-    /// The generic type parameters that the function accepts.
-    public let context: [GenericParameter.ID]
+    /// The generic type parameters that the function takes.
+    public let typeParameters: [GenericParameter.ID]
 
-    /// The types of the term parameters and return value.
-    public let head: Arrow
+    /// The term parameters that the function takes.
+    public let termParameters: [IRParameter]
 
-    /// Creates the signature of a function accepting the given parameters and returning results
-    /// as described by `output`.
-    public init(types: [GenericParameter.ID], terms: [IRParameter], output: Output) {
-      self.context = types
+    /// The way in which the function returns its result.
+    public let output: Output
 
-      let ps = terms.map({ (p) in Parameter(access: p.access, type: p.type) })
+    /// Creates an instance with the given properties.
+    public init(
+      typeParameters: [GenericParameter.ID], termParameters: [IRParameter], output: Output
+    ) {
+      self.typeParameters = typeParameters
+      self.termParameters = termParameters
+      self.output = output
+    }
+
+    /// Returns the types of the term parameters and return value.
+    public func head() -> Arrow {
+      let ps = termParameters.map({ (p) in Parameter(access: p.access, type: p.type) })
       switch output {
       case .indirect:
-        self.head = Arrow(style: .parenthesized, inputs: ps.dropLast(), output: ps.last!.type)
-      case .remote(let k, let o, _):
-        self.head = Arrow(style: .bracketed, effect: k, inputs: ps, output: o.erased)
+        return Arrow(style: .parenthesized, inputs: ps.dropLast(), output: ps.last!.type)
+      case .remote(let k, let o):
+        return Arrow(style: .bracketed, effect: k, inputs: ps, output: o.erased)
       }
     }
 
@@ -135,13 +163,7 @@ public struct IRFunction: Sendable {
   public let anchor: Anchor
 
   /// The way in which the function returns its result.
-  public let output: Output
-
-  /// The generic type parameters of the function.
-  public let typeParameters: [GenericParameter.ID]
-
-  /// The parameters of the function.
-  public let termParameters: [IRParameter]
+  public let signature: Signature
 
   /// A mapping from a source declaration to their its lowered definition.
   private var bindings: BidirectionalDictionary<DeclarationIdentity, IRValue>
@@ -159,15 +181,10 @@ public struct IRFunction: Sendable {
   public private(set) var passedMandatoryInlining: Bool
 
   /// Creates an instance with the given properties.
-  public init(
-    name: Name, anchor: Anchor,
-    output: Output, typeParameters: [GenericParameter.ID], termParameters: [IRParameter],
-  ) {
+  public init(name: Name, anchor: Anchor, signature: Signature) {
     self.name = name
     self.anchor = anchor
-    self.output = output
-    self.typeParameters = typeParameters
-    self.termParameters = termParameters
+    self.signature = signature
     self.slots = []
     self.blocks = []
     self.uses = [:]
@@ -182,21 +199,12 @@ public struct IRFunction: Sendable {
 
   /// `true` iff the function has no generic type parameters.
   public var isMonomorphic: Bool {
-    typeParameters.isEmpty
+    signature.typeParameters.isEmpty
   }
 
   /// `true` iff the function is a subscript.
   public var isSubscript: Bool {
-    output != .indirect
-  }
-
-  /// `true` iff the function is an addressor (i.e., a subscript with an empty slide).
-  public var isAddressor: Bool {
-    if case .remote(_, _, let a) = output {
-      return a
-    } else {
-      return false
-    }
+    signature.output != .indirect
   }
 
    /// `true` iff the function returns a unit value (i.e., an instance of `Hylo.Void`).
@@ -206,7 +214,7 @@ public struct IRFunction: Sendable {
 
   /// The register in which the function writes its result, if any.
   public var returnRegister: IRValue? {
-    (output == .indirect) ? .parameter(termParameters.count - 1) : nil
+    (signature.output == .indirect) ? .parameter(signature.termParameters.count - 1) : nil
   }
 
   /// The entry block of `self`.
@@ -220,40 +228,6 @@ public struct IRFunction: Sendable {
       return at(i).isTerminator
     } else {
       return false
-    }
-  }
-
-  /// Returns `true` iff `v` cannot be used to modify or update a value.
-  public func isBoundImmutably(_ v: IRValue) -> Bool {
-    switch v {
-    case .parameter(let i):
-      return termParameters[i].access == .let
-    case .register(let i):
-      return isBoundImmutably(i)
-    default:
-      return false
-    }
-  }
-
-  /// Returns `true` iff the result of `i` cannot be used to modify or update a value.
-  public func isBoundImmutably(_ i: AnyInstructionIdentity) -> Bool {
-    switch tag(of: i) {
-    case IRAlloca.self:
-      return false
-    case IRAccess.self:
-      return (at(i) as! IRAccess).capabilities == [.let]
-    case IRCase.self:
-      return isBoundImmutably((at(i) as! IRCase).source)
-    case IRPlaceCast.self:
-      return (at(i) as! IRPlaceCast).access == .let
-    case IRPointerToPlace.self:
-      return (at(i) as! IRPointerToPlace).access == .let
-    case IRProject.self:
-      return (at(i) as! IRProject).access == .let
-    case IRSubfield.self:
-      return isBoundImmutably((at(i) as! IRSubfield).base)
-    default:
-      return true
     }
   }
 
@@ -283,7 +257,7 @@ public struct IRFunction: Sendable {
     case IRPlaceCast.self:
       return (at(i) as! IRPlaceCast).source
     case IRSubfield.self:
-      return (at(i) as! IRSubfield).base
+      return (at(i) as! IRSubfield).whole
     default:
       return nil
     }
@@ -351,11 +325,6 @@ public struct IRFunction: Sendable {
     } else {
       return nil
     }
-  }
-
-  /// Returns the type of `self`, computing it using `p`.
-  public func signature() -> Signature {
-    .init(types: typeParameters, terms: termParameters, output: output)
   }
 
   /// Returns the tag of `i`.
@@ -470,7 +439,7 @@ public struct IRFunction: Sendable {
   public func isParameter(_ v: IRValue, _ k: AccessEffect) -> Bool {
     switch v {
     case .parameter(let i):
-      return termParameters[i].access == k
+      return signature.termParameters[i].access == k
     default:
       return false
     }
@@ -482,19 +451,30 @@ public struct IRFunction: Sendable {
     case .register(let i):
       return tag(of: i) == IRAlloca.self
     case .parameter(let i):
-      return termParameters[i].access == .sink
+      return signature.termParameters[i].access == .sink
     default:
       return false
     }
   }
 
+  /// Returns the type of the value computed by `v`.
+  ///
+  /// Use `result(of:)` if `v` may be an instruction that does not define any register or if you
+  /// need to determine whether `v` denotes a place or a value held directly in register.
+  ///
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant. If `v`
+  ///   is an instruction, then it defines a register.
+  public func type(of v: IRValue) -> AnyTypeIdentity {
+    result(of: v)!.type
+  }
+
   /// Returns the type of the value computed by `v` or `nil` if `v` doesn't compute any.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func result(of v: IRValue) -> (type: AnyTypeIdentity, isPlace: Bool)? {
     switch v {
     case .parameter(let i):
-      return resolved(.place(termParameters[i].type))
+      return resolved(.place(signature.termParameters[i].type))
     case .register(let i):
       return resolved(at(i).type)
     case .integer(_, let t):
@@ -505,8 +485,6 @@ public struct IRFunction: Sendable {
       return (t, true)
     case .bundle(_, let t, _):
       return (t, true)
-    case .type(_, let t):
-      return (t.erased, false)
     case .poison(let t):
       return resolved(t)
     }
@@ -514,14 +492,14 @@ public struct IRFunction: Sendable {
 
   /// Returns the type of the function computed by `v` if any, using `program` to examine types.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func resultAsTermAbstraction(of v: IRValue, in program: Program) -> Arrow.ID? {
     result(of: v).flatMap({ (t, _) in program.types.seenAsTermAbstraction(t) })
   }
 
   /// Returns `t` without any relative definition.
   ///
-  /// - Requires: `v` is either a constant or an instruction in this function.
+  /// - Requires: `v` is a parameter or instruction defined in this function, or a constant.
   public func resolved(_ t: IRType) -> (type: AnyTypeIdentity, isPlace: Bool)? {
     switch t {
     case .place(let u):
@@ -545,12 +523,21 @@ public struct IRFunction: Sendable {
     }
   }
 
-  /// Returns `true` iff `t` and `u` resolve denote the same type.
+  /// Returns `true` iff `t` and `u` resolve to the same type.
   private func areEqual(_ t: IRType, _ u: IRType) -> Bool {
     if let a = resolved(t) {
       return resolved(u).map({ b in a == b }) ?? false
     } else {
       return resolved(u) == nil
+    }
+  }
+
+  /// Returns `true` iff `t` resolves to `u`.
+  private func areEqual(_ t: IRType, _ u: (AnyTypeIdentity, Bool)) -> Bool {
+    if let a = resolved(t) {
+      return a == u
+    } else {
+      return false
     }
   }
 
@@ -624,10 +611,13 @@ public struct IRFunction: Sendable {
   /// Returns the instructions that follows `i` in the block containing `i`.
   public func instructions(after i: AnyInstructionIdentity) -> IRBlock.Iterator {
     let b = block(defining: i)
-    return .init(
-      slots: slots,
-      last: blocks[b].last,
-      next: slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)))
+    let l = blocks[b].last
+    if i == l {
+      return .init(slots: slots, last: nil, next: nil)
+    } else {
+      let n = slots.address(after: i.address).map(AnyInstructionIdentity.init(address:)) ?? l
+      return .init(slots: slots, last: l, next: n)
+    }
   }
 
   /// Returns `true` iff `b` contains an instruction of type `T`.
@@ -777,8 +767,29 @@ public struct IRFunction: Sendable {
     }
   }
 
+  /// Substitutes all uses of `old` with `new`.
+  ///
+  /// - Requires: The result of `new` has the same type as the result of old.
+  internal mutating func replace(
+    _ old: AnyInstructionIdentity, with new: IRValue
+  ) {
+    assert(result(of: new).map({ (b) in areEqual(at(old).type, b) }) ?? false)
+    var patch = IRSubstitutionTable()
+    patch[IRValue.register(old)] = new
+
+    // Modifies the users of `old`.
+    for u in uses[.register(old), default: []] {
+      slots[u.user.address].substitute(patch)
+      uses[new, default: []].append(Use(user: u.user, index: u.index))
+    }
+
+    // Remove the uses of `old` now that they have been replaced.
+    uses[.register(old)] = nil
+  }
+
   /// Substitutes occurrences of `old` with `new` in the successors of `source`, returning `true`
   /// iff `old` was a successor of `source`.
+  @discardableResult
   internal mutating func replaceSuccessor(
     _ old: IRBlock.ID, of source: IRBlock.ID, with new: IRBlock.ID
   ) -> Bool  {
@@ -879,9 +890,7 @@ public struct IRFunction: Sendable {
   /// its instructions) but leaving a valid function declaration behind. The moved definition can
   /// moved back into `self` using `take(definition:)`.
   public mutating func move() -> IRFunction {
-    var other = IRFunction(
-      name: name, anchor: anchor, output: output,
-      typeParameters: typeParameters, termParameters: termParameters)
+    var other = IRFunction(name: name, anchor: anchor, signature: signature)
 
     swap(&self.bindings, &other.bindings)
     swap(&self.slots, &other.slots)
@@ -919,19 +928,18 @@ extension IRFunction: Showable {
   public func show(using printer: inout TreePrinter) -> String {
     var result = "fun \(printer.show(name))"
 
-    if !typeParameters.isEmpty {
-      result.append("<\(printer.show(typeParameters))>")
+    if !signature.typeParameters.isEmpty {
+      result.append("<\(printer.show(signature.typeParameters))>")
     }
 
     result.append("(")
-    for (i, p) in termParameters.enumerated() {
+    for (i, p) in signature.termParameters.enumerated() {
       if (i != 0) { result.append(", ") }
       result.append("\(p.access) \(printer.show(IRValue.parameter(i))): \(printer.show(p.type))")
     }
     result.append(")")
 
-    if case .remote(let k, let t, let b) = self.output {
-      if b { result = "@addressor\n\(result)" }
+    if case .remote(let k, let t) = signature.output {
       result.append(" \(k) <: \(printer.show(t))")
     }
 
@@ -962,24 +970,33 @@ extension IRFunction.Name: Showable {
       return printer.program.debugName(of: d)
 
     case .initializer(let d):
-      return "\(printer.program.debugName(of: .init(d)))$init"
+      let n = printer.program.debugName(of: .init(d))
+      return "\(n).initializer"
 
     case .synthesized(let d, let a):
       let xs = a.elements.map({ (p, v) in "\(printer.show(p)): \(printer.show(v))" })
-      return "\(printer.program.debugName(of: d))$synthesized<\(list: xs)>"
+      let n = printer.program.debugName(of: d)
+      return "$synthesized[\(n) for \(list: xs)]"
 
     case .implementation(let d, _, let a):
       let xs = a.elements.map({ (p, v) in "\(printer.show(p)): \(printer.show(v))" })
-      return "\(printer.program.debugName(of: d))<\(list: xs)>"
+      let n = printer.program.debugName(of: d)
+      return "$implementation[\(n) for \(list: xs)]"
+
+    case .typeWitnessConstructor(let t):
+      return "$witness_constructor[\(printer.show(t))]"
 
     case .existentialized(let n):
-      return "\(printer.show(n))$existentialized"
+      return "\(printer.show(n)).existentialized"
+
+    case .applied(let n, let i):
+      return "\(printer.show(n)).applied_\(i)"
 
     case .slide(let n, let i):
-      return "\(printer.show(n))$slide_\(i)"
+      return "\(printer.show(n)).slide_\(i)"
 
     case .plateau(let n, let i):
-      return "\(printer.show(n))$plateau_\(i)"
+      return "\(printer.show(n)).plateau_\(i)"
     }
   }
 
@@ -1058,9 +1075,7 @@ extension IRFunction: Archivable {
   public init<A>(from archive: inout ReadableArchive<A>, in context: inout Any) throws {
     self.name = try archive.read(Name.self, in: &context)
     self.anchor = try archive.read(Anchor.self, in: &context)
-    self.output = try archive.read(Output.self, in: &context)
-    self.typeParameters = try archive.read([GenericParameter.ID].self, in: &context)
-    self.termParameters = try archive.read([IRParameter].self, in: &context)
+    self.signature = try archive.read(Signature.self, in: &context)
     self.passedMandatoryInlining = try archive.read(Bool.self)
     self.slots = []
     self.blocks = []
@@ -1097,9 +1112,7 @@ extension IRFunction: Archivable {
   public func write<A>(to archive: inout WriteableArchive<A>, in context: inout Any) throws {
     try archive.write(name, in: &context)
     try archive.write(anchor, in: &context)
-    try archive.write(output, in: &context)
-    try archive.write(typeParameters, in: &context)
-    try archive.write(termParameters, in: &context)
+    try archive.write(signature, in: &context)
     try archive.write(passedMandatoryInlining, in: &context)
 
     // Write the number of basic blocks in the function. Note that the function cannot contain any
@@ -1132,7 +1145,7 @@ extension IRFunction: Archivable {
         // Create a copy of the instruction in which references to registers and basic blocks have
         // been replaced with their corresponding values in the archive.
         let s = at(i)
-        let t = type(of: s)
+        let t = Swift.type(of: s)
         let c = t.init(s, substituting: table)!
 
         // Does the instruction define a register that may be referred to?

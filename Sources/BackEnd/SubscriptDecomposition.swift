@@ -1,5 +1,7 @@
 import FrontEnd
+import StableCollections
 import SwiftyLLVM
+import Utilities
 
 /// This file implements the bulk of the logic related to "subscript decomposition", which is a
 /// transformation governing the compilation of subscripts and subscript calls.
@@ -234,10 +236,9 @@ extension Program {
   internal mutating func defineSlide(
     dominatedBy y: IRYield.ID, in ctx: inout FunctionGenerationContext
   ) -> (FunctionMetadata, LLVMValue) {
-    let name = IRFunction.Name.slide(ctx.ir.name, ctx.ir.block(defining: y).rawValue)
-    let n = mangled(name)
+    let n = mangled(IRFunction.Name.slide(ctx.ir.name, ctx.ir.block(defining: y).rawValue))
     let f = ctx.module.llvm.declareFunction(n, ctx.module.slide)
-    let u = metadata(of: .void, in: &ctx.module)
+    let u = metadata(.void, in: &ctx.module)
 
     let m = Prototype.Mapping(inputs: [], output: .init(type: u, convention: .erased))
     let p = Prototype(signature: FunctionType.UnsafeReference(f.unsafe[].valueType)!, mapping: m)
@@ -319,8 +320,7 @@ extension Program {
   internal mutating func definePlateau(
     dominatedBy y: IRProject.ID, in ctx: inout FunctionGenerationContext
   ) -> (FunctionMetadata, LLVMValue, IRBlockSet) {
-    let name = IRFunction.Name.plateau(ctx.ir.name, y.erased.address.rawValue)
-    let n = mangled(name)
+    let n = mangled(IRFunction.Name.plateau(ctx.ir.name, y.erased.address.rawValue))
     let f = ctx.module.llvm.declareFunction(n, ctx.module.plateau)
 
     let m = Prototype.Mapping(inputs: [], output: nil)
@@ -407,8 +407,8 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: AnyInstructionIdentity, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -420,6 +420,8 @@ extension Program {
       return incorporate(cast(IRBranch.self), dominatedBy: p, in: &ctx)
     case IRConditionalBranch.self:
       return incorporate(cast(IRConditionalBranch.self), dominatedBy: p, in: &ctx)
+    case IRProject.self:
+      return incorporate(cast(IRProject.self), dominatedBy: p.boundary, in: &ctx)
     case IRProject.End.self:
       return incorporate(cast(IRProject.End.self), dominatedBy: p, in: &ctx)
     case IRReturn.self:
@@ -431,8 +433,8 @@ extension Program {
     }
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: IRBranch.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -443,8 +445,8 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private mutating func incorporate(
     _ i: IRConditionalBranch.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -457,8 +459,8 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
-  /// in the slide or plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// slide or plateau dominated by `p`.
   private func incorporate(
     _ i: IRProject.End.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -502,8 +504,8 @@ extension Program {
     return ctx.ir.instruction(after: i.erased)
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
-  /// in the plateau dominated by `p`.
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring in the
+  /// plateau dominated by `p`.
   private func incorporate(
     _ i: IRReturn.ID, dominatedBy p: RegionPrologue,
     in ctx: inout FunctionGenerationContext
@@ -513,7 +515,7 @@ extension Program {
     return nil
   }
 
-  /// Generates the LLVM IR code corresponding to `i`, which is the end of a projection occurring
+  /// Generates the LLVM IR corresponding to `i`, which is the end of a projection occurring
   /// in the plateau dominated by `p`.
   private func incorporate(
     _ i: IRSwitch.ID, dominatedBy p: RegionPrologue,
@@ -570,8 +572,8 @@ extension Program {
     // Other dominating definitions may have to be redefined as well.
     for v in prologue.definitions {
       guard let i = v.register else { continue }
-      switch ctx.ir.tag(of: i) {
-      case IRAlloca.self, IRProject.self:
+      switch ctx.ir.relevanceInSlideOrPlateau(i) {
+      case .captured:
         assert(ctx.value[v] != nil, "instruction should have been redefined")
       default:
         _ = incorporate(i, in: &ctx)
@@ -601,7 +603,7 @@ extension IRFunction {
   /// Returns the relevance of `i`, which is an instruction in the prologue of a slide or plateau.
   fileprivate func relevanceInSlideOrPlateau(_ i: AnyInstructionIdentity) -> InstructionRelevance {
     switch tag(of: i) {
-    case IRAlloca.self, IRProject.self:
+    case IRAlloca.self, IRProject.self, IRTypeWitness.self, IRWitnessTable.self:
       return .captured
 
     case
@@ -609,12 +611,12 @@ extension IRFunction {
       IRCase.self,
       IREnumTag.self,  // Safe to redefine assuming MVS.
       IRGlobalAccess.self,
+      IRImplementation.self,
       IRLoad.self,  // Safe to redefine assuming MVS.
       IRPlaceCast.self,
       IRPointerToPlace.self,
       IRProperty.self,
-      IRSubfield.self,
-      IRWitnessTable.self:
+      IRSubfield.self:
       return .redefined
 
     default:

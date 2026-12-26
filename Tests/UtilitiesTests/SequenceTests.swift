@@ -8,13 +8,30 @@ final class SequenceTests: XCTestCase {
     XCTAssert(xs.sorted(by: \.b).elementsEqual(xs.reversed(), by: { (a, b) in a == b }))
   }
 
-  func testLeast() {
-    let x0: [E] = []
-    XCTAssertNil(x0.least(by: E.areInIncreasingOrder(_:_:)))
-    let x1: [E] = [.d, .b, .c]
-    XCTAssertNil(x1.least(by: E.areInIncreasingOrder(_:_:)))
-    let x2: [E] = [.d, .b, .e, .f]
-    XCTAssertEqual(x2.least(by: E.areInIncreasingOrder(_:_:)), .f)
+  func testUniqueMin() {
+    let x0: [Int] = []
+    XCTAssertNil(x0.leastElement(by: <=>))
+    let x1: [Int] = [1, 2, 1, 3]
+    XCTAssertNil(x1.leastElement(by: <=>))
+    let x2: [Int] = [1, 2, 0, 3]
+    XCTAssertEqual(x2.leastElement(by: <=>), 0)
+    let x3: [Int] = []
+    XCTAssertNil(x3.leastElement(by: <=>))
+
+    var g = SeedableRandomNumberGenerator(seed: 1)
+    for _ in 1 ..< 1000 {
+      let xs = (0 ..< 20).map({ _ in g.next(upperBound: 30 as UInt8) })
+      let l = xs.leastElement(by: threeWayComparison(of: { $0 / 3 }))
+      let m = xs.min()!
+      let unique = xs.count(where: { $0 / 3 == m / 3 }) == 1
+      if l == nil {
+        XCTAssertFalse(unique, "min: \(m), input: \(xs)")
+      } else {
+        XCTAssert(unique, "min: \(m), input: \(xs)")
+        XCTAssertEqual(l, m, "least: \(l!), min: \(m), input: \(xs)")
+      }
+    }
+
   }
 
   func testMin() {
@@ -23,26 +40,17 @@ final class SequenceTests: XCTestCase {
     XCTAssertEqual(xs.min(measuredBy: { (x) in -x }), 4)
   }
 
-}
+  func testMinimalElements() {
+    var g = SeedableRandomNumberGenerator(seed: 0)
+    for _ in 1 ..< 1000 {
+      let xs = (0 ..< 20).map({ _ in g.next(upperBound: 30 as UInt8) })
+      let minimal = xs.minimalElements(by: threeWayComparison(of: { $0 / 3 }))
+      let least = xs.min()!
 
-private enum E: Equatable {
-
-  case a, b, c, d, e, f
-
-  static func areInIncreasingOrder(_ lhs: E, _ rhs: E) -> Bool {
-    switch (lhs, rhs) {
-    case (_, .a):
-      return lhs != .a
-    case (_, .b):
-      return (lhs == .d) || (lhs == .e) || (lhs == .f)
-    case (_, .c):
-      return false
-    case (_, .d):
-      return lhs == .f
-    case (_, .e):
-      return lhs == .f
-    case (_, .f):
-      return false
+      XCTAssertEqual(
+        minimal, xs.filter({ (x) in x / 3 == least / 3 }),
+        "input: \(xs)"
+      )
     }
   }
 

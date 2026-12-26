@@ -1,5 +1,6 @@
 import FrontEnd
 import SwiftyLLVM
+import Utilities
 
 /// The state of the compilation of a LLVM IR function from a Hylo IR function.
 internal struct FunctionGenerationContext: ~Copyable {

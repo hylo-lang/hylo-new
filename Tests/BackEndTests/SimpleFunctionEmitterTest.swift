@@ -1,6 +1,10 @@
+import Algorithms
 import BackEnd
 import Driver
 import FrontEnd
+import HostUtilities
+import SwiftyLLVM
+import Utilities
 import XCTest
 
 final class SimpleFunctionEmitterTest: XCTestCase {
@@ -25,7 +29,7 @@ final class SimpleFunctionEmitterTest: XCTestCase {
 
     // LLVM Lowering.
     if (try driver.compileToLLVM(m)).containsError { return XCTFail("Failed to lower to LLVM") }
-    let llvmIR = try XCTUnwrap(driver.llvmIR(of: m))
+    let llvmIR = driver.llvmIR(of: m)
 
     // Did de lower the main function?
     XCTAssert(
@@ -47,10 +51,10 @@ final class SimpleFunctionEmitterTest: XCTestCase {
         }
         """))
 
-    let output = try FileManager.default.withUniqueTemporaryDirectory { (d) in
+    let output = try await FileManager.default.withUniqueTemporaryDirectory { (d) in
       let executable = d.appendingPathComponent(driver.program[m].name)
-      _ = try driver.generateExecutable(from: m, writingTo: executable)
-      return try Process.executionOutput(executable)
+      _ = try await driver.generateExecutable(from: m, writingTo: executable)
+      return try await subprocessOutput(of: .path(executable))
     }
 
     XCTAssertEqual(output.trimming(while: \.isWhitespace), "")

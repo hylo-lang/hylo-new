@@ -1,3 +1,5 @@
+import StableCollections
+
 /// Where an instruction should be inserted in a basic block.
 internal enum InsertionPoint {
 
@@ -13,6 +15,22 @@ internal enum InsertionPoint {
       return .before(i)
     } else {
       return .end(of: b)
+    }
+  }
+
+}
+
+extension IRFunction {
+
+  /// Returns the basic block into which instructions inserted at `p` are added.
+  ///
+  /// - Requires: `p` is a position in `self`.
+  internal func block(containing p: InsertionPoint) -> IRBlock.ID {
+    switch p {
+    case .before(let i):
+      return self.block(defining: i)
+    case .end(let b):
+      return b
     }
   }
 

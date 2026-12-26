@@ -1,3 +1,4 @@
+import OrderedCollections
 import Utilities
 
 /// The constraint solving algorithm of Hylo's type system.
@@ -83,6 +84,17 @@ internal struct Solver {
 
   /// Returns a solution discharging the goals in `self` with a score better than or equal to
   /// `best` using `typer` for querying type relations and resolve names.
+  ///
+  /// A goal is discharged either by concluding that it is implied by the assumptions made in the
+  /// solution under construction, or by adding new assumptions to this solution. This logic is
+  /// implemented by the `solve(xxx:)` methods. Each of these methods succeeds if it can satisfy
+  /// the goal, fails if it can show that the goal is unsatisfiable, or postpones the discharge if
+  /// the solution under construction does not provide enough information to conclude either way.
+  ///
+  /// Every time a goal is processed, it is first updated with all the assumption already made in
+  /// the solution being constructed and the types that it constrains are dealiased. For instance,
+  /// if `A` is an alias for `Int`, then an equality constraint `%0 =:= A` processed in a solution
+  /// that has already assigned `%0` to `Int` is discharged as though it was spelled `Int =:= Int`.
   private mutating func solution(
     betterThanOrEqualTo best: SolutionScore, using typer: inout Typer
   ) -> Solution? {
@@ -91,7 +103,8 @@ internal struct Solver {
 
     while let g = fresh.popLast() {
       goals[g].update { (t) in
-        self.typer.program.types.reify(t, applying: substitutions, withVariables: .kept)
+        let u = self.typer.program.types.reify(t, applying: substitutions, withVariables: .kept)
+        return self.typer.program.types.dealiased(u)
       }
       log("- solve: " + self.typer.program.show(goals[g]))
 
@@ -531,8 +544,9 @@ internal struct Solver {
 
     // Is the parent container a tuple?
     else if let p = program.types.cast(k.parent, to: Tuple.self) {
-      if let t = program.types.member(k.member.value, of: p) {
-        let e = EqualityConstraint(lhs: t, rhs: k.type, site: k.site)
+      let i = k.member.value
+      if i < program.types[p].count {
+        let e = EqualityConstraint(lhs: program.types[p][i], rhs: k.type, site: k.site)
         let s = schedule(e)
         return delegate([s])
       }
@@ -588,8 +602,8 @@ internal struct Solver {
 
     // Otherwise, identify the right choice.
     let scopeOfUse = program.parent(containing: k.name)
-    let least = viable.least { (a, b) in
-      program.isPreferred(a.choice, other: b.choice, in: scopeOfUse)
+    let least = viable.leastElement { (a, b) in
+      program.isPreferred(a.choice, over: b.choice, in: scopeOfUse)
     }
 
     if let (_, s) = least {

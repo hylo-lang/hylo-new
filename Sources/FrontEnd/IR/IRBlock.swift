@@ -1,4 +1,5 @@
 import StableCollections
+import Utilities
 
 /// A basic block in a Hylo IR function.
 ///
@@ -37,7 +38,7 @@ public struct IRBlock: Sendable {
   /// the API of the containing `IRFunction`.
   internal mutating func setFirst(_ i: AnyInstructionIdentity) {
     first = i
-    if last == nil { last = i }
+    last.wrapIfEmpty(i)
   }
 
   /// Assigns the last instruction of `self`.
@@ -46,7 +47,7 @@ public struct IRBlock: Sendable {
   /// the API of the containing `IRFunction`.
   internal mutating func setLast(_ i: AnyInstructionIdentity) {
     last = i
-    if first == nil { first = i }
+    first.wrapIfEmpty(i)
   }
 
   /// Unassigns the first and last instructions of `self`.

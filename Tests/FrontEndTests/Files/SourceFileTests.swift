@@ -1,4 +1,5 @@
 import FrontEnd
+import Utilities
 import XCTest
 
 final class SourceFileTests: XCTestCase {
@@ -20,6 +21,26 @@ final class SourceFileTests: XCTestCase {
     try FileManager.default.withTemporaryFile(containing: "Hello.") { (u) in
       let f = try SourceFile(contentsOf: u)
       XCTAssertEqual(f.text, "Hello.")
+    }
+  }
+
+  func testForEachURL() throws {
+    try FileManager.default.withUniqueTemporaryDirectory { (d) in
+      for p in ["a.hylo", "b.txt", ".c.hylo", "s/d.hylo", "s/.e.hylo", ".h/f.hylo", "s/.h/g.hylo"] {
+        let u = d.appendingPathComponent(p)
+        try FileManager.default.createDirectory(
+          at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "".write(to: u, atomically: true, encoding: .utf8)
+      }
+
+      var found: [String] = []
+      try SourceFile.forEachURL(in: d) { (u) in
+        XCTAssert(FileManager.default.fileExists(atPath: u.path))
+        found.append(
+          u.deletingLastPathComponent().lastPathComponent + "/" + u.lastPathComponent)
+      }
+      XCTAssertEqual(found.count, 2)
+      XCTAssertEqual(Set(found), [d.lastPathComponent + "/a.hylo", "s/d.hylo"])
     }
   }
 
@@ -245,7 +266,7 @@ final class SourceFileTests: XCTestCase {
     XCTAssertEqual(f.name, .local(URL(string: "file:///tmp/test.hylo")!))
   }
 
-  /// Tests that when a file is created with a relative URL, it is equivalent 
+  /// Tests that when a file is created with a relative URL, it is equivalent
   /// to creating it with an absolute URL.
   func testRelativePath() {
     let nonCanonical = URL(fileURLWithPath: "a/../README.md")

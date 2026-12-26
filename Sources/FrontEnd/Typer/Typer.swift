@@ -227,7 +227,7 @@ public struct Typer {
 
   /// Returns the types of fields of `t` iff it is a struct or a tuple.
   ///
-  /// The result is `nil` unless instances of `t` are structs a tuples. In this case, the result
+  /// The result is `nil` unless instances of `t` are structs or tuples. In these cases, the result
   /// lists the types of the stored properties of those instances.
   public mutating func fields(of t: AnyTypeIdentity) -> [AnyTypeIdentity]? {
     switch program.types.tag(of: t) {
@@ -253,10 +253,8 @@ public struct Typer {
   }
 
   /// Returns the types of the fields of `t`.
-  private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity]? {
-    program.types.members(of: t).types.map { (u) in
-      program.types.dealiased(u)
-    }
+  private mutating func fields(of t: Tuple.ID) -> [AnyTypeIdentity] {
+    program.types[t].map({ (u) in program.types.dealiased(u) })
   }
 
   /// Returns the types of the fields of `t` iff it is a struct or a tuple.
@@ -440,7 +438,7 @@ public struct Typer {
 
   /// Type checks `d`.
   private mutating func check(_ d: ConformanceDeclaration.ID) {
-    let typeOfWitness = declaredType(of: d)
+    let declarationType = declaredType(of: d)
 
     check(program[d].contextParameters)
 
@@ -457,21 +455,26 @@ public struct Typer {
     // The type of the declaration has the form `<T...> A... ==> P<B...>` where `P<B...>` is the
     // type of the declared witness and the rest forms a context. Requirements are resolved as
     // members of the type `B` where type parameters occur as skolems.
-    let typeOfWitnessSansContext = program.types.contextAndHead(typeOfWitness).head
+    let typeOfWitnessSansContext = program.types.contextAndHead(declarationType).head
     guard let witness = program.types.seenAsTraitApplication(typeOfWitnessSansContext) else {
-      assert(typeOfWitness[.hasError])
+      assert(declarationType[.hasError])
       return
     }
 
-    let conformer = witness.arguments.values[0]
+    let conformer = program.types.dealiased(witness.arguments.values[0])
     let qualification = demand(Metatype(inhabitant: conformer)).erased
 
     // The expected types of implementations satisfying the concept's requirements are computed by
     // substituting the abstract types of the concept by their corresponding assignments.
-    var substitutions = Dictionary(
-      uniqueKeysWithValues: witness.arguments.elements.map({ (k, v) in (k.erased, v) }))
+    var substitutions: [AnyTypeIdentity: AnyTypeIdentity] = [:]
+    var tableArguments: TypeArguments = [:]
+    for (k, v) in witness.arguments.elements {
+      let a = program.types.dealiased(v)
+      substitutions[k.erased] = a
+      tableArguments[k] = a
+    }
 
-    var implementations = WitnessTable(concept: witness.concept, arguments: witness.arguments)
+    var implementations = WitnessTable(concept: witness.concept, arguments: tableArguments)
     let requirements = program.requirements(of: witness.concept)
 
     // Find the implementations of associated types in the conformance declaration itself.
@@ -897,13 +900,8 @@ public struct Typer {
   ) -> DeclarationReference? {
     let concept = program.traitRequiring(requirement)!
 
-    // Are we looking are a built-in conformance?
-    if isBuiltin(conformanceTo: concept, for: conformer) {
-      return .synthetic(requirement, transitively: true)
-    }
-
     // Are conformances to `concept` synthesizable?
-    else if isStructurallySynthesizable(conformanceTo: concept) {
+    if program.isStructurallySynthesizable(conformanceTo: concept) {
       switch structurallyConforms(storageOf: conformer, to: concept, in: .init(node: d)) {
       case .failure:
         return nil
@@ -918,42 +916,17 @@ public struct Typer {
     }
   }
 
-  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
-  /// conformances of its parts.
-  private mutating func isStructurallySynthesizable(
-    conformanceTo concept: TraitDeclaration.ID
-  ) -> Bool {
-    guard program.containsStandardLibrary else { return false }
-    switch concept {
-    case program.standardLibraryDeclaration(.deinitializable):
-      return true
-    case program.standardLibraryDeclaration(.equatable):
-      return true
-    case program.standardLibraryDeclaration(.copyable):
-      return true
-    case program.standardLibraryDeclaration(.movable):
-      return true
-    default:
-      return false
-    }
-  }
+  /// Returns `(P, A)` iff `t` is the type of a synthesizable tuple conformance.
+  private func seenAsSynthesizableTupleConformance(
+    _ t: AnyTypeIdentity
+  ) -> (concept: Trait.ID, subject: Tuple.ID)? {
+    guard
+      let w = program.types.seenAsTraitApplication(t),
+      let u = program.types.cast(w.arguments.values[0], to: Tuple.self),
+      program.isStructurallySynthesizable(conformanceTo: program.types[w.concept].declaration)
+    else { return nil }
 
-  /// Returns `true` iff there exists a built-in conformance of `conformer` to `concept`.
-  private mutating func isBuiltin(
-    conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity
-  ) -> Bool {
-    // Nothing to do if the standard library is not loaded.
-    if !program.containsStandardLibrary { return false }
-
-    // Look for built-in conformances.
-    switch concept {
-    case program.standardLibraryDeclaration(.expressibleByIntegerLiteral):
-      return isStandardLibraryIntegerType(conformer)
-    case program.standardLibraryDeclaration(.expressibleByFloatingPointLiteral):
-      return isStandardLibraryFloatingPointType(conformer)
-    default:
-      return false
-    }
+    return (w.concept, u)
   }
 
   /// The result of a structural conformance lookup.
@@ -988,6 +961,8 @@ public struct Typer {
   ) -> StructuralConformanceLookupResult {
     guard let parts = storage(of: conformer) else { return .failure }
 
+    // TODO: prevent structural conformances in different files.
+
     var isTriviallySynthetic = true
     for p in parts {
       switch isDerivable(conformanceTo: concept, for: p, in: scopeOfUse) {
@@ -1007,7 +982,7 @@ public struct Typer {
     conformanceTo concept: TraitDeclaration.ID, for conformer: AnyTypeIdentity,
     in scopeOfUse: ScopeIdentity
   ) -> StructuralConformanceLookupResult {
-    assert(isStructurallySynthesizable(conformanceTo: concept))
+    assert(program.isStructurallySynthesizable(conformanceTo: concept))
     if program.types[conformer] is MachineType {
       return .success(true)
     }
@@ -1116,8 +1091,14 @@ public struct Typer {
 
   /// Type checks `e`, which occurs as a statement.
   private mutating func checkAsStatement(_ e: If.ID) {
-    if program[e.module].type(assignedTo: e) != nil { return }
+    var c = InferenceContext(expectedType: .void)
+    let t = inferredType(of: e, occurringAsStatement: true, in: &c)
+    discharge(c.obligations, relatedTo: e)
+    assert(t == .void)
+  }
 
+  /// Type checks `e`, which occurs as a statement.
+  private mutating func checkAsStatement(_ e: PatternMatch.ID) {
     var c = InferenceContext(expectedType: .void)
     let t = inferredType(of: e, occurringAsStatement: true, in: &c)
     discharge(c.obligations, relatedTo: e)
@@ -1133,6 +1114,10 @@ public struct Typer {
       check(program.castUnchecked(s, to: Discard.self))
     case If.self:
       checkAsStatement(program.castUnchecked(s, to: If.self))
+    case LoopControl.self:
+      check(program.castUnchecked(s, to: LoopControl.self))
+    case PatternMatch.self:
+      checkAsStatement(program.castUnchecked(s, to: PatternMatch.self))
     case Return.self:
       check(program.castUnchecked(s, to: Return.self))
     case While.self:
@@ -1180,6 +1165,11 @@ public struct Typer {
     } else {
       program.unexpected(s)
     }
+  }
+
+  /// Type checks `s`.
+  private mutating func check(_ s: LoopControl.ID) {
+    program[s.module].setType(.void, for: s)
   }
 
   /// Type checks `s`.
@@ -1627,7 +1617,7 @@ public struct Typer {
       elements.append(demand(OpaqueType.environment(.init(d))).erased)
     }
 
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Returns the declared type of `g` without checking.
@@ -1676,6 +1666,9 @@ public struct Typer {
       let x2 = demand(EqualityWitness(lhs: t0.erased, rhs: t2.erased)).erased
       let x3 = demand(Implication(context: [x0, x1], head: x2)).erased
       result = demand(UniversalType(parameters: [t0, t1, t2], head: x3)).erased
+
+    case .tupleConformance(let c, let t):
+      result = typeOfBuiltinTupleConformance(c, for: t)
     }
 
     cache.predefinedGivens[g] = result
@@ -1757,7 +1750,7 @@ public struct Typer {
   /// Returns the type used to represent an instance of the given case.
   public mutating func underlyingType(of d: EnumCaseDeclaration.ID) -> AnyTypeIdentity {
     let elements = declaredTypes(of: program[d].parameters, defaultConvention: .sink).map(\.type)
-    return program.types.tuple(of: elements)
+    return program.types.demand(any: Tuple(elements))
   }
 
   /// Computes the types of the given context parameters, introducing them in order.
@@ -1850,12 +1843,14 @@ public struct Typer {
   private mutating func ascribe(
     _ k: AccessEffect, _ t: AnyTypeIdentity, to p: ExtractorPattern.ID
   ) {
+    // We can expect that `p` applies an extractor since an ordinary function call would have been
+    // parsed as an expression.
     guard let (_, ps) = extractor(referredToBy: p, matching: t) else {
       program[p.module].setType(.error, for: p)
       return
     }
 
-    // Are the labels of the pattern compatible with those of the extractor?
+    // Do the extractor labels match those of the pattern?
     guard labelsCompatible(p, ps) else {
       let lhs = program[p].elements.map(\.label?.value)
       let rhs = ps.map(\.label)
@@ -1885,14 +1880,7 @@ public struct Typer {
       return
     }
 
-    let (elements, isOpenEnded) = program.types.members(of: u)
-    guard !isOpenEnded else {
-      let m = program.format("tuple pattern cannot match open-ended value of type '%T'", [t])
-      report(.init(.error, m, at: program[p].site))
-      program[p.module].setType(.error, for: p)
-      return
-    }
-
+    let elements = program.types[u]
     guard program[p].elements.count == elements.count else {
       report(
         program.incompatibleTupleElementCount(
@@ -1982,12 +1970,10 @@ public struct Typer {
     visibleFrom s: ScopeIdentity
   ) -> [GenericParameter.ID] {
     var accumulator: [GenericParameter.ID] = []
-    var p = s
-    while let n = p.node {
-      if let d = program.castToDeclaration(n) {
+    for p in program.scopes(from: s) {
+      if let n = p.node, let d = program.castToDeclaration(n) {
         accumulator.append(contentsOf: genericParameters(d).reversed())
       }
-      p = program.parent(containing: n)
     }
     return accumulator.reversed()
   }
@@ -2148,7 +2134,7 @@ public struct Typer {
       switch integerConstant(a.value) {
       case .some(let i) where i >= 0:
         let x = program.types[t].inhabitant
-        let y = program.types.buffer(x, count: i)
+        let y = program.types.demand(any: Tuple(repeating: x, count: i))
         let z = demand(Metatype(inhabitant: y)).erased
         return context.obligations.assume(e, hasType: z, at: program[e].site)
       case .some:
@@ -2350,7 +2336,8 @@ public struct Typer {
       let p = program.parent(containing: e)
 
       let literal = program[e.module].insert(program[e], in: p)
-      program[e.module].setType(demand(T.literalType).erased, for: literal)
+      let literalType = standardLibraryType(T.literalType)
+      program[e.module].setType(literalType, for: literal)
 
       let q = program[e.module].insert(
         ImplicitQualification(site: s), in: p)
@@ -2454,24 +2441,6 @@ public struct Typer {
     } else {
       return .void
     }
-
-    /// A syntax visitor that finds the first return statement occurring in a tree.
-    struct ReturnFinder: SyntaxVisitor {
-
-      /// The result of the visitor.
-      var result: Return.ID? = nil
-
-      mutating func willEnter(_ n: AnySyntaxIdentity, in program: Program) -> Bool {
-        if result != nil {
-          return false
-        } else if let s = program.cast(n, to: Return.self) {
-          result = s; return false
-        } else {
-          return program.isExpression(n)
-        }
-      }
-
-    }
   }
 
   /// Returns the inferred type of `e`.
@@ -2484,7 +2453,7 @@ public struct Typer {
     let s = program.spanForDiagnostic(about: e)
 
     // Is `e` a constructor reference?
-    if program.isConstructorReference(e) {
+    if isUnelaboratedConstructorReference(e) {
       let n = program[e.module].insert(
         NameExpression(qualification: nil, name: .init("init", at: s), site: s),
         in: program.parent(containing: e))
@@ -2518,6 +2487,13 @@ public struct Typer {
 
     let q = program[e].qualification
     let s = context.withSubcontext { (ctx) in inferredType(of: q, in: &ctx) }
+
+    // Is the qualification ill-typed? The error has already been diagnosed.
+    if s == .error {
+      context.obligations.assume(program[e].target, hasType: .error, at: site)
+      return context.obligations.assume(e, hasType: .error, at: site)
+    }
+
     let u = fresh().erased
 
     context.obligations.assume(
@@ -2532,7 +2508,8 @@ public struct Typer {
 
   /// Returns the inferred type of `e`.
   private mutating func inferredType(
-    of e: PatternMatch.ID, in context: inout InferenceContext
+    of e: PatternMatch.ID, occurringAsStatement isStatement: Bool = false,
+    in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let scrutinee = check(program[e].scrutinee)
     let site = program.spanForDiagnostic(about: e)
@@ -2543,21 +2520,18 @@ public struct Typer {
     }
 
     // The type of the expression is `Void` if any of the cases isn't single-expression bodied.
-    let isExpression = isSingleExpressionBodied(e)
-    let expectedType = isExpression ? context.expectedType : .void
+    let expected: AnyTypeIdentity? = isStatement ? .void : context.expectedType
+    var required: AnyTypeIdentity? = isStatement ? .void : nil
 
-    var first: AnyTypeIdentity? = nil
     for b in program[e].branches {
       ascribe(.auto, scrutinee, to: program[b].pattern)
-      context.withSubcontext(expectedType: expectedType) { (ctx) in
-        let branch = inferredType(of: b, requiring: first, in: &ctx)
-        if isExpression && (first == nil) {
-          first = branch
-        }
+      context.withSubcontext(expectedType: expected) { (ctx) in
+        let branch = inferredType(of: b, requiring: required, in: &ctx)
+        required.wrapIfEmpty(branch)
       }
     }
 
-    let all = first ?? .void
+    let all = required ?? .void
     return context.obligations.assume(e, hasType: all, at: site)
   }
 
@@ -2586,8 +2560,8 @@ public struct Typer {
 
     // Otherwise, type check each statement.
     else {
-      assert(r == nil)
-      for s in program[e].body { check(s) }
+      assert((r == nil) || (r == .void))
+      check(program[e].body)
       return context.obligations.assume(e, hasType: .void, at: site)
     }
   }
@@ -2667,7 +2641,7 @@ public struct Typer {
       for e in es { ts.append(type(of: e, expecting: nil)) }
     }
 
-    let r = program.types.tuple(of: ts)
+    let r = program.types.demand(any: Tuple(ts))
     return context.obligations.assume(e, hasType: r, at: program[e].site)
 
     /// Returns the inferred type of `e`, possibly expected to have type `h`.
@@ -2675,11 +2649,10 @@ public struct Typer {
       context.withSubcontext(expectedType: h, { (ctx) in inferredType(of: e, in: &ctx) })
     }
 
-    /// Returns the elements of `context.expectedType` if it is a fixed-sized tuple.
-    func expectedTupleElements() -> [AnyTypeIdentity]? {
-      if let t = context.expectedType, let u = cast(type: t, to: Tuple.self) {
-        let (elements, isOpenEnded) = program.types.members(of: u)
-        return isOpenEnded ? nil : elements
+    /// Returns the elements of `context.expectedType` if it is a tuple.
+    func expectedTupleElements() -> Tuple? {
+      if let t = context.expectedType {
+        return program.types[t] as? Tuple
       } else {
         return nil
       }
@@ -2707,38 +2680,9 @@ public struct Typer {
     of e: TupleTypeExpression.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let s = program[e].elements.map({ (e) in evaluateTypeAscription(e) })
-
-    // Unit type?
-    if s.isEmpty {
-      assert(program[e].ellipsis == nil)
-      let t = metatype(of: Tuple.empty).erased
-      return context.obligations.assume(e, hasType: t, at: program[e].site)
-    }
-
-    // Variable-length tuple (i.e., `{T, ...U}`)?
-    else if program[e].ellipsis != nil {
-      // Ill-formed tuple type expressions should be caught during parsing.
-      assert(s.count >= 2)
-
-      let t = s.dropLast().reversed().reduce(s.last!) { (t, h) in
-        demand(Tuple.cons(head: h, tail: t)).erased
-      }
-
-      if program.types.tag(of: s.last!) != GenericParameter.self {
-        let m = program.format("open-ended tuple '%T' is uninhabited", [t])
-        report(.warning, m, about: e)
-      }
-
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
-
-    // Regular tuple type.
-    else {
-      let t = program.types.tuple(of: s)
-      let u = demand(Metatype(inhabitant: t)).erased
-      return context.obligations.assume(e, hasType: u, at: program[e].site)
-    }
+    let t = program.types.demand(any: Tuple(s))
+    let u = demand(Metatype(inhabitant: t)).erased
+    return context.obligations.assume(e, hasType: u, at: program[e].site)
   }
 
   /// Returns the inferred type of `e`.
@@ -2896,6 +2840,16 @@ public struct Typer {
       return program.types.tag(of: context.obligations.syntaxToType[e.erased]!) == Metatype.self
     } else if let n = program.cast(e, to: StaticCall.self) {
       return isTypeDeclarationReference(program[n].callee, in: context)
+    } else {
+      return false
+    }
+  }
+
+  /// Returns `true` iff `n` is a name expression of the form  `.new` or `q.new`, where `q` is any
+  /// arbitrary qualification.
+  private func isUnelaboratedConstructorReference(_ n: NameExpression.ID) -> Bool {
+    if let m = program.cast(n, to: NameExpression.self) {
+      return program[m].name.value.identifier == "new"
     } else {
       return false
     }
@@ -3205,7 +3159,7 @@ public struct Typer {
   /// Since a conformance declaration introduces a `Self` parameter, an associated conformance
   /// requirement of the form `given Self is Movable` would not denote a constrain on types
   /// conforming to `P`. Instead, it would result in a circular definition.
-  internal mutating func typeOfTraitSelf(in d: TraitDeclaration.ID) -> AnyTypeIdentity {
+  public mutating func typeOfTraitSelf(in d: TraitDeclaration.ID) -> AnyTypeIdentity {
     if let memoized = cache.traitToTypeOfTraitSelf[d] { return memoized }
 
     let f = demand(Trait(declaration: d)).erased
@@ -3270,7 +3224,8 @@ public struct Typer {
     }
 
     // The witness refers to a given declaration?
-    else if let c = program.flatCast(witness.declaration, to: ConformanceDeclaration.self) {
+    let w = program.declaration(maybeReferredToBy: witness.value)
+    if let c = program.flatCast(w?.target, to: ConformanceDeclaration.self) {
       // Read the associated type definition.
       if let i = implementation(of: requirement, in: c) {
         return declaredType(of: i)
@@ -3285,7 +3240,7 @@ public struct Typer {
     }
   }
 
-  /// Returns the type of `requirement` presented through a witness table.
+  /// Returns the type of `requirement` as presented through a witness table.
   ///
   /// In witness tables, implementations of function requirements are presented via interfaces
   /// that accept a witness table as their first parameter (the instance of `P.Self`) and where a
@@ -3293,14 +3248,16 @@ public struct Typer {
   /// ensures that abstract parts are properly existentialized during lowering.
   ///
   /// - Requires: `requirement` is a function requirement in a trait declaration.
-  internal mutating func typeOfInterface(for requirement: DeclarationIdentity) -> AnyTypeIdentity {
+  internal mutating func typeOfInterface(
+    presenting requirement: DeclarationIdentity
+  ) -> AnyTypeIdentity {
     assert(program.isFunctionRequirement(requirement))
 
-    let t = typeOfTraitSelf(in: program.traitRequiring(requirement)!)
     let implementation = declaredType(of: requirement)
     let (c, h) = program.types.contextAndHead(implementation)
+    let s = typeOfTraitSelf(in: program.traitRequiring(requirement)!)
     let a = (program.types[h] as! Arrow).withInputsModified { (ps) in
-      .init(Parameter(access: .let, type: t), prependedTo: ps)
+      .init(Parameter(access: .let, type: s), prependedTo: ps)
     }
 
     let sansContext = program.types.demand(a)
@@ -3367,54 +3324,6 @@ public struct Typer {
         Metakind(inhabitant: .arrow(program.types[l].inhabitant, program.types[r].inhabitant)))
       program[e.module].setType(k.erased, for: e)
       return k
-    }
-  }
-
-  /// Returns a denotation of `e` iff `e` represents an immutable value.
-  ///
-  /// - Requires: `e` has been type checked.
-  private func stableDenotation(_ e: ExpressionIdentity) -> Denotation? {
-    assert(program[e.module].type(assignedTo: e) != nil, "expression is not type checked")
-    switch program.tag(of: e) {
-    case NameExpression.self:
-      return stableDenotation(program.castUnchecked(e, to: NameExpression.self))
-    default:
-      return nil
-    }
-  }
-
-  /// Returns a denotation of `e` iff `e` represents an immutable value.
-  ///
-  /// - Requires: `e` has been type checked.
-  private func stableDenotation(_ e: NameExpression.ID) -> Denotation? {
-    guard
-      let t = program[e.module].type(assignedTo: e),
-      let r = program[e.module].declaration(referredToBy: e)
-    else { return nil }
-
-    if let d = r.target {
-      if !isStable(d) { return nil }
-      if let q = program[e].qualification {
-        return stableDenotation(q).flatMap({ (a) in .reference(a, r, t) })
-      } else {
-        return .reference(nil, r, t)
-      }
-    }
-
-    return nil
-  }
-
-  /// Returns `true` iff `d` introduces an immutable entity.
-  ///
-  /// - Requires: `d` has been type checked.
-  private func isStable(_ d: DeclarationIdentity) -> Bool {
-    switch program.tag(of: d) {
-    case ParameterDeclaration.self, VariableDeclaration.self:
-      let t = program[d.module].type(assignedTo: d)!
-      return (program.types[t] as? RemoteType)?.access == .let
-
-    default:
-      return false
     }
   }
 
@@ -3576,12 +3485,13 @@ public struct Typer {
 
   }
 
-  /// Returns witnesses of values of type `t` derivable from the implicit store in `scopeOfUse`.
+  /// Returns instances of `t` derivable from the implicit store in `scopeOfUse`.
   internal mutating func summon(
     _ t: AnyTypeIdentity, in scopeOfUse: ScopeIdentity
   ) -> [SummonResult] {
     // Did we already compute the result?
-    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[t] {
+    let u = program.types.dealiased(t)
+    if let table = cache.scopeToSummoned[scopeOfUse], let result = table[u] {
       return result
     }
 
@@ -3589,20 +3499,20 @@ public struct Typer {
 
     // If there aren't any givens in `scopeOfUse`, just summon in the parent scope.
     if givens(lexicallyIn: scopeOfUse).isEmpty, let p = program.parent(containing: scopeOfUse) {
-      result = summon(t, in: p)
+      result = summon(u, in: p)
     }
 
     // Otherwise, we can't just extend the set of candidates summoned in the outer scope as the
     // introduction of a new given may change the result of implicit resolution. Instead, we must
     // consider all visible givens at once.
     else {
-      let threads = summon(t, in: scopeOfUse, where: .empty, then: [], penalties: 0)
+      let threads = summon(u, in: scopeOfUse, where: .empty, then: [], penalties: 0)
       result = takeSummonResults(from: threads, in: scopeOfUse)
     }
 
     // Do not memoize the result if it has been computed while givens were on stack.
-    if !t[.hasVariable] && !hasImplicitOnStack() {
-      cache.scopeToSummoned[scopeOfUse, default: [:]][t] = result
+    if !u[.hasVariable] && !hasImplicitOnStack() {
+      cache.scopeToSummoned[scopeOfUse, default: [:]][u] = result
     }
 
     return result
@@ -3630,14 +3540,19 @@ public struct Typer {
     // Givens visible from `scopeOfUse`.
     gs.append(contentsOf: givens(visibleFrom: scopeOfUse))
 
-    // Built-in givens.
+    // Built-in coercions.
     gs.append([
       .coercion(.reflexivity),
       .coercion(.symmetry),
       .coercion(.transitivity),
     ])
 
+    // Built-in tuples (if relevant).
     let u = program.types.reify(t, applying: environment.substitutions, withVariables: .kept)
+    if let (c, u) = seenAsSynthesizableTupleConformance(u) {
+      gs[gs.count - 1].append(builtinTupleConformance(c, for: u))
+    }
+
     return gs.enumerated().reduce(into: []) { (result, grouping) in
       for g in grouping.element {
         let w = expression(referringTo: g)
@@ -3812,7 +3727,7 @@ public struct Typer {
       swap(&next, &work)
     }
 
-    return done.minimalElements(by: { (a, b) in a.penalties < b.penalties })
+    return done.minimalElements(by: threeWayComparison(of: \SummonResult.penalties))
   }
 
   /// Returns the givens whose definitions are at the top-level of `m`.
@@ -3894,12 +3809,59 @@ public struct Typer {
     }
   }
 
+  /// Returns a built-in given constructing evidences that `t` conforms to `c`.
+  ///
+  /// `c` is a trait whose conformances are structurally synthesizable. The result identifies a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
+  /// conformance to `c` for each of these parameters.
+  private mutating func builtinTupleConformance(_ c: Trait.ID, for t: Tuple.ID) -> Given {
+    var members: [AnyTypeIdentity] = []
+    var parameters: OrderedDictionary<AnyTypeIdentity, GenericParameter.ID> = [:]
+    for m in program.types[t] {
+      let i = parameters.count
+      let u = parameters[m].wrapIfEmpty(demand(GenericParameter.nth(i, .proper)))
+      members.append(u.erased)
+    }
+
+    return .tupleConformance(c, program.types.demand(Tuple(members)))
+  }
+
+  /// Returns the type of built-in given constructing evidences that `t` conforms to `c`.
+  ///
+  /// `c` is a trait whose conformances are structurally synthesizable. The result is the type of a
+  /// generic built-in given that accepts a type parameter for each distinct member of `t` and a
+  /// conformance to `c` for each of these parameters.
+  private mutating func typeOfBuiltinTupleConformance(
+    _ c: Trait.ID, for t: Tuple.ID
+  ) -> AnyTypeIdentity {
+    /// The type parameter of `c`.
+    let receiver = typeOfSelf(in: program.types[c].declaration)
+    /// Returns the type of an instance witnessing the conformance of `u` to `p`.
+    func witnessType(for u: AnyTypeIdentity) -> AnyTypeIdentity {
+      demand(TypeApplication(abstraction: c.erased, arguments: [receiver: u])).erased
+    }
+
+    var seen = SortedSet<AnyTypeIdentity>()
+    var ps: [GenericParameter.ID] = []
+    var us: [AnyTypeIdentity] = []
+    for m in program.types[t] where seen.insert(m).inserted {
+      let p = program.types.cast(m, to: GenericParameter.self)!
+      ps.append(p)
+      us.append(witnessType(for: m))
+    }
+
+    let head = witnessType(for: t.erased)
+    return program.types.introduce(.init(parameters: ps, usings: us), into: head)
+  }
+
   /// Returns the expression of a witness referring to `g`.
   private mutating func expression(referringTo g: Given) -> WitnessExpression {
     let t = declaredType(of: g)
     switch g {
     case .coercion:
       return .init(value: .builtin(.coercion), type: t)
+    case .tupleConformance:
+      return .init(value: .builtin(.tupleConformance), type: t)
     case .recursive:
       return .init(value: .abstract, type: t)
     case .assumed(let i, _):
@@ -4271,11 +4233,6 @@ public struct Typer {
       return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
     }
 
-    // Are we selecting a literal type?
-    else if let m = LiteralType(n.identifier) {
-      return [.init(reference: .builtin(.type), type: metatype(of: m).erased)]
-    }
-
     // Are we selecting a built-in function?
     else if let f = BuiltinFunction(n.identifier, uniquingTypesWith: &program.types) {
       let r = DeclarationReference.builtin(.function(f))
@@ -4355,6 +4312,7 @@ public struct Typer {
 
     for m in ds {
       if !resolvableWithQualification(m) { continue }
+      if !isSelectable(m, statically: selectionIsStatic) { continue }
       var member = typeOfName(referringTo: m, statically: selectionIsStatic)
       if let a = program.types[receiver] as? TypeApplication {
         member = program.types.substitute(a.arguments, in: member)
@@ -4395,11 +4353,12 @@ public struct Typer {
 
         for m in declarations(lexicallyIn: .init(node: e))[n.identifier] ?? [] {
           if !resolvableWithQualification(m) { continue }
+          if !isSelectable(m, statically: selectionIsStatic) { continue }
           var member = typeOfName(referringTo: m, statically: selectionIsStatic)
 
           // Strip the context defined by the extension, apply type arguments from the matching
           // witness, and substitute the extendee for the receiver.
-          if let arguments = w.typeArguments(appliedTo: e) {
+          if let arguments = typeArguments(instantiating: e, in: w.value) {
             member = program.types.substitute(arguments, in: member)
           }
           candidates.append(
@@ -4426,8 +4385,7 @@ public struct Typer {
       let model = typeOfModel(of: q, conformingTo: concept, with: vs)
       for a in summon(model.erased, in: scopeOfUse) {
         for m in ms {
-          // Ignore the member if it is static but the qualification isn't.
-          if program.isStatic(m) && !selectionIsStatic { continue }
+          if !isSelectable(m, statically: selectionIsStatic) { continue }
 
           // Determine the type of the resolved member, adapting it to the qualification. Since
           // we're resolving a trait requirement we know that we can refer to the unbound version
@@ -4566,6 +4524,15 @@ public struct Typer {
     }
   }
 
+  /// Returns `true` if `m` can be referred to by a selection that is static iff
+  /// `selectionIsStatic` is `true`.
+  ///
+  /// Static members can't be selected on an instance. Non-static members can be selected both
+  /// statically (`self` is unbound) and on an instance (`self` is bound).
+  private func isSelectable(_ m: DeclarationIdentity, statically selectionIsStatic: Bool) -> Bool {
+    selectionIsStatic || !program.isStatic(m)
+  }
+
   /// Returns the declarations lexically contained in the declaration of `t`.
   private mutating func declarations(nativeMembersOf t: AnyTypeIdentity) -> Memos.LookupTable {
     switch program.types[program.types.head(t)] {
@@ -4667,6 +4634,28 @@ public struct Typer {
     return result
   }
 
+  /// Returns the arguments passed to the type parameters of `e` in `w`, which is an expression
+  /// witnessing a use of `e`.
+  private func typeArguments(
+    instantiating e: ExtensionDeclaration.ID, in w: WitnessExpression.Value
+  ) -> TypeArguments? {
+    var v = w
+    while true {
+      switch v {
+      case .termApplication(let f, _):
+        v = f.value
+
+      case .typeApplication(let r, let a):
+        return program.declaration(maybeReferredToBy: r.value)?.target.flatMap { (d) in
+          d == e ? a : nil
+        }
+
+      default:
+        return nil
+      }
+    }
+  }
+
   /// Returns the modules that are imported by `f`, which is in the module being typed.
   private mutating func imports(of f: SourceFile.ID) -> [Module.ID] {
     if let table = cache.sourceToImports[f.offset] {
@@ -4755,7 +4744,7 @@ public struct Typer {
     }
   }
 
-  /// If `p` refers to an extractor used to on a scrutinee of type `s`, returns a pair `(d, ps)`
+  /// If `p` refers to an extractor matching a scrutinee of type `s`, returns a pair `(d, ps)`
   /// where `d` is the declaration of that extractor and `ps` contain its parameters. Otherwise,
   /// reports a diagnostic and returns `nil`.
   private mutating func extractor(
@@ -4801,8 +4790,7 @@ public struct Typer {
 
   /// Returns `true` iff `t` is one of the standard library types `ts`.
   private mutating func isStandardLibraryType(
-    _ t: AnyTypeIdentity,
-    in ts: [Program.StandardLibraryEntity]
+    _ t: AnyTypeIdentity, in ts: [Program.StandardLibraryEntity]
   ) -> Bool {
     guard program.containsStandardLibrary else { return false }
 
@@ -4918,11 +4906,6 @@ public struct Typer {
     }
   }
 
-  /// Returns `true` iff `e` has at least one case and all its cases are single-expression bodied.
-  private func isSingleExpressionBodied(_ e: PatternMatch.ID) -> Bool {
-    program[e].branches.allSatisfy({ (b) in program[b].body.count == 1 })
-  }
-
   /// Reports the diagnostic `d`.
   private mutating func report(_ d: Diagnostic) {
     program[module].addDiagnostic(d)
@@ -4986,5 +4969,23 @@ extension Typer.Memos.TypePair {
 
   /// `true` iff neither member has a type variable.
   fileprivate var isClosed: Bool { !first[.hasVariable] && !second[.hasVariable] }
+
+}
+
+/// A syntax visitor that finds the first return statement occurring in a tree.
+fileprivate struct ReturnFinder: SyntaxVisitor {
+
+  /// The result of the visitor.
+  fileprivate var result: Return.ID? = nil
+
+  fileprivate mutating func willEnter(_ n: AnySyntaxIdentity, in program: Program) -> Bool {
+    if result != nil {
+      return false
+    } else if let s = program.cast(n, to: Return.self) {
+      result = s; return false
+    } else {
+      return program.isExpression(n)
+    }
+  }
 
 }

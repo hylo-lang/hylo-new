@@ -1,0 +1,20 @@
+type U = Void
+
+// A bare return as the only statement of the body.
+fun f0() -> U { return }
+
+// A bare return on one path and an elided one on the other.
+fun f1(x: inout Int, keep: Bool) -> U {
+  if keep { return }
+  &x = 0
+}
+
+public fun main() {
+  f0()
+
+  var x = 1
+  f1(&x, true)
+  precondition(x == 1)
+  f1(&x, false)
+  precondition(x == 0)
+}

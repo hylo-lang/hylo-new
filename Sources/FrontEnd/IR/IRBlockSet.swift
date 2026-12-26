@@ -22,6 +22,16 @@ public struct IRBlockSet: Hashable, Sendable {
     for b in other { rawValue.insert(b.rawValue) }
   }
 
+  /// Removes and returns the last element from this set.
+  public mutating func popLast() -> IRBlock.ID? {
+    if let i = rawValue.last {
+      rawValue.remove(i)
+      return .init(i)
+    } else {
+      return nil
+    }
+  }
+
   /// Removes all elements in `self`.
   public mutating func removeAll() {
     self.rawValue = .init()

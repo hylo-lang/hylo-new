@@ -14,7 +14,7 @@ final class TypeStoreTests: XCTestCase {
 
   func testDemandVoid() {
     var store = TypeStore()
-    let t = Tuple.empty
+    let t = Tuple()
     let i = store.demand(t)
     XCTAssertEqual(i.erased, AnyTypeIdentity.void)
     XCTAssertEqual(store[i], t)
@@ -39,7 +39,7 @@ final class TypeStoreTests: XCTestCase {
 
   func testDemand() {
     var store = TypeStore()
-    let t = Tuple.cons(head: .void, tail: .void)
+    let t = Tuple([AnyTypeIdentity.void])
     let i = store.demand(t)
     XCTAssertEqual(store[i], t)
     let j = store.demand(t)

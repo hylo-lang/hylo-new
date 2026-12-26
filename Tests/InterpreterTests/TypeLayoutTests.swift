@@ -1,4 +1,5 @@
 import FrontEnd
+import Utilities
 import XCTest
 
 @testable import Interpreter
@@ -6,9 +7,9 @@ import XCTest
 final class TypeLayoutTests: XCTestCase {
 
   var p = Program(forTesting: true)
-  var l = TypeLayoutCache(for: UnrealABI())
+  var l = LayoutComputer(for: UnrealABI())
 
-  func check(layoutOf t: MachineType, hasSize s: Int, andAlignment a: Int) {
+  func check(layoutOf t: MachineType, hasSize s: Int, andAlignment a: Alignment) {
     let r = layout(p.types.demand(t).erased)
     XCTAssertEqual(r.size, s)
     XCTAssertEqual(r.alignment, a)
@@ -16,33 +17,33 @@ final class TypeLayoutTests: XCTestCase {
   }
 
   func testBuiltinIntegers() throws {
-    check(layoutOf: .i(1), hasSize: 1, andAlignment: 1)
-    check(layoutOf: .i(8), hasSize: 1, andAlignment: 1)
-    check(layoutOf: .i(16), hasSize: 2, andAlignment: 2)
-    check(layoutOf: .i(32), hasSize: 4, andAlignment: 4)
-    check(layoutOf: .i(64), hasSize: 8, andAlignment: 8)
+    check(layoutOf: .i(1), hasSize: 1, andAlignment: .bytes(1))
+    check(layoutOf: .i(8), hasSize: 1, andAlignment: .bytes(1))
+    check(layoutOf: .i(16), hasSize: 2, andAlignment: .bytes(2))
+    check(layoutOf: .i(32), hasSize: 4, andAlignment: .bytes(4))
+    check(layoutOf: .i(64), hasSize: 8, andAlignment: .bytes(8))
   }
 
   func testTrivialTuples() throws {
-    let void = layout(p.types.tuple(of: []))
+    let void = layout(.void)
     XCTAssertEqual(void.size, 0)
-    XCTAssertEqual(void.alignment, 1)
+    XCTAssertEqual(void.alignment, .bytes(1))
     XCTAssert(void.parts.isEmpty)
 
     let i8 = id(MachineType.i(8))
-    let justI8 = layout(p.types.tuple(of: [i8]))
+    let justI8 = layout(p.types.demand(Tuple([i8])).erased)
     XCTAssertEqual(justI8.size, 1)
-    XCTAssertEqual(justI8.alignment, 1)
+    XCTAssertEqual(justI8.alignment, .bytes(1))
     XCTAssertEqual(justI8.parts, [.init(name: "0", type: .init(i8), offset: 0)])
   }
 
   func testPairs() throws {
     let i8 = id(MachineType.i(8))
     let i64 = id(MachineType.i(64))
-    let i8i64 = layout(p.types.tuple(of: [i8, i64]))
-    XCTAssertEqual(i8i64.whole, .init(alignment: 8, size: 9))
-    let i64i8 = layout(p.types.tuple(of: [i64, i8]))
-    XCTAssertEqual(i64i8.whole, .init(alignment: 8, size: 9))
+    let i8i64 = layout(p.types.demand(Tuple([i8, i64])).erased)
+    XCTAssertEqual(i8i64.footprint, .init(alignment: .bytes(8), size: 9))
+    let i64i8 = layout(p.types.demand(Tuple([i64, i8])).erased)
+    XCTAssertEqual(i64i8.footprint, .init(alignment: .bytes(8), size: 9))
 
     XCTAssertEqual(
       i8i64.parts,
@@ -64,8 +65,8 @@ final class TypeLayoutTests: XCTestCase {
     let i16 = id(MachineType.i(16))
     let i32 = id(MachineType.i(32))
 
-    let i8i16i32 = layout(p.types.tuple(of: [i8, i16, i32]))
-    XCTAssertEqual(i8i16i32.whole, .init(alignment: 4, size: 7))
+    let i8i16i32 = layout(p.types.demand(Tuple([i8, i16, i32])).erased)
+    XCTAssertEqual(i8i16i32.footprint, .init(alignment: .bytes(4), size: 7))
 
     XCTAssertEqual(
       i8i16i32.parts,
@@ -85,7 +86,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(emptyStruct.size, 0)
-    XCTAssertEqual(emptyStruct.alignment, 1)
+    XCTAssertEqual(emptyStruct.alignment, .bytes(1))
     XCTAssert(emptyStruct.parts.isEmpty)
   }
 
@@ -104,7 +105,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(i816.size, 3)
-    XCTAssertEqual(i816.alignment, 2)
+    XCTAssertEqual(i816.alignment, .bytes(2))
     XCTAssertEqual(
       i816.parts,
       [
@@ -122,7 +123,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(emptyEnum.size, 0)
-    XCTAssertEqual(emptyEnum.alignment, 1)
+    XCTAssertEqual(emptyEnum.alignment, .bytes(1))
     XCTAssertEqual(
       emptyEnum.parts,
       [.init(name: "discriminator", type: .init(.void), offset: 0)])
@@ -140,10 +141,10 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     let i8 = id(MachineType.i(8))
-    let i16Tuple = p.types.tuple(of: [id(MachineType.i(16))])
+    let i16Tuple = p.types.demand(Tuple([id(MachineType.i(16))])).erased
 
     XCTAssertEqual(optional.size, 3)
-    XCTAssertEqual(optional.alignment, 2)
+    XCTAssertEqual(optional.alignment, .bytes(2))
     XCTAssertEqual(
       optional.parts,
       [
@@ -163,7 +164,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(int8.size, 1)
-    XCTAssertEqual(int8.alignment, 1)
+    XCTAssertEqual(int8.alignment, .bytes(1))
     XCTAssert(int8.parts.isEmpty)
   }
 
@@ -178,7 +179,7 @@ final class TypeLayoutTests: XCTestCase {
 
     let i8 = id(MachineType.i(8))
     XCTAssertEqual(i8Tuple.size, 1)
-    XCTAssertEqual(i8Tuple.alignment, 1)
+    XCTAssertEqual(i8Tuple.alignment, .bytes(1))
     XCTAssertEqual(
       i8Tuple.parts,
       [
@@ -200,7 +201,7 @@ final class TypeLayoutTests: XCTestCase {
 
     let i8 = id(MachineType.i(8))
     XCTAssertEqual(i8Struct.size, 1)
-    XCTAssertEqual(i8Struct.alignment, 1)
+    XCTAssertEqual(i8Struct.alignment, .bytes(1))
     XCTAssertEqual(
       i8Struct.parts,
       [
@@ -224,7 +225,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(i816.size, 3)
-    XCTAssertEqual(i816.alignment, 2)
+    XCTAssertEqual(i816.alignment, .bytes(2))
     XCTAssertEqual(
       i816.parts,
       [
@@ -246,7 +247,7 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     XCTAssertEqual(i816.size, 3)
-    XCTAssertEqual(i816.alignment, 2)
+    XCTAssertEqual(i816.alignment, .bytes(2))
     XCTAssertEqual(
       i816.parts,
       [
@@ -270,10 +271,10 @@ final class TypeLayoutTests: XCTestCase {
           """))
 
     let i8 = id(MachineType.i(8))
-    let i16Tuple = p.types.tuple(of: [id(MachineType.i(16))])
+    let i16Tuple = p.types.demand(Tuple([id(MachineType.i(16))])).erased
 
     XCTAssertEqual(optional.size, 3)
-    XCTAssertEqual(optional.alignment, 2)
+    XCTAssertEqual(optional.alignment, .bytes(2))
     XCTAssertEqual(
       optional.parts,
       [
@@ -283,18 +284,36 @@ final class TypeLayoutTests: XCTestCase {
       ])
   }
 
+  func testNestedAliasedGenericTuple() async throws {
+    let t = layout(
+      await type(
+        named: "Chained",
+        in: """
+          public type CA<T> = {T}
+          public type Chained = CA<CA<CA<Builtin.i16>>>
+          """))
+
+    let i16 = id(MachineType.i(16))
+    let tInner = p.types.demand(Tuple([i16])).erased
+    let tMiddle = p.types.demand(Tuple([tInner])).erased
+
+    XCTAssertEqual(t.size, 2)
+    XCTAssertEqual(t.alignment, .bytes(2))
+    XCTAssertEqual(t.parts, [.init(name: "0", type: .init(tMiddle), offset: 0)])
+  }
+
   func testEnumDiscriminator() {
     let i8 = id(MachineType.i(8))
     let i16 = id(MachineType.i(16))
-    XCTAssertEqual(
-      UnrealABI().enumDiscriminator(count: 1, in: &p).underlying,
-      .void)
-    XCTAssertEqual(
-      UnrealABI().enumDiscriminator(count: 2, in: &p).underlying, i8)
-    XCTAssertEqual(
-      UnrealABI().enumDiscriminator(count: 8, in: &p).underlying, i8)
-    XCTAssertEqual(
-      UnrealABI().enumDiscriminator(count: 257, in: &p).underlying, i16)
+    let i32 = id(MachineType.i(32))
+
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 1, in: &p).underlying, .void)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 2, in: &p).underlying, i8)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 8, in: &p).underlying, i8)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 256, in: &p).underlying, i8)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 257, in: &p).underlying, i16)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 65536, in: &p).underlying, i16)
+    XCTAssertEqual(UnrealABI().enumDiscriminator(count: 65537, in: &p).underlying, i32)
   }
 
   // TODO: uncomment when raw enum representation gets supported.
@@ -313,7 +332,7 @@ final class TypeLayoutTests: XCTestCase {
   //   let i8 = id(MachineType.i(8))
   //
   //   XCTAssertEqual(color.size, 3)
-  //   XCTAssertEqual(color.alignment, 2)
+  //   XCTAssertEqual(color.alignment, .bytes(2))
   //   XCTAssertEqual(
   //     color.parts,
   //     [
@@ -328,7 +347,7 @@ final class TypeLayoutTests: XCTestCase {
   private func type(named n: String, in s: SourceFile) async -> AnyTypeIdentity {
     await add(s)
     let d = p.castToDeclaration(p.select(.name(.init(identifier: n))).first!)!
-    let mt = p.type(assignedTo: d, assuming: Metatype.self)
+    let mt = p.types.cast(p.type(maybeAssignedTo: d)!, to: Metatype.self)!
     return p.types[mt].inhabitant
   }
 
@@ -347,7 +366,7 @@ final class TypeLayoutTests: XCTestCase {
     let name = UUID().uuidString
     let m = p.demandModule(Module.Name(name))
     _ = p[m].addSource(s)
-    await p.assignScopes(m)
+    p.assignScopes(m)
     p.assignTypes(m) { _, _ in false }
   }
 
@@ -361,14 +380,22 @@ final class TypeLayoutTests: XCTestCase {
     l.layout(.init(t), in: &p)
   }
 
-  private func check_offsets(members sa: [TypeLayout.Bytes]) {
+  private func check_offsets(members sa: [TypeLayout.StorageRequirements]) {
     if sa.count == 0 { return }
-    let offsets = storageLayoutOfRecord(havingMembers: sa).partOffsets
+    let l = storageLayoutOfRecord(havingMembers: sa)
+    let offsets = l.partOffsets
 
-    let member_order = sa.indices.sorted { (i, j) in
+    // Zero-sized members don't influence the layout. Nothing is guaranteed about their offsets.
+    let nonEmpty = sa.indices.filter { sa[$0].size != 0 }
+    let withoutEmpty = storageLayoutOfRecord(havingMembers: nonEmpty.map { sa[$0] })
+    XCTAssertEqual(nonEmpty.map { offsets[$0] }, withoutEmpty.partOffsets)
+    XCTAssertEqual(l.footprint, withoutEmpty.footprint)
+
+    let member_order = nonEmpty.sorted { (i, j) in
       offsets[i] < offsets[j]
         || offsets[i] == offsets[j] && sa[i].alignment > sa[j].alignment
     }
+    if member_order.isEmpty { return }
 
     // First member always sits at offset 0
     XCTAssertEqual(offsets[member_order.first!], 0)
@@ -402,7 +429,7 @@ final class TypeLayoutTests: XCTestCase {
       )
 
       XCTAssert(
-        o1 % m1.alignment == 0,
+        o1.isMultiple(of: m1.alignment),
         """
           member \(i1) at offset \(o1) not aligned to \(m1.alignment)!
         \(zip(sa, offsets).map {"\n\($0), offset: \($1)"}.joined())
@@ -419,8 +446,8 @@ final class TypeLayoutTests: XCTestCase {
       )
       let padding = o1 &- end0
 
-      XCTAssertLessThanOrEqual(
-        padding, m1.alignment,
+      XCTAssertLessThan(
+        padding, m1.alignment.bytes,
         """
         Needless padding \(padding) before member at offset \(o1)
         \(zip(sa, offsets).map {"\n\($0), offset: \($1)"}.joined())
@@ -431,41 +458,78 @@ final class TypeLayoutTests: XCTestCase {
   func testOffsetOfMember() {
 
     check_offsets(members: [
-      .init(alignment: 1, size: 5), .init(alignment: 2, size: 3), .init(alignment: 9, size: 5),
+      .init(alignment: .bytes(1), size: 5),
+      .init(alignment: .bytes(2), size: 3),
+      .init(alignment: .bytes(8), size: 5),
     ])
     check_offsets(members: [
-      .init(alignment: 4, size: 7), .init(alignment: 8, size: 5), .init(alignment: 3, size: 0),
-      .init(alignment: 4, size: 9), .init(alignment: 7, size: 1),
+      .init(alignment: .bytes(4), size: 7),
+      .init(alignment: .bytes(8), size: 5),
+      .init(alignment: .bytes(1), size: 0),
+      .init(alignment: .bytes(4), size: 9),
+      .init(alignment: .bytes(16), size: 1),
     ])
 
+    var g = SeedableRandomNumberGenerator(seed: 42)
     for _ in 0..<3 {
-      let a = (0..<1).map { _ in
-        TypeLayout.Bytes(alignment: Int.random(in: 1..<10), size: Int.random(in: 0..<10))
-      }
+      let a = (0..<1).map { _ in randomStorageRequirements(using: &g) }
       check_offsets(members: a)
     }
     for _ in 0..<100 {
-      let a = (0..<2).map { _ in
-        TypeLayout.Bytes(alignment: Int.random(in: 1..<10), size: Int.random(in: 0..<10))
-      }
+      let a = (0..<2).map { _ in randomStorageRequirements(using: &g) }
       check_offsets(members: a)
     }
 
     for _ in 0..<2000 {
-      let a = (0..<10).map { _ in
-        TypeLayout.Bytes(alignment: Int.random(in: 1..<10), size: Int.random(in: 0..<10))
-      }
+      let a = (0..<10).map { _ in randomStorageRequirements(using: &g) }
       check_offsets(members: a)
     }
+  }
+
+  /// Returns random storage requirements, of alignment 1 if the size is zero.
+  private func randomStorageRequirements<R: RandomNumberGenerator>(
+    using g: inout R
+  ) -> TypeLayout.StorageRequirements {
+    let s = Int.random(in: 0..<10, using: &g)
+    let a = s == 0 ? Alignment(log2: 0) : Alignment(log2: UInt8.random(in: 0..<5, using: &g))
+    return .init(alignment: a, size: s)
   }
 
   func testBytesOfStorageLayoutOfRecord() {
     XCTAssertEqual(
       storageLayoutOfRecord(havingMembers: [
-        .init(alignment: 1, size: 5), .init(alignment: 2, size: 3), .init(alignment: 9, size: 5),
-      ]).bytes,
+        .init(alignment: .bytes(1), size: 5), .init(alignment: .bytes(2), size: 3),
+        .init(alignment: .bytes(1), size: 0), .init(alignment: .bytes(8), size: 5),
+      ]).footprint,
 
-      .init(alignment: 18, size: 14)
+      .init(alignment: .bytes(8), size: 14)
     )
+  }
+
+  func testLocationOfField() async throws {
+    let t = await type(
+      named: "I8I16Struct",
+      in: """
+        public struct I8I16Struct {
+          let x: Builtin.i8
+          let y: Builtin.i16
+        }
+        """
+    )
+    let i8 = id(MachineType.i(8))
+    let i16 = id(MachineType.i(16))
+
+    var m = Memory(forRunning: p, on: UnrealABI())
+    let a = m.allocate(t).asTypedAddress(t)
+
+    XCTAssertGreaterThan(m.layout(i16).alignment, m.layout(i8).alignment)
+
+    XCTAssertEqual(
+      m.location(ofField: "x", in: a),
+      .init(allocation: a.allocation, offset: 2, type: .init(i8)))
+
+    XCTAssertEqual(
+      m.location(ofField: "y", in: a),
+      .init(allocation: a.allocation, offset: 0, type: .init(i16)))
   }
 }

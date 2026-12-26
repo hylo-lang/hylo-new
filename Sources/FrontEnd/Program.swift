@@ -1,3 +1,4 @@
+import Algorithms
 import Archivist
 import OrderedCollections
 import Utilities
@@ -80,8 +81,8 @@ public struct Program: Sendable {
   }
 
   /// Computes the scoping relationships in `m`.
-  public mutating func assignScopes(_ m: Module.ID) async {
-    await Scoper().visit(m, of: &self)
+  public mutating func assignScopes(_ m: Module.ID) {
+    Scoper().visit(m, of: &self)
   }
 
   /// Re-compute the scoping relationships of `n`'s immediate children.
@@ -107,7 +108,6 @@ public struct Program: Sendable {
     // Generate raw IR from the syntax tree.
     var emitter = IREmitter(insertingIn: m, of: consume self)
     emitter.incorporateTopLevelDeclarations()
-    emitter.implementSynthesizedFunctions()
     self = emitter.release()
   }
 
@@ -162,6 +162,9 @@ public struct Program: Sendable {
         // No error occurred; move the function back.
         typer.program[m].ir[work[i].id].take(definition: work[i].function)
       }
+
+      // Don't go any further if an error occurred.
+      if typer.program[m].containsError { return }
 
       // New functions may have been introduced during the previous passes. Those that have been
       // declared during depolymorphization must be defined in the current module unless they are
@@ -328,18 +331,6 @@ public struct Program: Sendable {
     tag(of: n).value is any TypeExtendingDeclaration.Type
   }
 
-  /// Returns `true` iff `n` denotes a function or variant declaration.
-  public func isFunctionOrVariantDeclaration<T: SyntaxIdentity>(_ n: T) -> Bool {
-    switch tag(of: n) {
-    case FunctionDeclaration.self:
-      return true
-    case VariantDeclaration.self:
-      return true
-    default:
-      return false
-    }
-  }
-
   /// Returns `true` iff `n` introduces a name that can be overloaded.
   public func isOverloadable<T: SyntaxIdentity>(_ n: T) -> Bool {
     switch tag(of: n) {
@@ -489,70 +480,86 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` if the contents of `d` is visible in all modules.
-  ///
-  /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
-  /// it are public. Note that the scope of an extension is always public.
-  public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    // Is `d` explicitly exposed?
-    if (annotation("exposed", appliedTo: d) != nil) { return true }
+  public func isExposed<T: SyntaxIdentity>(_ n: T) -> Bool {
+    annotation("exposed", appliedTo: n) != nil
+  }
 
-    // Otherwise, `d` and its enclosing scopes must be public.
-    if !self[d].is(.public) { return false }
-    var p = parent(containing: d)
-    while let a = p.node, isPublicScope(a) {
+  /// Returns `true` iff `n` delineates a public scope.
+  public func isPublic<T: SyntaxIdentity>(_ n: T) -> Bool {
+    if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
+      return true
+    } else {
+      return tag(of: n) == ExtensionDeclaration.self
+    }
+  }
+
+  /// Returns `true` if `d` and all its enclosing scopes are public.
+  /// Note that the scope introduced by an extension is always public.
+  public func isPublicToModuleBoundary<T: SyntaxIdentity>(_ n: T) -> Bool {
+    // `n` should be public itself.
+    if !isPublic(n) { return false }
+
+    // All scopes containing `n` should be public.
+    var p = parent(containing: n)
+    while let a = p.node, isPublic(a) {
       p = parent(containing: a)
     }
     return p.isFile
   }
 
-  /// Returns `true` iff `n` delineates a public scope.
-  public func isPublicScope<T: SyntaxIdentity>(_ n: T) -> Bool {
-    if tag(of: n) == ExtensionDeclaration.self {
-      return true
-    } else if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
-      return true
-    } else {
-      return false
-    }
-  }
-
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate(_ d: DeclarationIdentity, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: DeclarationIdentity) -> Bool {
     switch tag(of: d) {
     case BindingDeclaration.self:
-      return isPrivate(castUnchecked(d, to: BindingDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: BindingDeclaration.self))
+    case ConformanceDeclaration.self:
+      return isPrivate(castUnchecked(d, to: ConformanceDeclaration.self))
+    case EnumDeclaration.self:
+      return isPrivate(castUnchecked(d, to: EnumDeclaration.self))
     case FunctionDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self))
     case FunctionBundleDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self))
     case VariantDeclaration.self:
-      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!, in: m)
+      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!)
+    case StructDeclaration.self:
+      return isPrivate(castUnchecked(d, to: StructDeclaration.self))
     default:
-      return false
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
     }
   }
 
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID, in m: Module.ID) -> Bool {
-    (d.module == m) && !isExposed(d)
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
+    !isExposed(d) && !isPublicToModuleBoundary(d)
   }
 
-  /// Returns `true` iff `f` will not appear in the ABI of `m`.
-  public func isPrivate(_ f: IRFunction.Name, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: ConformanceDeclaration.ID) -> Bool {
+    if self[d].isAdjunct {
+      let p = castToDeclaration(parent(containing: d).node!)!
+      return isPrivate(p)
+    } else if let p = parent(containing: d, as: TraitDeclaration.self) {
+      return isPrivate(p)
+    } else {
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
+    }
+  }
+
+  /// Returns `true` iff `f` will not appear in the ABI of its module.
+  public func isPrivate(_ f: IRFunction.Name) -> Bool {
     switch f {
     case .lowered(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .initializer(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .synthesized(let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .implementation(_, let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .existentialized(let g):
-      return isPrivate(g, in: m)
-    case .slide:
-      return true
-    case .plateau:
+      return isPrivate(g)
+    case .typeWitnessConstructor, .applied, .slide, .plateau:
       return true
     }
   }
@@ -604,6 +611,8 @@ public struct Program: Sendable {
         return true
       } else if let x = cast(q, to: NameExpression.self), let y = self[x].qualification {
         q = y
+      } else if let x = cast(q, to: TupleMember.self) {
+        q = self[x].parent
       } else if let x = cast(q, to: Call.self), self[x].style == .bracketed {
         q = self[x].callee
       } else {
@@ -618,24 +627,29 @@ public struct Program: Sendable {
       || self[n].arguments.contains(where: { (a) in isMarkedForMutation(a.value) })
   }
 
-  /// Returns `true` iff `n` is a name expression of the form  `.new` or `q.new`, where `q` is any
-  /// arbitrary qualification.
-  public func isConstructorReference(_ n: NameExpression.ID) -> Bool {
-    if let m = cast(n, to: NameExpression.self) {
-      return self[m].name.value.identifier == "new"
-    } else {
-      return false
+  /// Returns `true` iff `d` is the declaration of an integer type in the standard library.
+  ///
+  /// - Requires: The standard library must have been loaded but may not be typed yet.
+  public func isStandardLibraryIntegerDeclaration(_ d: StructDeclaration.ID) -> Bool {
+    StandardLibraryEntity.allIntegerTypes.contains { (e) in
+      d == standardLibraryDeclaration(e)
     }
   }
 
-  /// Returns `true` iff `n` is the application of a memberwise initializer.
-  public func isMemberwiseInitialization(_ n: Call.ID) -> Bool {
-    if
-      let f = cast(self[n].callee, to: New.self),
-      case .some(.direct(let d)) = declaration(maybeReferredToBy: self[f].target)
-    {
-      return isMemberwiseInitializer(d)
-    } else {
+  /// Returns `true` iff the conformance of a whole to `concept` may be synthesized from the
+  /// conformances of its parts.
+  public func isStructurallySynthesizable(conformanceTo concept: TraitDeclaration.ID) -> Bool {
+    guard containsStandardLibrary else { return false }
+    switch concept {
+    case standardLibraryDeclaration(.deinitializable):
+      return true
+    case standardLibraryDeclaration(.equatable):
+      return true
+    case standardLibraryDeclaration(.copyable):
+      return true
+    case standardLibraryDeclaration(.movable):
+      return true
+    default:
       return false
     }
   }
@@ -683,7 +697,7 @@ public struct Program: Sendable {
     case Struct.self:
       return isTriviallyInitializable(types.castUnchecked(u, to: Struct.self), in: s)
     case Tuple.self:
-      return isTriviallyInitializable(types.castUnchecked(u, to: Tuple.self), in: s)
+      return types[types.castUnchecked(u, to: Tuple.self)].isEmpty
     case TypeApplication.self:
       return isTriviallyInitializable(types.castUnchecked(u, to: TypeApplication.self), in: s)
     default:
@@ -697,14 +711,6 @@ public struct Program: Sendable {
   ) -> Bool {
     let d = types[t].declaration
     return isLayoutVisible(d, in: s) && storedProperties(of: d).isEmpty
-  }
-
-  /// Returns `true` iff instances of `t` can always be assumed initialized in `s`.
-  public mutating func isTriviallyInitializable(
-    _ t: Tuple.ID, in s: ScopeIdentity
-  ) -> Bool {
-    let ms = types.members(of: t)
-    return ms.types.isEmpty && !ms.isOpenEnded
   }
 
   /// Returns `true` iff instances of `t` can always be assumed initialized in `s`.
@@ -852,11 +858,37 @@ public struct Program: Sendable {
     }
   }
 
+  /// Returns (`lhs`, `rhs`, `common`) where `common` is the deepest common scope containing both
+  /// `m` and `n`, and `lhs` (respectively `rhs`) are scopes containing `m` (respectively `n`) and
+  /// its ancestors up to `common`.
+  ///
+  /// - Requires: The module containing `n` is scoped.
+  public func commonAncestry<T: SyntaxIdentity, U: SyntaxIdentity>(
+    _ m: T, _ n: U
+  ) -> ([ScopeIdentity], [ScopeIdentity], ScopeIdentity?) {
+    var lhs = Array(scopes(from: parent(containing: m)))
+    var rhs = Array(scopes(from: parent(containing: n)))
+
+    var l = lhs[...]
+    var r = rhs[...]
+    while l.count > r.count { l.removeFirst() }
+    while r.count > l.count { r.removeFirst() }
+    while !l.isEmpty && (l.first != r.first) {
+      l.removeFirst()
+      r.removeFirst()
+    }
+
+    let lca = lhs[l.startIndex...].first
+    lhs.removeLast(l.count)
+    rhs.removeLast(r.count)
+    return (lhs, rhs, lca)
+  }
+
   /// Returns the type assigned to `n`.
   ///
-  /// You cannot make strong assumptions about the exact shape of the returned type in general, as
-  /// it may be and/or contain aliases. You may use `type(assignedTo:assuming:)` if you need to
-  /// obtain the type assigned to a node assuming it must have a specific shape.
+  /// You cannot make strong assumptions about the exact shape of the returned type because it may
+  /// contain aliases. Use `dealiasedType(assignedTo:assuming:)` to obtain the type assigned to a
+  /// node assuming it must have a specific shape.
   ///
   /// - Requires: The module containing `n` is typed.
   public func type<T: SyntaxIdentity>(assignedTo n: T) -> AnyTypeIdentity {
@@ -865,18 +897,25 @@ public struct Program: Sendable {
 
   /// Returns the type assigned to `n`, if any.
   ///
-  /// You cannot make strong assumptions about the exact shape of the returned type in general, as
-  /// it may be and/or contain aliases. You may use `type(assignedTo:assuming:)` if you need to
-  /// obtain the type assigned to a node assuming it must have a specific shape.
-  ///
+  /// You cannot make strong assumptions about the exact shape of the returned type because it may
+  /// contain aliases. Use `dealiasedType(assignedTo:assuming:)` to obtain the type assigned to a
+  /// node assuming it must have a specific shape.
   public func type<T: SyntaxIdentity>(maybeAssignedTo n: T) -> AnyTypeIdentity? {
     self[n.module].type(assignedTo: n)
   }
 
-  /// Returns the type assigned to `n`, assuming it is an instance of `T`.
+  /// Returns the type assigned to `n`, dealiased.
   ///
   /// - Requires: The module containing `n` is typed.
-  public mutating func type<T: SyntaxIdentity, U: TypeTree>(
+  public mutating func dealiasedType<T: SyntaxIdentity>(assignedTo n: T) -> AnyTypeIdentity {
+    let t = type(assignedTo: n)
+    return types.dealiased(t)
+  }
+
+  /// Returns the type assigned to `n`, dealiased, assuming it is an instance of `T`.
+  ///
+  /// - Requires: The module containing `n` is typed.
+  public mutating func dealiasedType<T: SyntaxIdentity, U: TypeTree>(
     assignedTo n: T, assuming: U.Type
   ) -> U.ID {
     let t = type(assignedTo: n)
@@ -890,15 +929,59 @@ public struct Program: Sendable {
 
   /// Returns the declaration referred to by `n`.
   ///
+  /// If the typing of a module succeeds, then all name expressions in that module are associated
+  /// with a declaration that may be in that module or in some of its dependencies.
+  ///
   /// - Requires: The module containing `n` is typed.
   public func declaration(referredToBy n: NameExpression.ID) -> DeclarationReference {
     self[n.module].declaration(referredToBy: n) ?? unreachable("untyped node at \(self[n].site)")
   }
 
-  /// Returns the declaration referred to by `n` iff the module containing `n` is typed; otherwise,
-  /// returns `nil`.
+  /// Returns the declaration referred to by `e`, if any.
+  ///
+  /// If `n` is a name expression or the elaboration of a name expression, this method returns the
+  /// declaration to which it refers iff the module containing `n` is typed. Otherwise, the result
+  /// is `nil` for any input.
+  public func declaration(maybeReferredToBy n: ExpressionIdentity) -> DeclarationReference? {
+    switch tag(of: n) {
+    case NameExpression.self:
+      return declaration(maybeReferredToBy: castUnchecked(n, to: NameExpression.self))
+    case New.self:
+      return declaration(maybeReferredToBy: castUnchecked(n, to: New.self))
+    case SyntheticExpression.self:
+      return declaration(maybeReferredToBy: castUnchecked(n, to: SyntheticExpression.self))
+    default:
+      return nil
+    }
+  }
+
+  /// Returns the declaration referred to by `n` iff the module containing `n` is typed.
   public func declaration(maybeReferredToBy n: NameExpression.ID) -> DeclarationReference? {
     self[n.module].declaration(referredToBy: n)
+  }
+
+  /// Returns the declaration referred to by `n` iff the module containing `n` is typed.
+  public func declaration(maybeReferredToBy n: New.ID) -> DeclarationReference? {
+    self[n.module].declaration(referredToBy: self[n].target)
+  }
+
+  /// Returns the declaration referred to by `n`, if any.
+  public func declaration(maybeReferredToBy n: SyntheticExpression.ID) -> DeclarationReference? {
+    declaration(maybeReferredToBy: self[n].value.value)
+  }
+
+  /// Returns the declaration referred to by `n`, if any.
+  public func declaration(maybeReferredToBy v: WitnessExpression.Value) -> DeclarationReference? {
+    switch v {
+    case .identity(let e):
+      return declaration(maybeReferredToBy: e)
+    case .reference(let d):
+      return .direct(d)
+    case .termApplication(let w, _), .typeApplication(let w, _), .nested(let w):
+      return declaration(maybeReferredToBy: w.value)
+    default:
+      return nil
+    }
   }
 
   /// Returns `true` iff `n` contains a reference to `d`.
@@ -948,24 +1031,6 @@ public struct Program: Sendable {
     self[d.module].implementations(definedBy: d) ?? unreachable("untyped node at \(self[d].site)")
   }
 
-  /// If `witness` expresses the application of some closed and concrete conformance declaration,
-  /// returns that conformance along with its implementation of `requirement`.
-  ///
-  /// `requirement` is the declaration of a requirement of the trait whose conformance is being
-  /// witnessed by the value computed by `witness`. The result is non-`nil` iff `witness` is an
-  /// application of a concrete conformance declaration that does not capture any local binding.
-  ///
-  /// - Requires: The module containing `d` is typed.
-  public func implementation(
-    of requirement: DeclarationIdentity, in witness: WitnessExpression
-  ) -> (ConformanceDeclaration.ID, DeclarationReference)? {
-    if let d = witness.declaration, let c = cast(d, to: ConformanceDeclaration.self) {
-      return implementations(definedBy: c).member(implementing: requirement).map({ (m) in (c, m) })
-    } else {
-      return nil
-    }
-  }
-
   /// If `n` is a requirement, returns the traits that introduces it. Otherwise, returns `nil`.
   ///
   /// - Requires: The module containing `n` is scoped.
@@ -994,6 +1059,16 @@ public struct Program: Sendable {
       return parent(containing: parent(containing: n).node!, as: ExtensionDeclaration.self)
     default:
       return parent(containing: n, as: ExtensionDeclaration.self)
+    }
+  }
+
+  /// Returns the conformance declaration of which `n` is a member, if any.
+  public func conformanceDeclaring<T: SyntaxIdentity>(member n: T) -> ConformanceDeclaration.ID? {
+    switch tag(of: n) {
+    case VariantDeclaration.self:
+      return parent(containing: parent(containing: n).node!, as: ConformanceDeclaration.self)
+    default:
+      return parent(containing: n, as: ConformanceDeclaration.self)
     }
   }
 
@@ -1049,50 +1124,84 @@ public struct Program: Sendable {
     }
   }
 
+  /// Returns `true` iff `m` and `n` are in the same file.
+  public func inSameFile<T: SyntaxIdentity, U: SyntaxIdentity>(_ m: T, _ n: U) -> Bool {
+    (m.module == n.module) && (m.file == n.file)
+  }
+
+  /// Returns `true` iff `m` and `n` are in the same file.
+  public func inSameFile<T: SyntaxIdentity>(_ m: T, _ n: ScopeIdentity) -> Bool {
+    (m.module == n.module) && (m.file == n.file)
+  }
+
+  /// Returns `true` iff `m` and `n` are in the same file.
+  public func inSameFile(_ m: ScopeIdentity, _ n: ScopeIdentity) -> Bool {
+    (m.module == n.module) && (m.file == n.file)
+  }
+
+  public func depth<T: SyntaxIdentity>(_ n: T) -> Int {
+    scopes(from: parent(containing: n)).count(where: { _ in true })
+  }
+
   /// Returns whether `m` or `n` is lexically closer to `s`.
+  ///
+  /// The result is:
+  /// - `.ascending` iff `m` is considered closer to `s` than `n`;
+  /// - `.descending` iff `m` is considered father from `s` than `n`;
+  /// - `.equal` otherwise.
   ///
   /// - Requires: The module containing `s` is scoped.
   public func compareLexicalDistances<T: SyntaxIdentity, U: SyntaxIdentity>(
     _ m: T, _ n: U, relativeTo s: ScopeIdentity
-  ) -> StrictOrdering {
-    // Is `m` in the same module as `s`?
-    if m.module == s.module {
-      // `m` is closer if it has more ancestors or `n` is in another module.
-      if n.module == s.module {
-        return compareAncestors(m, n)
-      } else {
+  ) -> ThreeWayComparisonResult {
+    // Are `m` and `n` the same tree.
+    if m == n { return .equivalent }
+
+    // Are `m` and `n` in separate files?
+    if !inSameFile(m, n) {
+      if inSameFile(m, s) {
         return .ascending
-      }
-    }
-
-    // Is `n` in the same module as `s`?
-    else if n.module == s.module {
-      return .descending
-    }
-
-    // Otherwise, they have the same distance.
-    else { return .equal }
-  }
-
-  /// Returns the result of the three-way comparison of the number of ancestors of `m` and `n`.
-  ///
-  /// - Requires: `m` and `n` are in the same module, which is scoped.
-  public func compareAncestors<T: SyntaxIdentity, U: SyntaxIdentity>(
-    _ m: T, _ n: U
-  ) -> StrictOrdering {
-    assert(m.module == n.module)
-
-    var p = parent(containing: m)
-    var q = parent(containing: n)
-    while let a = p.node {
-      if let b = q.node {
-        p = parent(containing: a)
-        q = parent(containing: b)
-      } else {
+      } else if inSameFile(n, s) {
         return .descending
+      } else {
+        return depth(m) <=> depth(n)
       }
     }
-    return q.node == nil ? .equal : .ascending
+
+    // `m` and `n` are in the same file and `lca` is their deepest common scope.
+    let (xs, ys, lca) = commonAncestry(m, n)
+
+    // Are `m`/`n` and `s` in separate files?
+    if !inSameFile(lca!, s) {
+      return xs.count <=> ys.count
+    }
+
+    // Are `m` and `n` contained in `s`?
+    if scopes(from: lca!).contains(s) {
+      return xs.count <=> ys.count
+    }
+
+    // Is `m` contained in `s`.
+    if let i = xs.firstIndex(of: s) {
+      return i <=> (xs.count - i) + ys.count
+    }
+
+    // Is `n` contained in `s`.
+    if let i = ys.firstIndex(of: s) {
+      return (ys.count - i) + xs.count <=> i
+    }
+
+    // `s` is nested in the innermost scope containing either `m` or `n`, or it does not share a
+    // common ancestor with neither `m` nor `n`.
+    let p = castToScope(m) ?? parent(containing: m)
+    let q = castToScope(n) ?? parent(containing: n)
+    var origin = s
+    while let o = origin.node {
+      if origin == p { return .ascending }
+      if origin == q { return .descending }
+      origin = parent(containing: o)
+    }
+    return xs.count <=> ys.count
   }
 
   /// Returns the declarations directly contained in `s`.
@@ -1123,6 +1232,27 @@ public struct Program: Sendable {
     var result: [VariableDeclaration.ID] = []
     forEachStoredProperty(of: d, do: { (v, _) in result.append(v) })
     return result
+  }
+
+  /// If `d` declares a stored property of a type whose layout is visible in `scopeOfUse`, returns
+  /// that property's index; otherwise, returns `nil`.
+  ///
+  /// The index of a stored property is used in instances of `IndexPath` to represent the location
+  /// of a part relative to the location of a whole. For example, if `S` is a struct with two
+  /// stored properties `x` and `y`, declared in that order, the index of `y` is 1.
+  ///
+  /// If resilience is enabled in the module containing `d`, the layout of the type declared by `d`
+  /// is visible if `d` is the same module as `scopeOfUse` or if `d` is annotated with `@frozen`.
+  /// Layouts are always visible when resilience is disabled.
+  public mutating func storedPropertyIndex(
+    of d: DeclarationIdentity, in scopeOfUse: ScopeIdentity
+  ) -> Int? {
+    guard
+      let v = cast(d, to: VariableDeclaration.self),
+      let p = parent(containing: v, as: StructDeclaration.self),
+      isLayoutVisible(p, in: scopeOfUse)
+    else { return nil }
+    return storedProperties(of: p).firstIndex(of: v)
   }
 
   /// Returns the binding declaration that contains `d`, if any.
@@ -1344,7 +1474,7 @@ public struct Program: Sendable {
     }
   }
 
-  /// Returns the name of the C function implementing `d` iff `d` is annotated with
+  /// Returns the name of the C implementation of `d` iff it declares a function annotated with
   /// `@extern_c_indirect`.
   public func externCName(of d: DeclarationIdentity) -> String? {
     annotation("extern_c_indirect", appliedTo: d).flatMap { (a) in
@@ -1353,6 +1483,16 @@ public struct Program: Sendable {
       } else {
         return nil
       }
+    }
+  }
+
+  /// Returns the name of the C implementation of the function named by `f` iff that function's
+  /// declaration is annotated with `@extern_c_indirect`.
+  public func externCName(of f: IRFunction.Name) -> String? {
+    if case .lowered(let d) = f {
+      return externCName(of: d)
+    } else {
+      return nil
     }
   }
 
@@ -1827,14 +1967,29 @@ extension Program {
     /// `Hylo.Equatable`.
     case equatable = "Equatable"
 
+    /// `Hylo.Equatable.infix==`.
+    case equatableEquals = "Equatable.infix==(other:)"
+
     /// `Hylo.Copyable`
     case copyable = "Copyable"
+
+    /// `Hylo.Copyable.copy(:)`
+    case copyableCopy = "Copyable.copy(:)"
 
     /// `Hylo.Movable`.
     case movable = "Movable"
 
     /// `Hylo.Movable.take_value(from:)`
     case movableTakeValue = "Movable.take_value(from:)"
+    
+    /// `Hylo.Movable.take_value(from:)@set`
+    case movableTakeValueSet = "Movable.take_value(from:)@set"
+
+    /// `Hylo.Movable.take_value(from:)@inout`
+    case movableTakeValueInout = "Movable.take_value(from:)@inout"
+
+    /// `Hylo.IntegerLiteral`.
+    case integerLiteral = "IntegerLiteral"
 
     /// `Hylo.ExpressibleByIntegerLiteral`.
     case expressibleByIntegerLiteral = "ExpressibleByIntegerLiteral"
@@ -1845,9 +2000,15 @@ extension Program {
     /// `Hylo.ExpressibleByFloatingPointLiteral`.
     case expressibleByFloatingPointLiteral = "ExpressibleByFloatingPointLiteral"
 
+    /// `Hylo.FloatingPointLiteral`.
+    case floatingPointLiteral = "FloatingPointLiteral"
+
     /// `Hylo.ExpressibleByFloatingPointLiteral.init(floating_point_literal:)`.
     case expressibleByFloatingPointLiteralInit =
       "ExpressibleByFloatingPointLiteral.init(floating_point_literal:)"
+
+    /// `Hylo.__initialize_record_offsets(offsets:aggregating:count:)`.
+    case initializeRecordOffsets = "initialize_record_offsets(offsets:aggregating:count:)"
 
     /// All standard library integer types.
     static let allIntegerTypes: [StandardLibraryEntity] = [
@@ -1860,6 +2021,7 @@ extension Program {
 
     /// All standard library floating point types.
     static let allFloatingPointTypes: [StandardLibraryEntity] = [.float32, .float64]
+
   }
 
   /// Returns the type of a term witnessing that `t` conforms to the core trait `p`.
@@ -1877,7 +2039,7 @@ extension Program {
   /// The module containing the standard library must have been loaded and type checked.
   public mutating func standardLibraryType(_ n: StandardLibraryEntity) -> AnyTypeIdentity {
     let d = standardLibraryDeclaration(n)
-    let t = type(assignedTo: d, assuming: Metatype.self)
+    let t = dealiasedType(assignedTo: d, assuming: Metatype.self)
     return types[t].inhabitant
   }
 
@@ -1892,14 +2054,13 @@ extension Program {
       ?? fatalError("corrupt standard library: '\(n.rawValue)' is missing")
   }
 
-  /// Returns the declaration of the given standard library assuming it is represented by `T`.
-  ///
-  /// The source files of the standard library must have been loaded but the module many not
-  /// necessarily be type checked already.
-  public func standardLibraryDeclaration<T: Declaration>(
-    _ n: StandardLibraryEntity, as: T.Type
-  ) -> T.ID {
-    castUnchecked(standardLibraryDeclaration(n), to: T.self)
+  /// The standard library declaration of `Movable.take_value`'s variant corresponding to `k`.
+  public func movableTakeValue(access k: AccessEffect) -> DeclarationIdentity {
+    switch k {
+    case .inout: standardLibraryDeclaration(.movableTakeValueInout)
+    case .set: standardLibraryDeclaration(.movableTakeValueSet)
+    default: preconditionFailure("unexpected access effect \(k)") 
+    }
   }
 
   /// Fills `program.standardLibraryDeclarations`.
@@ -2048,6 +2209,30 @@ public indirect enum SyntaxFilter {
     case .satisfies(let p):
       return p(n)
     }
+  }
+
+}
+
+/// The scopes preceding the deepest common ancestor of two syntax trees.
+public struct CommonAncestry {
+
+  /// An array with all the scopes containing the left tree.
+  fileprivate let leftAndShared: [ScopeIdentity]
+
+  /// The position of the deepest common ancestor of the two trees.
+  fileprivate let deepestCommonAncestor: Int
+
+  /// The scopes containing the right tree up to `shared`.
+  public let right: [ScopeIdentity]
+
+  /// The scopes containing the left tree up to `shared`.
+  public var left: ArraySlice<ScopeIdentity> {
+    leftAndShared[..<deepestCommonAncestor]
+  }
+
+  /// The deepest common ancestor of the two trees, if any.
+  public var shared: ArraySlice<ScopeIdentity> {
+    leftAndShared[deepestCommonAncestor...]
   }
 
 }

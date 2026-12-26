@@ -15,7 +15,7 @@ public struct FloatingPointLiteral: LiteralExpression {
   /// The value of the literal.
   public var value: Substring { site.text }
 
-  public static let literalType: LiteralType = .float
+  public static let literalType: Program.StandardLibraryEntity = .floatingPointLiteral
 
   public static let defaultType: Program.StandardLibraryEntity = .float64
 

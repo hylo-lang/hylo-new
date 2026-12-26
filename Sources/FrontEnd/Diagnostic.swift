@@ -1,3 +1,5 @@
+import Utilities
+
 /// A diagnostic related to a region of Hylo source code.
 public struct Diagnostic: Hashable, Sendable {
 
@@ -162,6 +164,13 @@ extension Program {
     .init(.error, "illegal '\(k)' access", at: span(anchor))
   }
 
+  /// Returns an error diagnosing an illegal occurrence of a loop control statement.
+  internal func illegalLoopControl(_ s: LoopControl.ID) -> Diagnostic {
+    let a = spanForDiagnostic(about: s)
+    let s = String(describing: self[s].action)
+    return .init(.error, "'\(s)' statement can only occur in a loop", at: a)
+  }
+
   /// Returns an error diagnosing an invalid relocation.
   internal func illegalMove(at anchor: Anchor) -> Diagnostic {
     .init(.error, "illegal move", at: span(anchor))
@@ -293,7 +302,7 @@ extension Program {
         note = .init(.note, "is that an unmatched block comment delimiter?", at: site)
       }
 
-      return .init(.error, message, at: site, notes: Array(contentsOf: note))
+      return .init(.error, message, at: site, notes: Array(unwrapping: note))
     } else {
       return .init(.error, "undefined symbol '\(n)'", at: site)
     }

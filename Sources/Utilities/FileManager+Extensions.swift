@@ -1,4 +1,4 @@
-import Foundation
+import FoundationShim
 
 extension FileManager {
 

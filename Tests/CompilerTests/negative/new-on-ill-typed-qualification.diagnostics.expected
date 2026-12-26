@@ -1,0 +1,21 @@
+negative/new-on-ill-typed-qualification.hylo:9.11-12: error: no context to resolve implicit qualification
+  let a = .new
+          ^
+negative/new-on-ill-typed-qualification.hylo:10.12-13: error: no context to resolve implicit qualification
+  let b = (.new).new
+           ^
+negative/new-on-ill-typed-qualification.hylo:11.11-20: error: undefined symbol 'Undefined'
+  let c = Undefined.new
+          ~~~~~~~~~
+negative/new-on-ill-typed-qualification.hylo:12.11-20: error: undefined symbol 'Undefined'
+  let d = Undefined.new()
+          ~~~~~~~~~
+negative/new-on-ill-typed-qualification.hylo:13.13-18: error: type 'A' has no static member 'Inner'
+  let e = A.Inner.new()
+            ~~~~~
+negative/new-on-ill-typed-qualification.hylo:14.11-20: error: undefined symbol 'undefined'
+  let f = undefined().new()
+          ~~~~~~~~~
+negative/new-on-ill-typed-qualification.hylo:17.11-20: error: type '[Void]() let -> A' has no member 'init'
+  let g = A.new.new
+          ~~~~~~~~~

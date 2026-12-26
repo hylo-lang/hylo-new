@@ -1,0 +1,17 @@
+@inline(never)
+fun copy<T is Copyable>(k: let T) -> T { k.copy() }
+
+public struct Box<T> {
+  public var x: T
+  public memberwise init
+}
+
+public given <T is Deinitializable> => Box<T> is Deinitializable {}
+public given <T is Movable> => Box<T> is Movable {}
+public given <T is Copyable> => Box<T> is Copyable {}
+
+public fun main() {
+  let a = Box<Int>(x: 1)
+  let b = copy(a)
+  precondition(b.x == 1)
+}

@@ -1,0 +1,15 @@
+// This test checks that the linkage of adjunct conformances is configured properly. It relies on
+// the fact that the conformance of `Int` to `Deinitializable` in the standard library is adjunct,
+// i.e., declared along with the type.
+
+struct S is Deinitializable {
+  var x: Int
+  memberwise init
+}
+
+@inline(never)
+fun use(x: S) {}
+
+public fun main() {
+  use(S(x: 1))
+}

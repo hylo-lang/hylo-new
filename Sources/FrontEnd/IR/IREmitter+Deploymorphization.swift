@@ -1,3 +1,5 @@
+import OrderedCollections
+import StableCollections
 import Utilities
 
 extension IREmitter {
@@ -16,8 +18,16 @@ extension IREmitter {
     var work = Array(f.instructions())
     while let i = work.popLast() {
       switch f.tag(of: i) {
+      case IRProperty.self:
+        depolymorphize(f.castUnchecked(i, to: IRProperty.self), in: &f, reusing: &witnesses)
+      case IRSubfield.self:
+        depolymorphize(f.castUnchecked(i, to: IRSubfield.self), in: &f, reusing: &witnesses)
       case IRTypeApply.self:
         depolymorphize(f.castUnchecked(i, to: IRTypeApply.self), in: &f, reusing: &witnesses)
+      case IRTypeWitness.self:
+        depolymorphize(f.castUnchecked(i, to: IRTypeWitness.self), in: &f, reusing: &witnesses)
+      case IRWitnessTable.self:
+        depolymorphize(f.castUnchecked(i, to: IRWitnessTable.self), in: &f, reusing: &witnesses)
       default:
         continue
       }
@@ -29,8 +39,38 @@ extension IREmitter {
     }
     f.closeOpenEndedRegions(in: ws)
   }
-  
-  /// Replaces uses of `i` with their existentialized forms.
+
+  /// Modifies `i` so that it uses a type witness of its source's type if necessary.
+  ///
+  /// This method has no effect unless `i` is projecting a part of a whole whose type depends on
+  /// existentialized type parameters. In this case, `i` is modified to include a type witness
+  /// describing its source.
+  private mutating func depolymorphize<T: IRPart>(
+    _ i: T.ID, in f: inout IRFunction,
+    reusing witnesses: inout [AnyTypeIdentity: IRValue]
+  ) {
+    let s = f.at(i)
+
+    // Nothing to do if the instruction has already been existentialized.
+    if s.wholeWitness != nil { return }
+
+    // Nothing to do if the whole isn't generic.
+    let wholeType = f.type(of: s.whole)
+    if program.types.parameters(freeIn: wholeType).isEmpty { return }
+
+    let wholeWitness = lowering(before: i.erased, in: &f) { (me) in
+      me._emitAccessTypeWitness(wholeType, reusing: &witnesses)
+    }
+    f.replace(i.erased, with: s.existentialized(readingOffsetsWith: wholeWitness))
+  }
+
+  /// Replaces uses of `i`, which are in `f`, with their existentialized forms, using `witnesses`
+  /// to compute arguments to type parameters.
+  ///
+  /// This method replaces each use of `i` with an instruction that uses the existentialized form
+  /// of the abstraction resulting from `i`. `witnesses` is a table mapping a type to the value of
+  /// its witness. This table may be extended if new witnesses must be constructed to form the
+  /// instructions replacing the uses of `i`.
   private mutating func depolymorphize(
     _ i: IRTypeApply.ID, in f: inout IRFunction,
     reusing witnesses: inout [AnyTypeIdentity: IRValue]
@@ -52,7 +92,75 @@ extension IREmitter {
       unimplemented("first class function deploymorphization")
     }
   }
-  
+
+  /// Modifies `i` and/or its uses, which are in `f`, so that applications of 0-ary constructors
+  /// are replaced with type witnesses.
+  ///
+  /// This method has no effect unless `i` is projecting the witness of a type resulting from the
+  /// application of a 0-ary constructor. In this case, `i` is replaced with an access to the type
+  /// witness that it computes, using existentialization to substitute type parameters.
+  private mutating func depolymorphize(
+    _ i: IRTypeWitness.ID, in f: inout IRFunction,
+    reusing witnesses: inout [AnyTypeIdentity: IRValue]
+  ) {
+    let s = f.at(i)
+
+    // Nothing to do if the constructor is not a constant.
+    if !s.operands.isEmpty {
+      assert(program.types.parameters(freeIn: s.constructor).isEmpty)
+      return
+    }
+
+    // Otherwise, replaces `i` with an access to the witness that it computes.
+    let w = lowering(before: i.erased, in: &f) { (me) in
+      me._emitAccessTypeWitness(s.constructor, reusing: &witnesses)
+    }
+    f.replace(i.erased, with: w)
+    f.remove(i.erased)
+  }
+
+  /// Replaces `i`, which is in `f`, with its existentialized form, using `witnesses` to compute
+  /// arguments to type parameters.
+  ///
+  /// This method replaces `i` with an instruction forming a monomorphic witness table having the
+  /// same entries and captures as the one formed by `i`, extended with an additional capture for
+  /// each type argument. These captures are appended at the end of existing ones.
+  private mutating func depolymorphize(
+    _ i: IRWitnessTable.ID, in f: inout IRFunction,
+    reusing witnesses: inout [AnyTypeIdentity: IRValue]
+  ) {
+    // Nothing to do if the witness table isn't generic.
+    let s = f.at(i)
+    if s.arguments.isEmpty { return }
+
+    // Existentialized type parameters are laid out after other captures so that the indices of the
+    // latter are not invalidated.
+    var ws = Array(s.captures)
+    lowering(before: i.erased, in: &f) { (me) in
+      ws.append(contentsOf: me._emitAccessTypeWitnesses(s.arguments, reusing: &witnesses))
+    }
+
+    let entries = s.entries.map { (e) in
+      // Is the entry implementing a function requirement?
+      guard case .function(let n, _) = e else { return e }
+
+      // Is the entry polymorphic?
+      let maybePoly = program[module].ir[program[module].ir.identity(function: n)!]
+      if !maybePoly.isMonomorphic {
+        let p = definePartialApplicationExistentializing(entry: maybePoly, in: s)
+        return functionReference(to: p)
+      } else {
+        return e
+      }
+    }
+
+    let new = IRWitnessTable(
+      instantiatedWith: [:], aggregating: entries, capturing: ws,
+      as: s.witnessType,
+      at: s.anchor)
+    f.replace(i.erased, with: new)
+  }
+
   /// Replaces uses of `i`, which is a type application of the polymorphic function `c`, with their
   /// existentialized forms.
   private mutating func depolymorphize(
@@ -69,10 +177,8 @@ extension IREmitter {
     // Create an array with a type witness for each of the type argument passed to `i`. These
     // witnesses will be concatenated with the term arguments of each use application of `c`
     // instantiated by `i`.
-    let witnesses = lowering(before: i.erased, in: &f) { (e) in
-      application.arguments.values.map { (a) in
-        e._emitTypeWitness(of: a.erased, reusing: &witnesses)
-      }
+    let ws = lowering(before: i.erased, in: &f) { (me) in
+      me._emitAccessTypeWitnesses(application.arguments, reusing: &witnesses)
     }
 
     // Update the uses of the type application.
@@ -82,12 +188,12 @@ extension IREmitter {
         // `i` is used as a callee in an ordinary function application.
         depolymorphize(
           polymorphicApplyUser: u.user, with: mono,
-          passing: witnesses, to: poly.termParameters, in: &f)
+          passing: ws, to: poly.signature.termParameters, in: &f)
 
       case IRProject.self where u.index == 0:
         depolymorphize(
           polymorphicProjectUser: u.user, with: mono,
-          passing: witnesses, to: poly.termParameters, in: &f)
+          passing: ws, to: poly.signature.termParameters, in: &f)
 
       default:
         unimplemented()
@@ -153,7 +259,7 @@ extension IREmitter {
       anchor: old.anchor)
 
     // Cast the result of the projection if necessary.
-    let t = f.result(of: .register(user))!.type
+    let t = f.type(of: .register(user))
     if !t[.hasGenericParameter] {
       assert(t == f.resolved(s.type)!.type)
       f.replace(user, with: s)
@@ -164,9 +270,10 @@ extension IREmitter {
         with: IRPlaceCast(source: x, access: old.access, target: t, anchor: old.anchor))
 
       var m: [IRValue: Lifetime] = [:]
+      var g = f.controlFlow()
       f.close(
         IRProject.self, x.register!,
-        computingLivenessWith: f.controlFlow(),
+        computingLivenessWith: &g,
         memoizingLifetimesInto: &m)
     }
   }
@@ -181,20 +288,77 @@ extension IREmitter {
       return i
     }
 
-    // The existentialized form of the function takes the generic parameter as type witnesses
-    // before the term parameters of the polymorphic form.
+    // The existentialized form of the function takes generic parameters as type witnesses before
+    // the term parameters of the polymorphic form.
     var ps: [IRParameter] = .init(
-      minimumCapacity: poly.typeParameters.count + poly.termParameters.count)
-    for p in poly.typeParameters {
-      let t = program.types.demand(TypeWitness()).erased
+      minimumCapacity: poly.signature.typeParameters.count + poly.signature.termParameters.count)
+    for p in poly.signature.typeParameters {
       let d = program.types[p].declaration.map(DeclarationIdentity.init(_:))
+      let t = program.types.demand(any: Metatype(inhabitant: p.erased))
       ps.append(.init(type: t, access: .let, declaration: d))
     }
 
-    ps.append(contentsOf: poly.termParameters)
-    let mono = IRFunction(
-      name: n, anchor: poly.anchor, output: poly.output, typeParameters: [], termParameters: ps)
+    ps.append(contentsOf: poly.signature.termParameters)
+    let s = IRFunction.Signature(
+      typeParameters: [], termParameters: ps, output: poly.signature.output)
+    let mono = IRFunction(name: n, anchor: poly.anchor, signature: s)
     return program[module].ir.addFunction(mono)
+  }
+
+  /// Returns a partial application of `poly`, which is the generic interface of an implementation
+  /// in `table`, to the type arguments captured by `table`.
+  ///
+  /// When a generic conformance declaration is existentialized, the entries stored in the witness
+  /// table that is projected must be partially applied to the existentialized arguments to present
+  /// the right interface. Consider the following to illustrate:
+  ///
+  ///     trait P { fun f() }
+  ///     given w: <T> => T is P { fun f() {} }
+  ///
+  /// The implementation of `f` defined in `w` is generic over `T`, meaning that it has to be
+  /// existentialized along with `w`. However, the resulting existentialized form takes one more
+  /// term parameter than the signature of `f` advertises. Hence, we have to construct another
+  /// function reading the argument that will be passed to this parameter from the captures of the
+  /// existentialized witness table.
+  private mutating func definePartialApplicationExistentializing(
+    entry poly: IRFunction, in table: IRWitnessTable
+  ) -> IRFunction.ID {
+    // Existentialize the polymorphic function.
+    let mono = demandExistentialized(poly)
+
+    // Declare the function forwarding the call to the existentialized function.
+    let types = poly.signature.typeParameters
+    let terms = poly.signature.termParameters
+    var applied = IRFunction(
+      name: .applied(program[module].ir[mono].name, 0), // TODO compute a discriminator
+      anchor: poly.anchor,
+      signature: .init(typeParameters: [], termParameters: terms, output: poly.signature.output))
+
+    // Define the body of that function.
+    let entry = applied.addBlock()
+    lowering(.end(of: entry), anchoredTo: poly.anchor, in: &applied) { (me) in
+      var arguments: [IRValue] = []
+
+      let n = table.captures.count
+      for i in 0 ..< types.count {
+        let w = me.program.types.demand(any: Metatype(inhabitant: types[i].erased))
+        arguments.append(me._witness_table_capture(n + i, of: .parameter(0), as: w))
+      }
+      for i in 0 ..< terms.count {
+        arguments.append(.parameter(i))
+      }
+
+      let callee = me.functionReference(to: mono)
+      if poly.isSubscript {
+        unimplemented()
+      } else {
+        let r = arguments.removeLast()
+        me._apply(callee, arguments, into: r, argumentAccesses: .formAndClose)
+      }
+      me._return()
+    }
+
+    return program[module].ir.addFunction(applied)
   }
 
   /// Emits the existentialized definition of `poly` into its existentialized form, adding the
@@ -203,8 +367,8 @@ extension IREmitter {
   /// `poly` is a polymorphic function whose implementation is defined in the current module. Its
   /// existentialized form has not been defined yet, although it may have been declared.
   internal mutating func existentialize(_ poly: IRFunction) {
-    let m = demandExistentialized(poly)
-    existentialize(poly, into: m)
+    let mono = demandExistentialized(poly)
+    existentialize(poly, into: mono)
   }
 
   /// Emits the existentialized definition of `poly` into `m`.
@@ -216,7 +380,7 @@ extension IREmitter {
     assert(poly.isDefined && !target.isDefined, "existentialization already completed")
 
     /// The type parameters of the function being existentialized.
-    let parameters = poly.typeParameters
+    let parameters = poly.signature.typeParameters
 
     /// A table mapping type parameters from the source to their corresponding term parameters in
     /// the existentialized translation.
@@ -228,7 +392,7 @@ extension IREmitter {
     for b in poly.blocks.addresses {
       properties[b] = target.addBlock()
     }
-    for i in poly.termParameters.indices {
+    for i in poly.signature.termParameters.indices {
       properties[IRValue.parameter(i)] = .parameter(i + parameters.count)
     }
 
@@ -253,7 +417,7 @@ extension IREmitter {
             if ps.isEmpty {
               properties[.register(i)] = me.insert(s)!
             } else {
-              let w = me._emitTypeWitness(of: s.storage, reusing: &witnesses)
+              let w = me._emitAccessTypeWitness(s.storage, reusing: &witnesses)
               properties[.register(i)] = me._alloca(w, as: s.storage, alignment: s.alignment)
             }
           }

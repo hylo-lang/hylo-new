@@ -18,6 +18,10 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
   /// Starts a reserved type identifier.
   case reservedType = "tR"
 
+  /// Symbol placed after a declaration end to ensure that whatever comes next does not appear to be
+  /// part of the same qualification.
+  case declarationEnd = "E"
+
   /// Starts an associated type declaration symbol.
   case associatedTypeDeclaration = "taD"
 
@@ -59,6 +63,12 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
 
   /// Starts an existentialized function declaration symbol.
   case existentializedDeclaration = "eF"
+
+  /// Starts a type witness constructor declaration symbol.
+  case typeWitnessConstructorDeclaration = "tC"
+
+  /// Starts the declaration of a partially applied function symbol.
+  case appliedDeclaration = "aF"
 
   /// Starts a slide declaration symbol.
   case slideDeclaration = "lF"
@@ -156,20 +166,17 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
   /// Starts a trait type.
   case traitType = "cT"
 
-  /// Starts a tuple cons type.
-  case tupleConsType = "tT"
+  /// Starts a tuple product type.
+  case tupleProductType = "tP"
 
-  /// Starts a tuple empty type.
-  case tupleEmptyType = "teT"
+  /// Starts a tuple buffer type.
+  case tupleBufferType = "tB"
 
   /// Starts a type alias type.
   case typeAliasType = "aT"
 
   /// Starts a type application type.
   case typeApplicationType = "pT"
-
-  /// Starts a type witness type.
-  case typeWitnessType = "wT"
 
   /// Starts a universal type.
   case universalType = "uT"
@@ -193,10 +200,11 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
   internal init?(prefixing s: Substring) {
     if s.isEmpty { return nil }
 
+    // Short-circuiting optimization to ignore `s` when not matching the "[a-z]*[A-Z]" convention.
     var i = s.startIndex
     while s[i].isASCII && s[i].isLowercase {
       i = s.index(after: i)
-      if i == s.endIndex { return nil }
+      if i == s.endIndex { return nil } // Uppercase letter required before end.
     }
 
     if let o = ManglingOperator(rawValue: String(s[...i])) {
@@ -235,6 +243,8 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
     .synthesizedFunctionDeclaration,
     .implementationDeclaration,
     .existentializedDeclaration,
+    .typeWitnessConstructorDeclaration,
+    .appliedDeclaration,
     .slideDeclaration,
     .plateauDeclaration,
     .genericParameterDeclaration,
@@ -277,11 +287,10 @@ internal enum ManglingOperator: String, CaseIterable, Sendable {
     .remoteType,
     .structType,
     .traitType,
-    .tupleConsType,
-    .tupleEmptyType,
+    .tupleProductType,
+    .tupleBufferType,
     .typeAliasType,
     .typeApplicationType,
-    .typeWitnessType,
     .universalType,
   ]
 

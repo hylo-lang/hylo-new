@@ -189,7 +189,7 @@ public struct Parser {
 
     case "extern_c_indirect":
       guard let (x, xs) = arguments.headAndTail else {
-        report(.init("'@extern_c_indirect' requires exactly 1 string argument", 
+        report(.init("'@extern_c_indirect' requires exactly 1 string argument",
           at: identifier.site))
         break
       }
@@ -303,7 +303,7 @@ public struct Parser {
     as role: BindingDeclaration.Role = .unconditional,
     after prologue: DeclarationPrologue, in file: inout Module.SourceContainer
   ) throws -> BindingDeclaration.ID {
-    let b = try parseBindingPattern(in: &file, role: role)
+    let b = try parseBindingPattern(role: role, in: &file)
     let i = try parseOptionalInitializerExpression(in: &file)
 
     // No annotations allowed on binding declarations.
@@ -1125,9 +1125,11 @@ public struct Parser {
   private mutating func parseVariant(
     introducedBy head: FunctionDeclaration.Introducer, in file: inout Module.SourceContainer
   ) throws -> VariantDeclaration.ID {
+    let a = try parseAnnotations(in: &file)
     let k = try parseOptionalAccessEffect() ?? expected("access effect")
     let b = try parseOptionalCallableBody(introducedBy: head, in: &file)
-    return file.insert(VariantDeclaration(effect: k, body: b, site: span(from: k.site.start)))
+    return file.insert(
+      VariantDeclaration(effect: k, body: b, annotations: a, site: span(from: k.site.start)))
   }
 
   /// Parses a struct declaration.
@@ -1348,9 +1350,10 @@ public struct Parser {
     try parseInfixExpression(in: &file)
   }
 
-  /// Parses the root of infix expression whose operator binds at least as tightly as `p`.
+  /// Parses the root of infix expression having an operator that binds at least as tightly as `p`.
   private mutating func parseInfixExpression(
-    minimumPrecedence p: PrecedenceGroup = .assignment, in file: inout Module.SourceContainer
+    minimumPrecedence p: PrecedenceGroup = .min,
+    in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
     let s = position
     var l = try parseConversionExpression(in: &file)
@@ -1424,36 +1427,40 @@ public struct Parser {
   /// Parses an expression made of one or more components.
   ///
   ///     compound-expression ::=
-  ///       compound-expression-head
-  ///       compound-expression '.' (unqualified-name-expression | decimal-number)
+  ///       '&'? primary-expression
+  ///       compound-expression '.' unqualified-name-expression
+  ///       compound-expression '.' decimal
+  ///       compound-expression '(' parameter-list? ')'
+  ///       compound-expression '[' parameter-list? ']'
+  ///       compound-expression '<' generic-parameter (',' generic-parameter)* ','? '>'
   ///
   private mutating func parseCompoundExpression(
     in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
-    // Is there a mutation marker?
     let marker = take(.ampersand)
-    if let m = marker, whitespaceBeforeNextToken() {
-      report(separatedUnaryOperator(m.site))
+    var head = try parsePrimaryExpression(in: &file)
+
+    if let m = marker {
+      if tokens.source[m.site.end.index].isWhitespace {
+        report(separatedUnaryOperator(m.site))
+      }
+      head = .init(file.insert(InoutExpression(marker: m, lvalue: head, site: span(from: m))))
     }
 
-    let head = try parsePrimaryExpression(in: &file)
-    return try appendCompounds(to: head, markedForMutationWith: marker, in: &file)
+    return try appendCompounds(to: head, in: &file)
   }
 
   /// Parses the arguments and nominal components that can be affixed to `head`.
   private mutating func appendCompounds(
-    to head: ExpressionIdentity, markedForMutationWith marker: consuming Token?,
+    to head: ExpressionIdentity,
     in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
     var h = head
     while true {
-      // Qualifications and bracketed calls bind more tightly than mutation markers.
       if let n = try appendMemberSelection(to: h, in: &file) {
         h = n
       } else if let n = try appendBracketedArguments(to: h, in: &file) {
         h = n
-      } else if let m = marker.take() {
-        h = .init(file.insert(InoutExpression(marker: m, lvalue: h, site: span(from: m))))
       } else if let n = try appendParenthesizedArguments(to: h, in: &file) {
         h = n
       } else if let n = try appendAngledArguments(to: h, in: &file) {
@@ -1473,7 +1480,7 @@ public struct Parser {
     if take(.dot) == nil { return nil }
 
     if let i = take(.integerLiteral) {
-      let n = try Int(i.text) ?? illegalTupleMemberIndex(i)
+      let n = try tupleMemberIndex(i.text) ?? illegalTupleMemberIndex(i)
       let s = span(from: file[head].site.start)
       let m = file.insert(TupleMember(parent: head, member: .init(n, at: i.site), site: s))
       return .init(m)
@@ -1571,7 +1578,7 @@ public struct Parser {
     case .true, .false:
       return .init(file.insert(BooleanLiteral(site: take()!.site)))
     case .integerLiteral:
-      return .init(file.insert(IntegerLiteral(site: take()!.site)))
+      return try parseNumericLiteral(in: &file)
     case .floatingPointLiteral:
       return .init(file.insert(FloatingPointLiteral(site: take()!.site)))
     case .stringLiteral:
@@ -1599,6 +1606,27 @@ public struct Parser {
     default:
       throw expected("expression")
     }
+  }
+
+  /// Parses an integer or floating-point literal.
+  private mutating func parseNumericLiteral(
+    in file: inout Module.SourceContainer
+  ) throws -> ExpressionIdentity {
+    let whole = try take(.integerLiteral) ?? expected("integer literal")
+
+    if whole.isDecimalIntegerLiteral, next(is: .dot) && !whitespaceBeforeNextToken() {
+      var backup = self
+      _ = take()
+
+      if next(satisfies: \.isFloatingPointFractionalPart) && !whitespaceBeforeNextToken() {
+        _ = take()
+        return .init(file.insert(FloatingPointLiteral(site: span(from: whole))))
+      } else {
+        swap(&self, &backup)
+      }
+    }
+
+    return .init(file.insert(IntegerLiteral(site: whole.site)))
   }
 
   /// Parses the expression of an arrow type.
@@ -1782,16 +1810,16 @@ public struct Parser {
   private mutating func parsePatternMatchCase(
     in file: inout Module.SourceContainer
   ) throws -> PatternMatchCase.ID {
-    let i = try take(.case) ?? expected("'case'")
-    let p = try parsePattern(in: &file)
-    let b = try inBraces { (m0) in
-      try m0.semicolonSeparated(until: .rightBrace) { (m1) in
-        try m1.parseStatement(in: &file)
-      }
-    }
+    let introducer = try take(.case) ?? expected("'case'")
+    let (pattern, _) = try parsePattern(in: &file)
+    let body = try parseConditionalBody(in: &file)
 
     return file.insert(
-      PatternMatchCase(introducer: i, pattern: p, body: b, site: span(from: i)))
+      PatternMatchCase(
+        introducer: introducer,
+        pattern: pattern,
+        body: body,
+        site: span(from: introducer)))
   }
 
   /// Parses a lambda.
@@ -1921,37 +1949,16 @@ public struct Parser {
   ///     tuple-type-expression ::=
   ///       '{' tuple-type-body? '}'
   ///     tuple-type-body ::=
-  ///       expression (',' expression)* tuple-type-tail?
-  ///     tuple-type-tail ::=
-  ///       ',' ('...' expression)?
+  ///       expression (',' expression)* ','?
   ///
   private mutating func parseTupleTypeExpression(
     in file: inout Module.SourceContainer
   ) throws -> TupleTypeExpression.ID {
     let start = nextTokenStart()
-    let (elements, ellipsis) = try inBraces { (me) -> ([ExpressionIdentity], Token?) in
-      try me.parseTupleTypeExpressionBody(in: &file)
+    let xs = try inBraces { (me) in
+      try me.parseExpressionList(until: .rightBrace, in: &file).0
     }
-    return file.insert(
-      TupleTypeExpression(elements: elements, ellipsis: ellipsis, site: span(from: start)))
-  }
-
-  /// Parses the body of a tuple type expression.
-  private mutating func parseTupleTypeExpressionBody(
-    in file: inout Module.SourceContainer
-  ) throws -> ([ExpressionIdentity], Token?) {
-    // Parse the front elements.
-    let (xs, lc) = try commaSeparated(until: Token.oneOf([.rightBrace, .ellipsis])) { (me) in
-      try me.parseExpression(in: &file)
-    }
-
-    // Check for spread operators.
-    if lc != nil, let ellipsis = take(.ellipsis) {
-      let last = try parseExpression(in: &file)
-      return (xs.appending(last), ellipsis)
-    } else {
-      return (xs, nil)
-    }
+    return file.insert(TupleTypeExpression(elements: xs, site: span(from: start)))
   }
 
   /// Parses a tuple literal or a parenthesized expression.
@@ -2086,36 +2093,49 @@ public struct Parser {
 
   /// Parses a pattern.
   ///
-  ///     pattern ::=
-  ///       binding-pattern
-  ///       tuple-pattern
-  ///       expression
-  ///
+  /// The result `(p, e)` if parsing succeeded, where `p` is the identity of a pattern and `e` is
+  /// `true` iff `p` is an arbitrary expression. In that case, `p` matches scrutinees whose values
+  /// are equal the result of its evaluation.
   private mutating func parsePattern(
     in file: inout Module.SourceContainer
-  ) throws -> PatternIdentity {
+  ) throws -> (PatternIdentity, isExpression: Bool) {
     switch peek()?.tag {
     case .inout, .let, .set, .sink:
-      return try .init(parseBindingPattern(in: &file, role: .unconditional))
+      return try (.init(parseBindingPattern(role: .unconditional, in: &file)), false)
     case .name:
-      return try parseNameOrDeconstructingPattern(in: &file)
+      return try parseNameOrExtractingPattern(in: &file)
     case .dot:
       return try parseImplicitlyQualifiedDeconstructingPattern(in: &file)
     case .leftParenthesis:
       return try parseTupleOrParenthesizedPattern(in: &file)
     case .underscore:
-      return try .init(parseWildcardLiteral(in: &file))
+      return try (.init(parseWildcardLiteral(in: &file)), false)
     default:
-      return try .init(parseExpression(in: &file))
+      return try (.init(parseExpression(in: &file)), true)
+    }
+  }
+
+  /// Parses a pattern followed by a token having a tag in `delimiters` or backtracks and parses an
+  /// arbitrary expression.
+  private mutating func parsePattern(
+    delimitedBy delimiters: [Token.Tag], in file: inout Module.SourceContainer
+  ) throws -> (PatternIdentity, isExpression: Bool) {
+    var backup = self
+    let p = try parsePattern(in: &file)
+    if !p.isExpression || next(satisfies: Token.oneOf(delimiters)) {
+      return p
+    } else {
+      swap(&self, &backup)
+      return try (PatternIdentity(parseExpression(in: &file)), true)
     }
   }
 
   /// Parses a binding pattern occurring as `role`.
   private mutating func parseBindingPattern(
-    in file: inout Module.SourceContainer, role: BindingDeclaration.Role
+    role: BindingDeclaration.Role, in file: inout Module.SourceContainer
   ) throws -> BindingPattern.ID {
     let i = try parseBindingIntroducer()
-    let p = try parseBindingSubpattern(in: &file, role: role)
+    let p = try parseBindingSubpattern(role: role, in: &file)
     let a = try parseOptionalTypeAscription(in: &file)
     let s = i.site.extended(upTo: position.index)
     return file.insert(BindingPattern(introducer: i, pattern: p, ascription: a, site: s))
@@ -2149,14 +2169,14 @@ public struct Parser {
 
   /// Parses the subpattern of a binding pattern occurring as `role`.
   private mutating func parseBindingSubpattern(
-    in file: inout Module.SourceContainer, role: BindingDeclaration.Role
+    role: BindingDeclaration.Role, in file: inout Module.SourceContainer
   ) throws -> PatternIdentity {
     if ((role == .given) || (role == .using)), let u = take(.underscore) {
       // Implicits always introduce a binding.
       return .init(file.synthesizeVariableDeclaration(at: u.site))
     } else {
       // Identifiers occurring in binding subpatterns denote variable declarations.
-      return try entering(.bindingSubpattern, { (me) in try me.parsePattern(in: &file) })
+      return try entering(.bindingSubpattern, { (me) in try me.parsePattern(in: &file).0 })
     }
   }
 
@@ -2167,7 +2187,7 @@ public struct Parser {
   ///
   private mutating func parseImplicitlyQualifiedDeconstructingPattern(
     in file: inout Module.SourceContainer
-  ) throws -> PatternIdentity {
+  ) throws -> (PatternIdentity, isExpression: Bool) {
     if let dot = peek(), dot.tag == .dot {
       let q = ExpressionIdentity(file.insert(ImplicitQualification(site: dot.site)))
       return try parseNameOrExtractingPattern(qualifiedBy: q, in: &file)
@@ -2177,46 +2197,69 @@ public struct Parser {
   }
 
   /// Parses a compound name expression or a deconstructing pattern.
-  private mutating func parseNameOrDeconstructingPattern(
+  ///
+  /// The meaning of a simple identifier depends on the context:
+  ///
+  /// * an unparenthesized identifier occurring in a binding pattern is always parsed as a variable
+  ///   introduction (e.g., `x` in `.add(let x, _)`), even if it is part of a sequence that may be
+  ///   recognized as another construct;
+  /// * an unparenthesized identifier immediately followed by a labeled list of patterns is parsed
+  ///   as the extractor of an extracting pattern (e.g., `some` in `.some(_)`) unless all of the
+  ///   patterns in the list are ordinary expressions;
+  ///
+  /// In other cases, an identifier is parsed as an ordinary expression.
+  private mutating func parseNameOrExtractingPattern(
     in file: inout Module.SourceContainer
-  ) throws -> PatternIdentity {
-    // If we're parsing the sub-pattern of a binding pattern, parse unparenthesized names as
-    // variable declarations.
+  ) throws -> (PatternIdentity, isExpression: Bool) {
     if context == .bindingSubpattern {
-      return try .init(parseVariableDeclaration(in: &file))
-    }
-
-    // Otherwise, starts with a name expression and look if it qualifies a deconstructing pattern.
-    else {
+      return try (.init(parseVariableDeclaration(in: &file)), false)
+    } else {
       let q = try ExpressionIdentity(parseUnqualifiedNameExpression(in: &file))
       return try parseNameOrExtractingPattern(qualifiedBy: q, in: &file)
     }
   }
 
   /// Parses a compound expression or an extracting pattern qualified by `q`.
+  ///
+  /// An extractor pattern is composed of a possibly qualified name followed by a comma-separated
+  /// list of labeled patterns in parentheses (e.g., `.add(let x, let y)`).
   private mutating func parseNameOrExtractingPattern(
     qualifiedBy q: ExpressionIdentity, in file: inout Module.SourceContainer
-  ) throws -> PatternIdentity {
-    let start = file[q].site.start
-    var head = q
-
+  ) throws -> (PatternIdentity, isExpression: Bool) {
+    var e = q
     while true {
-      if let n = try appendMemberSelection(to: head, in: &file) {
-        head = n
-      } else if let n = try appendAngledArguments(to: head, in: &file) {
-        head = n
-      } else if next(is: .leftParenthesis) && !whitespaceBeforeNextToken() {
-        // Parse the last component as an unqualified deconstructing pattern.
-        let (e, _) = try inParentheses { (me) in try
-          me.parseLabeledPatternList(until: .rightParenthesis, in: &file)
-        }
-        let s = span(from: start)
-        let n = file.insert(ExtractorPattern(extractor: head, elements: e, site: s))
-        return .init(n)
+      if next(is: .leftParenthesis) && !whitespaceBeforeNextToken() {
+        return try parseExtractingPattern(applying: e, in: &file)
+      } else if let n = try appendMemberSelection(to: e, in: &file) {
+        e = n
+      } else if let n = try appendAngledArguments(to: e, in: &file) {
+        e = n
       } else {
-        // Give up on parsing a pattern and assume we just parsed some qualification.
-        return try .init(appendCompounds(to: head, markedForMutationWith: nil, in: &file))
+        return try (.init(appendCompounds(to: e, in: &file)), true)
       }
+    }
+  }
+
+  /// Parses an extracting pattern qualified applying `e`.
+  private mutating func parseExtractingPattern(
+    applying e: ExpressionIdentity, in file: inout Module.SourceContainer
+  ) throws -> (PatternIdentity, isExpression: Bool) {
+    let (elements, _, allExpressions) = try inParentheses { (me) in try
+      me.parseLabeledPatternList(in: &file)
+    }
+
+    let s = span(from: file[e].site.start)
+
+    // If all elements are expressions, then we parsed a call.
+    if allExpressions {
+      let es = elements.map { (e) in
+        LabeledExpression(label: e.label, value: .init(uncheckedFrom: e.value.erased))
+      }
+      let n = file.insert(Call(callee: e, arguments: es, style: .parenthesized, site: s))
+      return (.init(n), true)
+    } else {
+      let n = file.insert(ExtractorPattern(extractor: e, elements: elements, site: s))
+      return (.init(n), false)
     }
   }
 
@@ -2230,26 +2273,42 @@ public struct Parser {
   ///
   private mutating func parseTupleOrParenthesizedPattern(
     in file: inout Module.SourceContainer
-  ) throws -> PatternIdentity {
+  ) throws -> (PatternIdentity, isExpression: Bool) {
     let start = nextTokenStart()
-    let (elements, lastComma) = try inParentheses { (me) in
-      try me.parsePatternList(until: .rightParenthesis, in: &file)
+    let (elements, lastComma, allExpressions) = try inParentheses { (me) in
+      try me.parsePatternList(in: &file)
     }
 
+    // Did we parse a single parenthesize  one element without any comma?
     if let e = elements.uniqueElement, lastComma == nil {
-      return e
-    } else {
-      return .init(file.insert(TuplePattern(elements: elements, site: span(from: start))))
+      return (e, allExpressions)
+    }
+
+    // If all elements are expressions, then we parsed a tuple literal.
+    else if allExpressions {
+      let es = elements.map({ (e) in ExpressionIdentity.init(uncheckedFrom: e.erased) })
+      return (.init(file.insert(TupleLiteral(elements: es, site: span(from: start)))), true)
+    }
+
+    // Otherwise, we parsed a tuple pattern.
+    else {
+      return (.init(file.insert(TuplePattern(elements: elements, site: span(from: start)))), false)
     }
   }
 
   /// Parses a comma-separated list of labeled expressions.
   private mutating func parsePatternList(
-    until rightDelimiter: Token.Tag, in file: inout Module.SourceContainer
-  ) throws -> ([PatternIdentity], lastComma: Token?) {
-    try commaSeparated(until: Token.hasTag(rightDelimiter)) { (me) in
-      try me.parsePattern(in: &file)
+    in file: inout Module.SourceContainer
+  ) throws -> ([PatternIdentity], lastComma: Token?, allExpressions: Bool) {
+    var allExpressions = true
+    let (es, lc): ([PatternIdentity], Token?)
+
+    (es, lc) = try commaSeparated(until: Token.hasTag(.rightParenthesis)) { (me) in
+      let (p, e) = try me.parsePattern(delimitedBy: [.rightParenthesis, .comma], in: &file)
+      allExpressions = allExpressions && e
+      return p
     }
+    return (es, lc, allExpressions)
   }
 
   /// Parses a parenthesized list of labeled expressions.
@@ -2260,11 +2319,17 @@ public struct Parser {
   ///       (expression-label ':')? pattern
   ///
   private mutating func parseLabeledPatternList(
-    until rightDelimiter: Token.Tag, in file: inout Module.SourceContainer
-  ) throws -> ([LabeledPattern], lastComma: Token?) {
-    try labeledSyntaxList(until: rightDelimiter) { (me) in
-      try me.parsePattern(in: &file)
+    in file: inout Module.SourceContainer
+  ) throws -> ([LabeledPattern], lastComma: Token?, allExpressions: Bool) {
+    var allExpressions = true
+    let (es, lc): ([LabeledPattern], Token?)
+
+    (es, lc) = try labeledSyntaxList(until: .rightParenthesis) { (me) in
+      let (p, e) = try me.parsePattern(delimitedBy: [.rightParenthesis, .comma], in: &file)
+      allExpressions = allExpressions && e
+      return p
     }
+    return (es, lc, allExpressions)
   }
 
   // MARK: Statements
@@ -2287,6 +2352,10 @@ public struct Parser {
     switch head.tag {
     case .underscore:
       return try .init(parseDiscardStatement(in: &file))
+    case .break:
+      return try .init(parseBreakStatement(in: &file))
+    case .continue:
+      return try .init(parseContinueStatement(in: &file))
     case .return:
       return try .init(parseReturnStatement(in: &file))
     case .while:
@@ -2314,6 +2383,22 @@ public struct Parser {
     }
     let v = try parseExpression(in: &file)
     return file.insert(Discard(value: v, site: span(from: i)))
+  }
+
+  /// Parses a break statement.
+  private mutating func parseBreakStatement(
+    in file: inout Module.SourceContainer
+  ) throws -> LoopControl.ID {
+    let t = try take(.break) ?? expected("'break'")
+    return file.insert(LoopControl(action: .break, site: span(from: t)))
+  }
+
+  /// Parses a continue statement.
+  private mutating func parseContinueStatement(
+    in file: inout Module.SourceContainer
+  ) throws -> LoopControl.ID {
+    let t = try take(.continue) ?? expected("'continue'")
+    return file.insert(LoopControl(action: .continue, site: span(from: t)))
   }
 
   /// Parses a return statement.
@@ -2593,8 +2678,14 @@ public struct Parser {
 
   /// Returns the next token without consuming it.
   private mutating func peek() -> Token? {
-    if lookahead == nil { lookahead = tokens.next() }
-    return lookahead
+    // Did we already scan the next token?
+    if let n = lookahead { return n }
+
+    // Is there a next token to scan?
+    else if let n = tokens.next() { return lookahead.wrapIfEmpty(n) }
+
+    // We reached the end of the input.
+    else { return nil }
   }
 
   /// Consumes and returns the next token.
@@ -2762,9 +2853,8 @@ public struct Parser {
     until rightDelimiter: Token.Tag?, _ parse: (inout Self) throws -> T
   ) throws -> [T] {
     var xs: [T] = []
-    while let head = peek() {
-      discard(while: { (t) in t.tag == .semicolon })
-      if head.tag == rightDelimiter { break }
+    while let head = peek(), head.tag != rightDelimiter {
+      if take(.semicolon) != nil { continue }
       do {
         try xs.append(parse(&self))
       } catch let e as ParseError {
@@ -2833,6 +2923,11 @@ public struct Parser {
     .init("unary operator '\(o.text)' cannot be separated from its operand", at: o)
   }
 
+  /// Returns the tuple member index denoted by `s`, or `nil` if `s` is not a valid index.
+  private func tupleMemberIndex(_ s: Substring) -> Int? {
+    s.hasPrefix("-") ? nil : Int(s)
+  }
+
   /// Returns a parse error reporting a failure to parse a tuple member index.
   private func illegalTupleMemberIndex(_ i: Token) -> ParseError {
     .init("cannot parse '\(i.text)' as a tuple member index", at: i.site)
@@ -2896,6 +2991,21 @@ extension Parsed<Name> {
 }
 
 extension Token {
+
+  /// `true` iff `self` is a decimal integer literal.
+  fileprivate var isDecimalIntegerLiteral: Bool {
+    if tag == .integerLiteral {
+      let digits = text.first == "-" ? text.dropFirst() : text
+      return !digits.hasPrefix("0x") && !digits.hasPrefix("0o") && !digits.hasPrefix("0b")
+    } else {
+      return false 
+    }
+  }
+
+  /// `true` iff `self` can serve as the fractional part of a floating-point literal.
+  fileprivate var isFloatingPointFractionalPart: Bool {
+    !text.hasPrefix("-") && (tag == .floatingPointLiteral || isDecimalIntegerLiteral)
+  }
 
   /// Returns a predicate that holds for a token iff that token's tag is in `ks`.
   fileprivate static func oneOf<T: Collection<Token.Tag>>(_ ks: T) -> (Token) -> Bool {

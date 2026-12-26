@@ -1,52 +1,71 @@
+import Archivist
 import FrontEnd
+import Utilities
 
 /// Types that describe the ABI for which we might interpret code.
-protocol TargetABI {
+public protocol TargetABI {
 
-  /// Returns the layout of `t`.
-  func layout(_ t: MachineType) -> TypeLayout.Bytes
+  /// Returns the alignment of `t`, which is 1 for `.i(1)` and `.i(8)`.
+  func alignment(_ t: MachineType) -> Alignment
+
+  /// The number of bits in a pointer type.
+  var bitsInAPointer: UInt8 { get }
+
+  /// The order in which the bytes of values of multi-byte machine types are
+  /// arranged.
+  var byteOrder: Endianness { get }
+
+}
+
+extension TargetABI {
+
+  /// Returns the size, in bytes, of `t` on `self`.
+  public func size(_ t: MachineType) -> Int {
+    switch t {
+    case .i(let w): Int(w.roundingUp(afterDividingBy: 8))
+    case .word: Int(bitsInAPointer) / 8
+    case .float16: 2
+    case .float32: 4
+    case .float64: 8
+    case .float128: 16
+    case .ptr: Int(bitsInAPointer) / 8
+    }
+  }
+
+  /// Returns the size and alignment of `t` instances.
+  public func footprint(_ t: MachineType) -> TypeLayout.StorageRequirements {
+    .init(alignment: alignment(t), size: size(t))
+  }
 
 }
 
 /// An ABI we can use to interpret code when matching some real ABI doesn't matter.
+///
+/// The alignment is the size of `t` rounded up to a power of two, capped at `maxAlignment`. In
+/// particular, `.i(1)` and `.i(8)` have one-byte alignment.
 struct UnrealABI: TargetABI {
 
-  /// An instance.
-  public init() {}
+  /// The byte order used by this ABI.
+  let byteOrder: Endianness
+
+  /// Creates an ABI with the specified byte order.
+  public init(byteOrder: Endianness = .lsbFirst) {
+    self.byteOrder = byteOrder
+  }
 
   /// The size of a word in `bits`
-  private let bitsInAWord = 64
+  private let bitsInAWord: UInt8 = 64
 
-  /// The maximal alignment of a machine type in bytes.
-  private let maxAlignment = 128 / 8
+  /// The maximal alignment of a machine type.
+  private let maxAlignment = Alignment(bytes: 128 / 8)
 
-  /// Returns the layout for a `bitWidth`-bit machine type.
-  ///
-  /// - Precondition: `bitWidth` is a power of 2.
-  private func layout(bitWidth: Int) -> TypeLayout.Bytes {
-    precondition(
-      bitWidth > 0 && bitWidth.nonzeroBitCount == 1,
-      "bit width \(bitWidth) is not a power of 2.")
-    let sizeInBytes = (bitWidth + 7) / 8
-    return .init(
-      alignment: min(sizeInBytes, maxAlignment),
-      size: sizeInBytes)
+  /// Returns the alignment of `t`, which is 1 for `.i(1)` and `.i(8)`.
+  func alignment(_ t: MachineType) -> Alignment {
+    min(Alignment(bytes: UInt(size(t)).roundedUpToPowerOf2), maxAlignment)
   }
 
-  /// Returns the layout of `t`.
-  public func layout(_ t: MachineType) -> TypeLayout.Bytes {
-    let bitWidth =
-      switch t {
-      case .i(let w): Int(w)
-      case .word: bitsInAWord
-      case .float16: 16
-      case .float32: 32
-      case .float64: 64
-      case .float128: 128
-      case .ptr: bitsInAWord
-      }
-    return layout(bitWidth: bitWidth)
-  }
+  /// The number of bits in a pointer type.
+  var bitsInAPointer: UInt8 { bitsInAWord }
 
 }
 

@@ -14,9 +14,6 @@ public struct WitnessExpression: Hashable, Sendable {
     /// A reference to the witness being declared by a conformance.
     case abstract
 
-    /// An instance of a structural conformance synthesized by the compiler.
-    case synthetic
-
     /// An assumed given.
     case assumed(Int)
 
@@ -39,7 +36,7 @@ public struct WitnessExpression: Hashable, Sendable {
     /// substituted with `new`.
     public func substituting(assumed i: Int, with new: Value) -> Self {
       switch self {
-      case .identity, .abstract, .synthetic, .builtin, .reference:
+      case .identity, .abstract, .builtin, .reference:
         return self
       case .assumed(let j):
         return i == j ? new : self
@@ -60,7 +57,7 @@ public struct WitnessExpression: Hashable, Sendable {
       switch self {
       case .identity(let x):
         return .identity(x == m ? n : m)
-      case .abstract, .assumed, .synthetic, .builtin, .reference:
+      case .abstract, .assumed, .builtin, .reference:
         return self
       case .termApplication(let w, let a):
         return .termApplication(w.substituting(m, with: n), a.substituting(m, with: n))
@@ -90,7 +87,7 @@ public struct WitnessExpression: Hashable, Sendable {
     if type[.hasVariable] { return true }
 
     switch value {
-    case .identity, .abstract, .synthetic, .assumed, .builtin, .reference:
+    case .identity, .abstract, .assumed, .builtin, .reference:
       return false
     case .termApplication(let w, let a):
       return w.hasVariable || a.hasVariable
@@ -104,7 +101,7 @@ public struct WitnessExpression: Hashable, Sendable {
   /// A measure of the size of the deduction tree used to produce the witness.
   public var elaborationCost: Int {
     switch value {
-    case .identity, .abstract, .synthetic, .assumed, .builtin, .reference:
+    case .identity, .abstract, .assumed, .builtin, .reference:
       return 1
     case .termApplication(let w, let a):
       return 1 + w.elaborationCost + a.elaborationCost
@@ -112,18 +109,6 @@ public struct WitnessExpression: Hashable, Sendable {
       return 1 + w.elaborationCost
     case .nested(let w):
       return 1 + w.elaborationCost
-    }
-  }
-
-  /// The declaration of the witness evaluated by this expression, if any.
-  public var declaration: DeclarationIdentity? {
-    switch value {
-    case .identity, .abstract, .synthetic, .assumed, .builtin:
-      return nil
-    case .reference(let d):
-      return d
-    case .termApplication(let w, _), .typeApplication(let w, _), .nested(let w):
-      return w.declaration
     }
   }
 
@@ -136,21 +121,6 @@ public struct WitnessExpression: Hashable, Sendable {
   /// substituted with `new`.
   internal func substituting(assumed i: Int, with new: Value) -> Self {
     .init(value: value.substituting(assumed: i, with: new), type: type)
-  }
-
-  /// If `self` is a type application of `e`, returns the its type arguments.
-  internal func typeArguments(appliedTo e: ExtensionDeclaration.ID) -> TypeArguments? {
-    var w = self
-    while true {
-      switch w.value {
-      case .termApplication(let f, _):
-        w = f
-      case .typeApplication(let r, let a) where r.declaration == .init(e):
-        return a
-      default:
-        return nil
-      }
-    }
   }
 
 }
@@ -173,8 +143,6 @@ extension WitnessExpression.Value: Showable {
       return printer.show(e)
     case .abstract:
       return "$<abstract given>"
-    case .synthetic:
-      return "$<synthesized given>"
     case .assumed(let i):
       return "$<assumed given \(i)>"
     case .builtin(let e):

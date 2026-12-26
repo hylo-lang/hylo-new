@@ -36,6 +36,13 @@ public struct SortedDictionary<Key: Comparable, Value> {
     values.reserveCapacity(minimumCapacity)
   }
 
+  /// Exchanges the value the pair at position `p` with `v` and returns that value.
+  @discardableResult
+  public mutating func updateValue(_ v: consuming Value, at p: Int) -> Value {
+    swap(&v, &values[p])
+    return v
+  }
+
   /// Accesses the value associated to `key`, if any.
   ///
   /// Complexity: O(n log n) where n is the number of key/value pairs in `self`.
@@ -145,6 +152,47 @@ public struct SortedDictionary<Key: Comparable, Value> {
     result.keys = .init(sorted: keys)
     result.values = values
     return result
+  }
+
+  /// Removes and returns the key/value pair at the specified position.
+  ///
+  /// - Complexity: O(n) where n is the length of `self`.
+  @discardableResult
+  public mutating func remove(at index: Int) -> (Key, Value) {
+    let k = keys.remove(at: index)
+    let v = values.remove(at: index)
+    return (k, v)
+  }
+
+  /// Removes all key/value pairs satisfying `predicate`.
+  public mutating func removeAll(where predicate: (Key, Value) -> Bool) {
+    var pairsToRemove = RangeSet<Int>()
+    var rangeStart: Int? = nil
+
+    for i in keys.indices {
+      if predicate(keys[i], values[i]) {
+        rangeStart.wrapIfEmpty(i)
+      } else if let start = rangeStart {
+        // Append the range after the predicate no longer matches.
+        pairsToRemove.insert(contentsOf: start ..< i)
+        rangeStart = nil
+      }
+    }
+    // Append the range if it didn't end by the end.
+    if let start = rangeStart {
+      pairsToRemove.insert(contentsOf: start ..< keys.count)
+    }
+
+    keys.removeSubranges(pairsToRemove)
+    values.removeSubranges(pairsToRemove)
+  }
+
+  /// Removes the last `k` key/value pairs.
+  ///
+  /// - Requires: `k >= 0` and `k <= self.count`.
+  public mutating func removeLast(_ k: Int) {
+    keys.removeLast(k)
+    values.removeLast(k)
   }
 
 }

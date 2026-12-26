@@ -1,0 +1,22 @@
+// This test exercises subscript decomposition in the situation where a plateau is formed over a
+// region that does not dominate all the successors of the blocks covered by that plateau. This
+// situation is setup in `main`. The second projections forms a plateau covering the remainder of
+// the loop, but the head of the loop (i.e., the basic block checking the loop condition) is not
+// dominated by the plateau formed by the first projection.
+
+@inline(never)
+fun loop() -> Bool { false }
+
+@inline(never)
+fun use(x: Void) {}
+
+subscript id(x: Void) -> Void { x }
+
+public fun main() {
+  while loop() {
+    let u = id[()]
+    let v = id[()]
+    use(u)
+    use(v)
+  }
+}

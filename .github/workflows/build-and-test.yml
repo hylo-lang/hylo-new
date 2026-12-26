@@ -13,81 +13,72 @@ env:
   ACTIONS_RUNNER_DISABLE_NODE_MAGLEV: 1
 
 jobs:
-  line-length:
-    name: "Line length"
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Check max line length of 100 characters
-        run: "! grep -rnE --include=*.swift --exclude-dir=cmake.* --exclude-dir=.build '.{101,}' ."
-
   test:
     strategy:
       fail-fast: false
       matrix:
-        # Note: all combinations of the following will be run independently
         os: [macos-26, ubuntu-24.04, windows-2025]
-        swift: ["6.3.2"]
         config: [release, debug]
-
         include:
-          # Disable exporting code coverage by default.
-          - export-coverage: false
-
-          # Enable exporting code coverage in a single configuration.
-          - os: "ubuntu-24.04"
+          - config: release
+            llvm-build-type: MinSizeRel
+          - config: debug
+            llvm-build-type: Debug
+          - os: ubuntu-24.04
             config: debug
             export-coverage: true
 
-          - config: release
-            llvm-build-type: MinSizeRel
-
-          - config: debug
-            llvm-build-type: Debug
+    runs-on: ${{ matrix.os }}
+    env:
+      # Swift 6.4 defaults to Swift Build, which picks the newest MSVC toolset on Windows regardless
+      # of the one selected, and lays out products differently.
+      BUILD_FLAGS: --build-system native -c ${{ matrix.config }} -Xswiftc -enable-testing -Xswiftc -DSWIFTY_LLVM_CROSS_COMPILATION_ENABLED ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
 
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - name: Set up Swift ${{ matrix.swift }} on ${{ matrix.os }}
-        uses: SwiftyLab/setup-swift@latest
+      - uses: hylo-lang/setup-swift-and-llvm@5832a8678d9e96e9d7319b5975df68c6edc6df61 # v1.0.1
         with:
-          swift-version: ${{ matrix.swift }}
+          llvm-build-config: ${{ matrix.llvm-build-type }}
 
-      - name: Download Recent Visual Studio and Windows SDK
-        uses: compnerd/gha-setup-vsdevenv@main
-        with:
-          winsdk: "10.0.26100.0"
-          # Note: The GitHub windows-2025 runner has only a very old version of the Windows SDK available by default.
-          #       Swift is said to require version 10.0.22621.0: https://forums.swift.org/t/swiftpm-plugin-doesnt-work-with-the-latest-visual-studio-version/78183/14
-          #       That no longer works, so we had to upgrade to 10.0.26100.0.
-          #       See also: https://github.com/swiftlang/swift/issues/88237
-
-      - name: Verify Swift version
-        run: swift --version && swift --version | grep -q ${{ matrix.swift }}
-        shell: bash
-
-      - name: Set up LLVM
-        uses: hylo-lang/get-llvm@6a49368ad6b8b735b444d4b9840b0bc466e7875a # v0.4.0
-        id: get-llvm
-        with:
-          llvmVersion: "20.1.6"
-          llvmBuildRelease: "20260521-114955"
-          llvmBuildConfig: ${{ matrix.llvm-build-type }}
-          addToPkgConfigPath: true
-          addToPath: true
-
-      - name: Build Swift project
-        run: swift build --build-tests -Xswiftc -enable-testing -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+      - name: Build
+        run: swift build --build-tests --verbose ${{ env.BUILD_FLAGS }}
 
       - name: Run tests
-        run: swift test --skip-build -Xswiftc -enable-testing -c ${{ matrix.config }} --verbose ${{ matrix.export-coverage && '--enable-code-coverage' || '' }}
+        run: swift test --skip-build --verbose ${{ env.BUILD_FLAGS }}
+
+      - name: Set aside the coverage data of the native run
+        if: ${{ matrix.export-coverage }}
+        # 'swift test --enable-code-coverage' wipes the codecov directory before running, so the
+        # cross-compiled run below would otherwise discard this data.
+        run: |
+          BIN_PATH=$(swift build --build-system native --show-bin-path)
+          mv $BIN_PATH/codecov $BIN_PATH/codecov-native
+
+      - name: Cross-compile and run the compiler tests under qemu
+        if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
+        env:
+          HYLO_TEST_TARGET: armv7-unknown-linux-gnueabihf
+          HYLO_TEST_RUNNER: qemu-arm
+          QEMU_LD_PREFIX: /usr/arm-linux-gnueabihf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user gcc-arm-linux-gnueabihf
+          swift test --skip-build ${{ env.BUILD_FLAGS }} --filter 'CompilerTests\.CompilerTests/'
 
       - name: Export code coverage
         if: ${{ matrix.export-coverage }}
-        run: llvm-cov export $(swift build --show-bin-path)/HyloPackageTests.xctest  --format="lcov" --instr-profile $(swift build --show-bin-path)/codecov/default.profdata > info.lcov
+        # The merge picks up the .profraw files written by 'hc' subprocesses spawned from the
+        # end-to-end command-line tests.
+        # '-object' includes the 'hc' binary's coverage mapping in the export.
+        # 'codecov' only exists if the cross-compiled run happened; nullglob drops it otherwise.
+        run: |
+          shopt -s nullglob
+          BIN_PATH=$(swift build --build-system native --show-bin-path)
+          llvm-profdata merge -sparse $BIN_PATH/codecov-native/*.profraw $BIN_PATH/codecov/*.profraw -o $BIN_PATH/merged.profdata
+          llvm-cov export $BIN_PATH/HyloPackageTests.xctest -object $BIN_PATH/hc --format="lcov" --instr-profile $BIN_PATH/merged.profdata > info.lcov
 
       - name: Upload coverage report to Codecov
         if: ${{ matrix.export-coverage }}
@@ -95,4 +86,41 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
-    runs-on: ${{ matrix.os }}
+  test-wasm:
+    name: "Front-end on WebAssembly"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Swifty-LLVM is not built for wasm32 but SwiftPM needs its manifest to resolve ours.
+          submodules: recursive
+
+      - name: Set up Swift 6.4.3
+        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.14.2
+        with:
+          swift-version: "6.4.3"
+
+      - name: Install the Swift SDK for WebAssembly
+        # The URL and checksum are published at https://www.swift.org/install/linux/
+        run: >
+          swift sdk install
+          https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz
+          --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+
+      - name: Set up wasmtime
+        uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613 # v1.1.3
+
+      - name: Build the front-end and smoke test for wasm32 (FoundationEssentials only)
+        # The toolset stops imports from autolinking the rest of Foundation, so that using it is a
+        # link error.
+        run: |
+          FLAGS="--build-system native --swift-sdk swift-6.4.3-RELEASE_wasm --toolset foundation-essentials.toolset.json"
+          swift build $FLAGS --product frontend-smoke-test
+          swift build $FLAGS --target StandardLibrary
+
+      - name: Run the smoke test
+        # The smoke test reads the standard library's sources from the directory it is given, which
+        # is mapped into the wasm guest at the same path.
+        run: |
+          BIN=$(swift build --build-system native --swift-sdk swift-6.4.3-RELEASE_wasm --toolset foundation-essentials.toolset.json --show-bin-path)
+          wasmtime run --dir "$BIN::$BIN" "$BIN/frontend-smoke-test.wasm" "$BIN"/Hylo_StandardLibrary.*

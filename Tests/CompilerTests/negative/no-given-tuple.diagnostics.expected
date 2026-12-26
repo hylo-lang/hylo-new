@@ -1,0 +1,18 @@
+negative/no-given-tuple.hylo:10.7-13: error: no coercion from '<T> T ==> [Void](let Metatype<T>) let -> yield T' to '[Void](let Metatype<Deinitializable<{S, Int}>>) let -> yield Deinitializable<{S, Int}>'
+  _ = summon[Deinitializable<{S, Int}>]
+      ~~~~~~
+negative/no-given-tuple.hylo:10.7-13: note: no given instance of 'Deinitializable<{S, Int}>' in this scope
+  _ = summon[Deinitializable<{S, Int}>]
+      ~~~~~~
+negative/no-given-tuple.hylo:11.7-13: error: no coercion from '<T> T ==> [Void](let Metatype<T>) let -> yield T' to '[Void](let Metatype<Movable<{S, Int}>>) let -> yield Movable<{S, Int}>'
+  _ = summon[Movable<{S, Int}>]
+      ~~~~~~
+negative/no-given-tuple.hylo:11.7-13: note: no given instance of 'Movable<{S, Int}>' in this scope
+  _ = summon[Movable<{S, Int}>]
+      ~~~~~~
+negative/no-given-tuple.hylo:12.7-13: error: no coercion from '<T> T ==> [Void](let Metatype<T>) let -> yield T' to '[Void](let Metatype<Copyable<{S, Int}>>) let -> yield Copyable<{S, Int}>'
+  _ = summon[Copyable<{S, Int}>]
+      ~~~~~~
+negative/no-given-tuple.hylo:12.7-13: note: no given instance of 'Copyable<{S, Int}>' in this scope
+  _ = summon[Copyable<{S, Int}>]
+      ~~~~~~

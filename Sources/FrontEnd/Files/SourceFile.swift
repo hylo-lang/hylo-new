@@ -1,12 +1,12 @@
 import Algorithms
 import Archivist
-import Foundation
+import FoundationShim
 import Utilities
 
 /// A source file.
-/// 
+///
 /// - Invariant: `name` contains an absolute path.
-/// - Note: A local file name doesn't imply that the file actually exists on disk or that we can 
+/// - Note: A local file name doesn't imply that the file actually exists on disk or that we can
 ///   re-read its contents. It might be supplied by the LSP without having the file saved.
 public struct SourceFile: Hashable, Sendable {
 
@@ -173,7 +173,7 @@ public struct SourceFile: Hashable, Sendable {
   public func index(line: Int, extendedGraphemeClusterOffset offset: Int) -> Index {
     guard line >= 0 else { return startIndex }
     guard line < lineCount else { return endIndex }
-    
+
     let lineStart = properties.lineStarts[line]
     return text.index(lineStart, offsetBy: offset, limitedBy: text.endIndex) ?? endIndex
   }
@@ -186,7 +186,7 @@ public struct SourceFile: Hashable, Sendable {
   public func index(line: Int, utf16Offset: Int) -> Index {
     guard line >= 0 else { return startIndex }
     guard line < lineCount else { return endIndex }
-    
+
     let lineStart = properties.lineStarts[line]
     let utf16Line = text[lineStart...].utf16
 
@@ -194,19 +194,22 @@ public struct SourceFile: Hashable, Sendable {
     return e ?? endIndex
   }
 
-  /// Calls `action` on each source file URL in `directory` having the extension `pathExtension`.
+  /// Calls `action` on each source file URL in `directory` having the extension `pathExtension`,
+  /// skipping hidden files and the contents of hidden directories.
   public static func forEachURL(
     in directory: URL, withPathExtension pathExtension: String = "hylo",
     _ action: (URL) throws -> Void
-  ) rethrows {
-    let items = FileManager.default.enumerator(
-      at: directory,
-      includingPropertiesForKeys: [.isRegularFileKey],
-      options: [.skipsHiddenFiles, .skipsPackageDescendants])!
-
-    for case let f as URL in items where f.pathExtension == pathExtension {
-      try action(f)
+  ) throws {
+    for p in try FileManager.default.subpathsOfDirectory(atPath: directory.path)
+    where p.hasSuffix(".\(pathExtension)") && !isHidden(subpath: p) {
+      try action(directory.appendingPathComponent(p))
     }
+  }
+
+  /// Returns `true` iff a component of `p`, a relative path, names a hidden file or directory,
+  /// such as an editor's lock file (`.#main.hylo`) or a resource fork (`._main.hylo`).
+  private static func isHidden(subpath p: String) -> Bool {
+    p.split(whereSeparator: { ($0 == "/") || ($0 == "\\") }).contains(where: { $0.first == "." })
   }
 
   /// Calls `action` on each source file in `directory` having the extension `pathExtension`.

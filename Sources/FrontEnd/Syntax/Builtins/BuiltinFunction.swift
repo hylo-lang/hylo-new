@@ -52,7 +52,39 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// state of `x` before the instruction is applied.
   case assumeInitialized(Bool)
 
+  /// `Builtin.trunc_or_zext_T_U(x: T) -> U`
+  ///
+  /// Returns `x` as an instance of `U`.
+  ///
+  /// This function is essentially an alias for either `trunc`, `zext`, or the identity depending
+  /// on the widths of the source and target during code generation. The result is the application
+  /// of one of the following operations, where `T` and `U` identify integer types (e.g., `i64`):
+  ///
+  /// - truncation if `T` is wider than `U`
+  /// - zero-extension if `T` is narrower than `U`
+  /// - identity if `T` is equal to `U`
+  ///
+  /// - Requires: The value of `x` must be representable as an instance of `U`.
+  case truncateOrZeroExtend(MachineType.ID, MachineType.ID)
+
+  /// `Builtin.trunc_or_sext_T_U(x: T) -> U`
+  ///
+  /// Returns `x` as an instance of `U`.
+  ///
+  /// This function is essentially an alias for either `trunc`, `sext`, or the identity depending
+  /// on the widths of the source and target during code generation. The result is the application
+  /// of one of the following operations, where `T` and `U` identify integer types (e.g., `i64`):
+  ///
+  /// - truncation if `T` is wider than `U`
+  /// - sign-extension if `T` is narrower than `U`
+  /// - identity if `T` is equal to `U`
+  ///
+  /// - Requires: The value of `x` must be representable as an instance of `U`.
+  case truncateOrSignExtend(MachineType.ID, MachineType.ID)
+
   // MARK: Functions with a counterpart LLVM instruction.
+
+  case alloca(MachineType.ID)
 
   case add(OverflowBehavior, MachineType.ID)
 
@@ -60,19 +92,19 @@ public enum BuiltinFunction: Hashable, Sendable {
 
   case mul(OverflowBehavior, MachineType.ID)
 
-  //  case shl(OverflowBehavior, MachineType.ID)
-
   case udiv(exact: Bool, MachineType.ID)
 
   case sdiv(exact: Bool, MachineType.ID)
 
-  case lshr(MachineType.ID)
-
-  //  case ashr(exact: Bool, MachineType.ID)
-
   case urem(MachineType.ID)
 
   case srem(MachineType.ID)
+
+  case shl(MachineType.ID)
+
+  case ashr(MachineType.ID)
+
+  case lshr(MachineType.ID)
 
   case and(MachineType.ID)
 
@@ -110,9 +142,9 @@ public enum BuiltinFunction: Hashable, Sendable {
 
   case sitofp(MachineType.ID, MachineType.ID)
 
-  case inttoptr(MachineType.ID)
+  case inttoptr
 
-  case ptrtoint(MachineType.ID)
+  case ptrtoint
 
   /// In LLVM: `fadd`.
   case fadd(MathFlags, MachineType.ID)
@@ -144,16 +176,22 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// In LLVM: `fptosi`.
   case fptosi(MachineType.ID, MachineType.ID)
 
-  //  case ctpop(MachineType.ID)
-  //
-  //  case ctlz(MachineType.ID)
-  //
-  //  case cttz(MachineType.ID)
+  case ctpop(MachineType.ID)
+
+  case ctlz(MachineType.ID)
+
+  case cttz(MachineType.ID)
 
   case zeroinitializer(MachineType.ID)
 
-  /// In LLVM: `getelementptr inbounds` on a base of type `i8`.
-  case advancedByBytes(byteOffset: MachineType.ID)
+  /// In LLVM: `getelementptr` on a base of type `i8`, with the `inbounds` attribute iff `inBounds`
+  /// is `true`.
+  ///
+  /// The offset is added with wrapping two's-complement arithmetic, but accessing memory through
+  /// the result is undefined unless it points into the allocation of the base. Moreover, if
+  /// `inBounds` is `true`, the result is a poison value unless it points within, or just past the
+  /// end of, that allocation.
+  case advancedByBytes(byteOffset: MachineType.ID, inBounds: Bool)
 
   //  case atomic_store_relaxed(MachineType.ID)
   //
@@ -399,6 +437,7 @@ extension BuiltinFunction {
 
   /// Returns the type of the function, using `s` to create unique type identities.
   public func type(uniquingTypesWith s: inout TypeStore) -> AnyTypeIdentity {
+    let word = s.demand(MachineType.word)
     let ptr = s.demand(MachineType.ptr)
     let i1 = s.demand(MachineType.i(1))
 
@@ -408,39 +447,40 @@ extension BuiltinFunction {
 
     case .addressOf:
       let t0 = s.demand(GenericParameter.nth(0, .proper))
-      let t1 = s.demand(MachineType.ptr).erased
-      let a = Arrow(inputs: [.init(label: "of", access: .let, type: t0.erased)], output: t1)
-
-      let t2 = s.demand(a).erased
+      let t1 = Arrow(
+        inputs: [.init(label: "of", access: .let, type: t0.erased)], output: ptr.erased)
+      let t2 = s.demand(t1).erased
       let t3 = s.demand(UniversalType(parameters: [t0], head: t2))
       return t3.erased
 
     case .assumeInitialized:
       let t0 = s.demand(GenericParameter.nth(0, .proper))
-      let a = Arrow(inputs: [.init(label: nil, access: .auto, type: t0.erased)], output: .void)
-      let t1 = s.demand(a).erased
-      let t2 = s.demand(UniversalType(parameters: [t0], head: t1))
-      return t2.erased
+      let t1 = Arrow(inputs: [.init(label: nil, access: .auto, type: t0.erased)], output: .void)
+      let t2 = s.demand(t1).erased
+      let t3 = s.demand(UniversalType(parameters: [t0], head: t2))
+      return t3.erased
 
+    case .alloca:
+      return s.demand(Arrow(word, to: ptr)).erased
     case .add(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .sub(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .mul(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
-    //    case .shl(_, let t):
-    //      return .init(^t, ^t, to: ^t)
     case .udiv(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .sdiv(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
-    case .lshr(let t):
-      return s.demand(Arrow(t, t, to: t)).erased
-    //    case .ashr(_, let t):
-    //      return .init(^t, ^t, to: ^t)
     case .urem(let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .srem(let t):
+      return s.demand(Arrow(t, t, to: t)).erased
+    case .shl(let t):
+      return s.demand(Arrow(t, t, to: t)).erased
+    case .ashr(let t):
+      return s.demand(Arrow(t, t, to: t)).erased
+    case .lshr(let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .and(let t):
       return s.demand(Arrow(t, t, to: t)).erased
@@ -449,26 +489,30 @@ extension BuiltinFunction {
     case .xor(let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .signedAdditionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedAdditionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .signedSubtractionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedSubtractionWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .signedMultiplicationWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .unsignedMultiplicationWithOverflow(let t):
-      let u = s.tuple(of: [t.erased, i1.erased])
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
       return s.demand(Arrow(t, t, to: u)).erased
     case .icmp(_, let t):
       return s.demand(Arrow(t, t, to: i1)).erased
     case .trunc(let f, let d):
+      return s.demand(Arrow(f, to: d)).erased
+    case .truncateOrSignExtend(let f, let d):
+      return s.demand(Arrow(f, to: d)).erased
+    case .truncateOrZeroExtend(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
     case .zext(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
@@ -478,10 +522,10 @@ extension BuiltinFunction {
       return s.demand(Arrow(f, to: d)).erased
     case .sitofp(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
-    case .inttoptr(let t):
-      return s.demand(Arrow(t, to: ptr)).erased
-    case .ptrtoint(let t):
-      return s.demand(Arrow(ptr, to: t)).erased
+    case .inttoptr:
+      return s.demand(Arrow(word, to: ptr)).erased
+    case .ptrtoint:
+      return s.demand(Arrow(ptr, to: word)).erased
     case .fadd(_, let t):
       return s.demand(Arrow(t, t, to: t)).erased
     case .fsub(_, let t):
@@ -502,17 +546,16 @@ extension BuiltinFunction {
       return s.demand(Arrow(f, to: d)).erased
     case .fptosi(let f, let d):
       return s.demand(Arrow(f, to: d)).erased
-    //    case .ctpop(let t):
-    //      return .init(^t, to: ^t)
-    //    case .ctlz(let t):
-    //      return .init(^t, to: ^t)
-    //    case .cttz(let t):
-    //      return .init(^t, to: ^t)
+    case .ctpop(let t):
+      return s.demand(Arrow(t, to: t)).erased
+    case .ctlz(let t):
+      return s.demand(Arrow(t, to: t)).erased
+    case .cttz(let t):
+      return s.demand(Arrow(t, to: t)).erased
     case .zeroinitializer(let t):
       return s.demand(Arrow(inputs: [], output: t.erased)).erased
-    case .advancedByBytes(let byteOffset):
-      let p = s.demand(MachineType.ptr)
-      return s.demand(Arrow(p, byteOffset, to: p)).erased
+    case .advancedByBytes(let byteOffset, _):
+      return s.demand(Arrow(ptr, byteOffset, to: ptr)).erased
     //    case .atomic_store_relaxed(let t):
     //      return .init(.builtin(.ptr), ^t, to: .void)
     //    case .atomic_store_release(let t):
@@ -767,32 +810,34 @@ extension BuiltinFunction: Showable {
       return "address"
     case .assumeInitialized(let b):
       return "assume_\(b ? "" : "un")initialized"
+    case .alloca(let t):
+      return printer.format("alloca_%T", [t.erased])
+    case .add(let p, let t) where p == .ignore:
+      return printer.format("add_%T", [t.erased])
     case .add(let p, let t):
-      return (p != .ignore)
-        ? printer.format("add_%S_%T", [p, t.erased])
-        : printer.format("add_%T", [t.erased])
+      return printer.format("add_\(p)_%T", [t.erased])
+    case .sub(let p, let t) where p == .ignore:
+      return printer.format("sub_%T", [t.erased])
     case .sub(let p, let t):
-      return (p != .ignore)
-        ? printer.format("sub_%S_%T", [p, t.erased])
-        : printer.format("sub_%T", [t.erased])
+      return printer.format("sub_\(p)_%T", [t.erased])
+    case .mul(let p, let t) where p == .ignore:
+      return printer.format("mul_%T", [t.erased])
     case .mul(let p, let t):
-      return (p != .ignore)
-        ? printer.format("mul_%S_%T", [p, t.erased])
-        : printer.format("mul_%T", [t.erased])
-    //    case .shl(let p, let t):
-    //      return (p != .ignore) ? "shl_\(p)_\(t)" : "shl_\(t)"
+      return printer.format("mul_\(p)_%T", [t.erased])
     case .udiv(let e, let t):
       return printer.format(e ? "udiv_exact_%T" : "udiv_%T", [t.erased])
     case .sdiv(let e, let t):
       return printer.format(e ? "sdiv_exact_%T" : "sdiv_%T", [t.erased])
-    case .lshr(let t):
-      return printer.format("lshr_%T", [t.erased])
-    //    case .ashr(let e, let t):
-    //      return e ? "ashr_exact_\(t)" : "ashr_\(t)"
     case .urem(let t):
       return printer.format("urem_%T", [t.erased])
     case .srem(let t):
       return printer.format("srem_%T", [t.erased])
+    case .shl(let t):
+      return printer.format("shl_%T", [t.erased])
+    case .ashr(let t):
+      return printer.format("ashr_%T", [t.erased])
+    case .lshr(let t):
+      return printer.format("lshr_%T", [t.erased])
     case .and(let t):
       return printer.format("and_%T", [t.erased])
     case .or(let t):
@@ -812,9 +857,13 @@ extension BuiltinFunction: Showable {
     case .unsignedMultiplicationWithOverflow(let t):
       return printer.format("umul_with_overflow_%T", [t.erased])
     case .icmp(let p, let t):
-      return printer.format("icmp_%S_%T", [p, t.erased])
+      return printer.format("icmp_\(p)_%T", [t.erased])
     case .trunc(let l, let r):
       return printer.format("trunc_%T_%T", [l.erased, r.erased])
+    case .truncateOrZeroExtend(let l, let r):
+      return printer.format("trunc_or_zext_%T_%T", [l.erased, r.erased])
+    case .truncateOrSignExtend(let l, let r):
+      return printer.format("trunc_or_sext_%T_%T", [l.erased, r.erased])
     case .zext(let l, let r):
       return printer.format("zext_%T_%T", [l.erased, r.erased])
     case .sext(let l, let r):
@@ -823,40 +872,52 @@ extension BuiltinFunction: Showable {
       return printer.format("uitofp_%T_%T", [l.erased, r.erased])
     case .sitofp(let l, let r):
       return printer.format("sitofp_%T_%T", [l.erased, r.erased])
-    case .inttoptr(let t):
-      return printer.format("inttoptr_%T", [t.erased])
-    case .ptrtoint(let t):
-      return printer.format("ptrtoint_%T", [t.erased])
+    case .inttoptr:
+      return "inttoptr"
+    case .ptrtoint:
+      return "ptrtoint"
+    case .fadd(let f, let t) where f.isEmpty:
+      return printer.format("fadd_%T", [t.erased])
     case .fadd(let f, let t):
-      return f.isEmpty ? "fadd_\(t)" : "fadd_\(f)_\(t)"
+      return printer.format("fadd_\(f)_%T", [t.erased])
+    case .fsub(let f, let t) where f.isEmpty:
+      return printer.format("fsub_%T", [t.erased])
     case .fsub(let f, let t):
-      return f.isEmpty ? "fsub_\(t)" : "fsub_\(f)_\(t)"
+      return printer.format("fsub_\(f)_%T", [t.erased])
+    case .fmul(let f, let t) where f.isEmpty:
+      return printer.format("fmul_%T", [t.erased])
     case .fmul(let f, let t):
-      return f.isEmpty ? "fmul_\(t)" : "fmul_\(f)_\(t)"
+      return printer.format("fmul_\(f)_%T", [t.erased])
+    case .fdiv(let f, let t) where f.isEmpty:
+      return printer.format("fdiv_%T", [t.erased])
     case .fdiv(let f, let t):
-      return f.isEmpty ? "fdiv_\(t)" : "fdiv_\(f)_\(t)"
+      return printer.format("fdiv_\(f)_%T", [t.erased])
+    case .frem(let f, let t) where f.isEmpty:
+      return printer.format("frem_%T", [t.erased])
     case .frem(let f, let t):
-      return f.isEmpty ? "frem_\(t)" : "frem_\(f)_\(t)"
+      return printer.format("frem_\(f)_%T", [t.erased])
+    case .fcmp(let f, let p, let t) where f.isEmpty:
+      return printer.format("fcmp_\(p)_%T", [t.erased])
     case .fcmp(let f, let p, let t):
-      return f.isEmpty ? "fcmp_\(p)_\(t)" : "fcmp_\(f)_\(p)_\(t)"
+      return printer.format("fcmp_\(f)_\(p)_%T", [t.erased])
     case .fptrunc(let l, let r):
-      return "fptrunc_\(l)_\(r)"
+      return printer.format("fptrunc_%T_%T", [l.erased, r.erased])
     case .fpext(let l, let r):
-      return "fpext_\(l)_\(r)"
+      return printer.format("fpext_%T_%T", [l.erased, r.erased])
     case .fptoui(let l, let r):
-      return "fptoui_\(l)_\(r)"
+      return printer.format("fptoui_%T_%T", [l.erased, r.erased])
     case .fptosi(let l, let r):
-      return "fptosi_\(l)_\(r)"
-    //    case .ctpop(let t):
-    //      return "ctpop_\(t)"
-    //    case .ctlz(let t):
-    //      return "ctlz_\(t)"
-    //    case .cttz(let t):
-    //      return "cttz_\(t)"
+      return printer.format("fptosi_%T_%T", [l.erased, r.erased])
+    case .ctpop(let t):
+      return printer.format("ctpop_%T", [t.erased])
+    case .ctlz(let t):
+      return printer.format("ctlz_%T", [t.erased])
+    case .cttz(let t):
+      return printer.format("cttz_%T", [t.erased])
     case .zeroinitializer(let t):
       return printer.format("zeroinitializer_%T", [t.erased])
-    case .advancedByBytes(let t):
-      return printer.format("advanced_by_bytes_%T", [t.erased])
+    case .advancedByBytes(let t, let inBounds):
+      return printer.format("advanced_by_bytes_\(inBounds ? "inbounds_" : "")%T", [t.erased])
     //    case .atomic_store_relaxed(let t):
     //      return "atomic_store_relaxed_\(t)"
     //    case .atomic_store_release(let t):
@@ -1118,12 +1179,15 @@ extension BuiltinFunction {
       if !tokens.isEmpty { return nil }
       self = .addressOf
     case "advanced":
-      guard let (_, t) = advancedByBytesTail(&tokens) else { return nil }
-      self = .advancedByBytes(byteOffset: s.demand(t))
+      guard let ((_, b), t) = advancedByBytesTail(&tokens) else { return nil }
+      self = .advancedByBytes(byteOffset: s.demand(t), inBounds: b != nil)
     case "assume" where tokens.first == "initialized":
       self = .assumeInitialized(true)
     case "assume" where tokens.first == "uninitialized":
       self = .assumeInitialized(false)
+    case "alloca":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .alloca(s.demand(t))
     case "add":
       guard let (p, t) = integerArithmeticTail(&tokens) else { return nil }
       self = .add(p, s.demand(t))
@@ -1133,25 +1197,12 @@ extension BuiltinFunction {
     case "mul":
       guard let (p, t) = integerArithmeticTail(&tokens) else { return nil }
       self = .mul(p, s.demand(t))
-
-    //    case "shl":
-    //      guard let (p, t) = integerArithmeticTail(&tokens) else { return nil }
-    //      self = .shl(p, t)
-
     case "udiv":
       guard let (p, t) = (maybe("exact") + machineType)(&tokens) else { return nil }
       self = .udiv(exact: p != nil, s.demand(t))
     case "sdiv":
       guard let (p, t) = (maybe("exact") + machineType)(&tokens) else { return nil }
       self = .sdiv(exact: p != nil, s.demand(t))
-    case "lshr":
-      guard let t = machineType(&tokens) else { return nil }
-      self = .lshr(s.demand(t))
-
-    //    case "ashr":
-    //      guard let (p, t) = (maybe("exact") + machineType)(&tokens) else { return nil }
-    //      self = .ashr(exact: p != nil, t)
-
     case "urem":
       guard let t = machineType(&tokens) else { return nil }
       self = .urem(s.demand(t))
@@ -1159,6 +1210,15 @@ extension BuiltinFunction {
       guard let t = machineType(&tokens) else { return nil }
       self = .srem(s.demand(t))
 
+    case "shl":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .shl(s.demand(t))
+    case "ashr":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .ashr(s.demand(t))
+    case "lshr":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .lshr(s.demand(t))
     case "and":
       guard let t = machineType(&tokens) else { return nil }
       self = .and(s.demand(t))
@@ -1168,6 +1228,7 @@ extension BuiltinFunction {
     case "xor":
       guard let t = machineType(&tokens) else { return nil }
       self = .xor(s.demand(t))
+
     case "sadd":
       guard let t = integerArithmeticWithOverflowTail(&tokens) else { return nil }
       self = .signedAdditionWithOverflow(s.demand(t))
@@ -1191,8 +1252,15 @@ extension BuiltinFunction {
       self = .icmp(p, s.demand(t))
 
     case "trunc":
-      guard let (f, d) = (machineType + machineType)(&tokens) else { return nil }
-      self = .trunc(s.demand(f), s.demand(d))
+      guard let (o, f, d) = integerTruncationTail(&tokens) else { return nil }
+      switch o {
+      case .truncate:
+        self = .trunc(s.demand(f), s.demand(d))
+      case .truncateOrZeroExtend:
+        self = .truncateOrZeroExtend(s.demand(f), s.demand(d))
+      case .truncateOrSignExtend:
+        self = .truncateOrSignExtend(s.demand(f), s.demand(d))
+      }
 
     case "zext":
       guard let (f, d) = (machineType + machineType)(&tokens) else { return nil }
@@ -1211,11 +1279,10 @@ extension BuiltinFunction {
       self = .sitofp(s.demand(f), s.demand(d))
 
     case "inttoptr":
-      guard let t = machineType(&tokens) else { return nil }
-      self = .inttoptr(s.demand(t))
+      self = .inttoptr
+
     case "ptrtoint":
-      guard let t = machineType(&tokens) else { return nil }
-      self = .ptrtoint(s.demand(t))
+      self = .ptrtoint
 
     case "fadd":
       guard let (p, t) = floatingPointArithmeticTail(&tokens) else { return nil }
@@ -1257,23 +1324,22 @@ extension BuiltinFunction {
       guard let (f, d) = (machineType + machineType)(&tokens) else { return nil }
       self = .fptosi(s.demand(f), s.demand(d))
 
-    //
-    //    case "ctpop":
-    //      guard let t = machineType(&tokens) else { return nil }
-    //      self = .ctpop(t)
-    //
-    //    case "ctlz":
-    //      guard let t = machineType(&tokens) else { return nil }
-    //      self = .ctlz(t)
-    //
-    //    case "cttz":
-    //      guard let t = machineType(&tokens) else { return nil }
-    //      self = .cttz(t)
+    case "ctpop":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .ctpop(s.demand(t))
+
+    case "ctlz":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .ctlz(s.demand(t))
+
+    case "cttz":
+      guard let t = machineType(&tokens) else { return nil }
+      self = .cttz(s.demand(t))
 
     case "zeroinitializer":
       guard let t = machineType(&tokens) else { return nil }
       self = .zeroinitializer(s.demand(t))
-    //
+
     //    case "atomic":
     //      if let t = tokens.first, t.contains("fence") {
     //        self.init(fence: n)
@@ -1549,6 +1615,20 @@ extension BuiltinFunction {
 
 }
 
+/// The semantics of an integer conversion.
+private enum IntegerConversion {
+
+  /// Truncation.
+  case truncate
+
+  /// Truncation or zero-extension.
+  case truncateOrZeroExtend
+
+  /// Truncation of sign-extension.
+  case truncateOrSignExtend
+
+}
+
 /// A function that parses an instance of `T` by consuming a prefix of tokens from `stream`, or
 /// returns `nil` if such instance cannot be parsed.
 ///
@@ -1630,9 +1710,30 @@ private func integerArithmeticWithOverflowTail(
   return p(&stream).map(\.1)
 }
 
+/// Parses the parameters and type of an integer truncation instruction.
+private func integerTruncationTail(
+  _ stream: inout ArraySlice<Substring>
+) -> (IntegerConversion, MachineType, MachineType)? {
+  var conversion = IntegerConversion.truncate
+  if stream.first == "or" {
+    stream.removeFirst()
+    switch stream.popFirst() {
+    case "zext":
+      conversion = .truncateOrZeroExtend
+    case "sext":
+      conversion = .truncateOrSignExtend
+    default:
+      return nil
+    }
+  }
+
+  let tail = machineType + machineType
+  return tail(&stream).map({ (t, u) in (conversion, t, u) })
+}
+
 /// Parses the parameters and type of `advanced_by_bytes`.
 private let advancedByBytesTail =
-  exactly("by") + exactly("bytes") + machineType
+  exactly("by") + exactly("bytes") + maybe("inbounds") + machineType
 
 /// Parses the parameters and type of an integer arithmetic instruction.
 private let integerArithmeticTail =

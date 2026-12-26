@@ -76,7 +76,7 @@ extension Program {
   func scoped() async -> Self {
     var q = self
     for m in moduleIdentities {
-      await q.assignScopes(m)
+      q.assignScopes(m)
     }
     return q
   }

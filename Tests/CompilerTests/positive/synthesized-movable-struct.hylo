@@ -1,0 +1,73 @@
+@inline(never)
+fun move<T is Movable>(k: sink T) -> T { k }
+
+// Large struct (passed by reference), trivially movable.
+struct Large is Deinitializable & Movable {
+  var x: Int
+  var y: Int
+  memberwise init
+}
+
+fun test_large() {
+  sink let a = Large(x: 1, y: 2)
+  let b = move(a)
+  precondition(b.x == 1)
+  precondition(b.y == 2)
+}
+
+// Small struct (passed in register), trivially movable.
+struct Small is Deinitializable & Movable {
+  var x: Int16
+  var y: Int16
+  memberwise init
+}
+
+fun test_small() {
+  sink let a = Small(x: 1 as Int16, y: 2 as Int16)
+  let b = move(a)
+  precondition(b.x == 1 as Int16)
+  precondition(b.y == 2 as Int16)
+}
+
+// Empty struct, trivially movable.
+struct Empty is Deinitializable & Movable {
+  memberwise init
+}
+
+fun test_empty() {
+  sink let a = Empty()
+  _ = move(a)
+}
+
+// Struct with non-trivial move (because `Thing` has a custom implementation).
+struct NonTrivial is Deinitializable & Movable {
+  var x: Thing
+  var y: Int16
+  memberwise init
+}
+
+struct Thing is Deinitializable {
+  var z: Int
+  memberwise init
+}
+
+given thing_movable: Thing is Movable {
+  fun take_value(from other: sink Self) auto {
+    set   { &self.z = other.z }
+    inout { &self.z = other.z }
+  }
+}
+
+fun test_non_trivial() {
+  sink let a = NonTrivial(x: Thing(z: 1), y: 2 as Int16)
+  let b = move(a)
+  precondition(b.x.z == 1)
+  precondition(b.y == 2 as Int16)
+}
+
+public fun main() {
+  test_large()
+  test_small()
+  test_empty()
+  test_non_trivial()
+}

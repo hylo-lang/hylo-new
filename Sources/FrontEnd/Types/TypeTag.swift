@@ -35,7 +35,6 @@ public struct TypeTag: Sendable {
     ErrorType.self,
     GenericParameter.self,
     Implication.self,
-    LiteralType.self,
     MachineType.self,
     Metakind.self,
     Metatype.self,
@@ -48,7 +47,6 @@ public struct TypeTag: Sendable {
     TypeAlias.self,
     TypeApplication.self,
     TypeVariable.self,
-    TypeWitness.self,
     UniversalType.self,
   ]
 

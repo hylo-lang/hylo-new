@@ -8,7 +8,7 @@ struct Memory {
   public var program: Program
 
   /// The type layouts computed so far.
-  internal var typeLayouts: TypeLayoutCache
+  internal var typeLayouts: LayoutComputer
 
   /// The ID of the next block to be allocated.
   private var nextAllocation = 0
@@ -23,7 +23,7 @@ struct Memory {
   }
 
   /// An incorrect use of memory.
-  public enum Error: Swift.Error, Regular {
+  public enum Error: Swift.Error, Hashable, Sendable {
     case alignment(Address, for: TypeLayout)
     case bounds(Address, for: TypeLayout, allocationSize: Int)
     case deallocationNotAtStartOfAllocation(Address)
@@ -57,7 +57,7 @@ struct Memory {
 
     /// A region within an `Allocation`, identified by a starting offset
     /// and the type layout associated with that location.
-    public struct TypedRegion: Regular {
+    public struct TypedRegion: Hashable, Sendable {
 
       /// Where the region begins relative to an `Allocation`'s `baseOffset`.
       let offset: Offset
@@ -68,25 +68,25 @@ struct Memory {
     }
 
     /// Creates an instance having `n` bytes with alignment `m` and the given `id`.
-    private init(_ n: Int, bytesWithAlignment m: Int, id: ID) {
+    private init(_ n: Int, bytesWithAlignment m: Alignment, id: ID) {
       precondition(n >= 0)
-      precondition(m > 0)
 
-      storage = Storage(repeating: 0, count: n)
-      // If we didn't get suitably-aligned storage, allocate enough to
-      // ensure we can find a suitably-aligned region of the right
-      // size.
-      if storage.withUnsafeBytes({ UInt(bitPattern: $0.baseAddress) % UInt(m) != 0 }) {
-        storage = Storage(repeating: 0, count: n + m - 1)
-      }
-      baseOffset = storage.withUnsafeBytes { $0.firstOffsetAligned(to: m) }
+      let (s, o) = Storage.aligned(repeating: 0, count: n, alignment: m)
+      storage = s
+      baseOffset = o
       size = n
       self.id = id
     }
 
     /// An allocation for `n` contiguous `t`s with the given `id`.
     public init(_ t: TypeLayout, count n: Int, id: ID) {
-      self.init(t.size * n, bytesWithAlignment: t.alignment, id: id)
+      precondition(n >= 0)
+      if n != 0 {
+        let paddingAtEnd = t.stride - t.size
+        self.init(t.stride * n - paddingAtEnd, bytesWithAlignment: t.alignment, id: id)
+      } else {
+        self.init(0, bytesWithAlignment: .bytes(1), id: id)
+      }
     }
 
     /// The address of the `o`th byte.
@@ -110,7 +110,7 @@ struct Memory {
       to _: T.Type, at a: Offset, _ body: (UnsafeMutablePointer<T>) -> R
     ) -> R {
       precondition(a + MemoryLayout<T>.size <= size)
-      precondition(offset(a, hasAlignment: MemoryLayout<T>.alignment))
+      precondition(offset(a, hasAlignment: Alignment(bytes: MemoryLayout<T>.alignment)))
       return storage.withUnsafeMutableBytes { p in
         body((p.baseAddress! + baseOffset + a).assumingMemoryBound(to: T.self))
       }
@@ -143,16 +143,16 @@ struct Memory {
       }
     }
 
-    /// Returns `true` iff `o` is aligned to an `n` byte boundary.
-    public func offset(_ o: Offset, hasAlignment n: Int) -> Bool {
+    /// Returns `true` iff the address at offset `o` is `n`-byte aligned.
+    public func offset(_ o: Offset, hasAlignment n: Alignment) -> Bool {
       storage.withUnsafeBytes {
-        UInt(bitPattern: $0.baseAddress! + baseOffset + o) % UInt(n) == 0
+        UInt(bitPattern: $0.baseAddress! + baseOffset + o).isMultiple(of: n)
       }
     }
   }
 
   /// A memory location.
-  public struct Address: Regular, CustomStringConvertible {
+  public struct Address: Hashable, Sendable, CustomStringConvertible {
 
     /// The containing allocation.
     public let allocation: Allocation.ID
@@ -162,10 +162,24 @@ struct Memory {
 
     public var description: String { "@\(allocation):0x\(String(offset, radix: 16))" }
 
+    /// Returns a `TypedAddress` referring to the same location as `self`, viewed
+    /// as the address of a value of type `t`.
+    public func asTypedAddress(_ t: MonomorphicTypeIdentity) -> TypedAddress {
+      .init(allocation: self.allocation, offset: self.offset, type: t)
+    }
+
+    /// Returns a `TypedAddress` referring to the same location as `self`, viewed
+    /// as the address of a value of type `t`.
+    ///
+    /// - Precondition: `t` is a monomorphic type.
+    public func asTypedAddress(_ t: AnyTypeIdentity) -> TypedAddress {
+      asTypedAddress(.init(t))
+    }
+
   }
 
   /// A typed location in memory.
-  public struct TypedAddress: Regular, CustomStringConvertible {
+  public struct TypedAddress: Hashable, Sendable, CustomStringConvertible {
 
     /// The containing allocation.
     public let allocation: Allocation.ID
@@ -182,6 +196,7 @@ struct Memory {
 
   /// Allocates `n` contiguous instances of `t` and returns the`Address` of the first instance.
   public mutating func allocate(_ t: MonomorphicTypeIdentity, count n: Int = 1) -> Address {
+    precondition(n >= 0)
     let a = nextAllocation
     nextAllocation += 1
     allocation[a] = Allocation(typeLayouts.layout(t, in: &program), count: n, id: a)
@@ -199,8 +214,8 @@ struct Memory {
     }
   }
 
-  /// Returns true if `a` is aligned to an `n` byte boundary.
-  public func address(_ a: Address, hasAlignment n: Int) -> Bool {
+  /// Returns true if `a` is `n`-byte aligned.
+  public func address(_ a: Address, hasAlignment n: Alignment) -> Bool {
     allocation[a.allocation]!.offset(a.offset, hasAlignment: n)
   }
 
@@ -213,6 +228,33 @@ struct Memory {
       yield &allocation[i]!
     }
   }
+
+  /// Returns the result of calling `body` on the bytes in `p`.
+  ///
+  /// - Precondition: `p.type` has layout `l`.
+  private func withUnsafeBytes<R>(
+    _ p: TypedAddress, havingLayout l: TypeLayout, _ body: (UnsafeRawBufferPointer) -> R
+  ) -> R {
+    let o = self[p.allocation].baseOffset
+    return self[p.allocation].storage.withUnsafeBytes {
+      let s = $0.baseAddress!.advanced(by: o + p.offset)
+      return body(UnsafeRawBufferPointer(start: s, count: l.size))
+    }
+  }
+
+  /// Returns the result of calling `body` on the bytes in `p`.
+  ///
+  /// - Precondition: `p.type` has layout `l`.
+  private mutating func withUnsafeMutableBytes<R>(
+    _ p: TypedAddress, havingLayout l: TypeLayout, _ body: (UnsafeMutableRawBufferPointer) -> R
+  ) -> R {
+    let o = self[p.allocation].baseOffset
+    return self[p.allocation].storage.withUnsafeMutableBytes {
+      let s = $0.baseAddress!.advanced(by: o + p.offset)
+      return body(UnsafeMutableRawBufferPointer(start: s, count: l.size))
+    }
+  }
+
 }
 
 extension Memory.Address {
@@ -244,9 +286,9 @@ extension UnsafeRawPointer {
 
   /// Returns the number of bytes from `self` to the nearest address
   /// aligned to `a`.
-  fileprivate func offsetToAlignment(_ a: Int) -> Int {
+  fileprivate func forwardOffset(toNearest a: Alignment) -> Int {
     let b = UInt(bitPattern: self)
-    return Int(b.roundedUp(toNearestMultipleOf: UInt(a)) - b)
+    return Int(b.roundedUp(toNearestMultipleOf: a) - b)
   }
 
 }
@@ -257,8 +299,115 @@ extension UnsafeRawBufferPointer {
   /// the nearest address aligned to `a`.
   ///
   /// If `self.baseAddress == nil`, returns `0`.
-  fileprivate func firstOffsetAligned(to a: Int) -> Int {
-    return baseAddress?.offsetToAlignment(a) ?? 0
+  internal func forwardOffset(toNearest a: Alignment) -> Int {
+    baseAddress?.forwardOffset(toNearest: a) ?? 0
+  }
+
+}
+
+extension Memory {
+
+  /// Allocates `n` contiguous instances of `t` and returns the`Address` of the first instance.
+  ///
+  /// - Precondition: `t` is a monomorphic type.
+  public mutating func allocate(_ t: AnyTypeIdentity, count n: Int = 1) -> Address {
+    allocate(.init(t), count: n)
+  }
+
+  /// Returns layout of `t`.
+  public mutating func layout(_ t: MonomorphicTypeIdentity) -> TypeLayout {
+    typeLayouts.layout(t, in: &program)
+  }
+
+  /// Returns layout of `t`.
+  ///
+  /// - Precondition: `t` is a monomorphic type.
+  public mutating func layout(_ t: AnyTypeIdentity) -> TypeLayout {
+    layout(MonomorphicTypeIdentity(t))
+  }
+
+  /// Returns layout of `t`.
+  public mutating func layout(_ t: MachineType.ID) -> TypeLayout {
+    layout(t.erased)
+  }
+
+  /// Returns the layout of `t`.
+  public mutating func layout(_ t: MachineType) -> TypeLayout {
+    layout(program.types.demand(t).erased)
+  }
+
+  /// Returns the address of `subPart` in `whole`.
+  public mutating func location(_ subPart: IndexPath, in whole: TypedAddress) -> TypedAddress {
+    let (t, o) =
+      typeLayouts.typeAndOffset(subPart, within: whole.type, definedIn: &program)
+    return .init(allocation: whole.allocation, offset: o + whole.offset, type: t)
+  }
+
+  /// Returns the address of the field `f` in `whole`.
+  public mutating func location(ofField f: String, in whole: TypedAddress) -> TypedAddress {
+    let (t, o) =
+      typeLayouts.typeAndOffset(ofField: f, within: whole.type, definedIn: &program)
+    return .init(allocation: whole.allocation, offset: o + whole.offset, type: t)
+  }
+
+  /// Returns the value stored at `p`.
+  private mutating func read(from p: Memory.TypedAddress) -> RuntimeValue {
+    let bs = self[p.allocation].storage[p.offset..<p.offset + layout(p.type).size]
+    return RuntimeValue(bs, type: p.type, definedIn: &program, layouts: &typeLayouts)
+  }
+
+  /// Returns the value stored at `p`, using the permissions and obligations
+  /// associated with `p`.
+  public mutating func read(from p: Access<Memory.TypedAddress>) throws -> RuntimeValue {
+    // TODO: throw if it is illegal to read from `p` using its permissions.
+    // TODO: throw if location pointed by `p` is uninitialized.
+    read(from: p.location)
+  }
+
+  /// Stores `v` at `p`.
+  ///
+  /// - Precondition: `v` is an instance of type `p.type`.
+  private mutating func store(_ v: RuntimeValue, at p: Memory.TypedAddress) {
+    let bs = v.bytes(laidOutUsing: &typeLayouts, for: &program)
+    self[p.allocation].storage[p.offset..<p.offset + bs.count] = bs[...]
+  }
+
+  /// Stores `v` at `p`.
+  ///
+  /// - Precondition: `v` is an instance of type `p.location.type`.
+  public mutating func store(_ v: RuntimeValue, at p: Access<Memory.TypedAddress>) throws {
+    // TODO: throw if it is illegal to write to `p` using its permissions.
+    // TODO: throw if location pointed by `p` is not fully uninitialized.
+    store(v, at: p.location)
+  }
+
+  /// Copies the bytes of the object at `source` to `destination`.
+  ///
+  /// - Precondition: `source` and `destination` are non-overlapping.
+  private mutating func copy(
+    _ source: Memory.TypedAddress,
+    to destination: Memory.TypedAddress
+  ) {
+    precondition(source.type == destination.type)
+    let l = layout(source.type)
+    self.withUnsafeBytes(source, havingLayout: l) { a in
+      self.withUnsafeMutableBytes(destination, havingLayout: l) {
+        $0.copyMemory(from: a)
+      }
+    }
+  }
+
+  /// Copies the bytes of the object at `source` to `destination`.
+  ///
+  /// - Precondition: `source` and `destination` are non-overlapping.
+  public mutating func copy(
+    _ source: Access<Memory.TypedAddress>,
+    to destination: Access<Memory.TypedAddress>
+  ) throws {
+    precondition(source.location.type == destination.location.type)
+    // TODO: throw if it is illegal to read form `source` using its permissions.
+    // TODO: throw if it is illegal to write to `destination` using its permissions.
+    copy(source.location, to: destination.location)
   }
 
 }

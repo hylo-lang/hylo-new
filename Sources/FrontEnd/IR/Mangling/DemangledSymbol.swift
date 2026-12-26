@@ -1,3 +1,5 @@
+import Utilities
+
 /// The demangled description of an entity.
 internal indirect enum DemangledSymbol: Hashable, Sendable {
 
@@ -140,13 +142,19 @@ internal indirect enum DemangledEntity: Hashable, Sendable {
   case initializer(DemangledEntity)
 
   /// An IRFunction with `name == .synthesized`.
-  case synthesizedFunction(DemangledEntity, [DemangledType.TypeApplicationArgument])
+  case synthesizedFunction(DemangledEntity, [DemangledType])
 
   /// An IRFunction with `name == .implementation`.
-  case implementation(DemangledEntity, DemangledEntity, [DemangledType.TypeApplicationArgument])
+  case implementation(DemangledEntity, DemangledEntity, [DemangledType])
 
   /// An IRFunction with `name == .existentialized`.
   case existentialized(DemangledEntity)
+
+  /// An IRFunction with `name == .typeWitnessConstructor`.
+  case typeWitnessConstructor(DemangledType)
+
+  /// An IRFunction with `name == .applied`.
+  case applied(DemangledEntity, Int)
 
   /// An IRFunction with `name == .slide`.
    case slide(DemangledEntity, Int)
@@ -166,9 +174,7 @@ internal indirect enum DemangledEntity: Hashable, Sendable {
   }
 
   /// The `Hylo` module.
-  fileprivate static var hylo: DemangledEntity {
-    .module("Hylo")
-  }
+  fileprivate static let hylo: DemangledEntity = .module("Hylo")
 
 }
 
@@ -205,14 +211,16 @@ extension DemangledEntity: CustomStringConvertible {
       return "\(e)"
     case .initializer(let e):
       return "init \(e)"
-    case .synthesizedFunction(let e, let arguments):
-      let args = arguments.map { "[\($0.formal): \($0.argument)]" }.joined(separator: ", ")
-      return "\(e)<\(args)>"
+    case .synthesizedFunction(let e, let a):
+      return "\(e)<\(list: a)>"
     case .implementation(let e, let c, let a):
-      let args = a.map { "[\($0.formal): \($0.argument)]" }.joined(separator: ", ")
-      return "\(e) implements \(c)<\(args)>"
+      return "\(e) implements \(c)<\(list: a)>"
     case .existentialized(let e):
       return "some \(e)"
+    case .typeWitnessConstructor(let t):
+      return "witness_constructor \(t)"
+    case .applied(let e, let n):
+      return "applied \(e) \(n)"
     case .slide(let e, let n):
       return "slide \(e) \(n)"
     case .plateau(let e, let n):
@@ -262,13 +270,13 @@ internal indirect enum DemangledType: Hashable, Sendable {
   case functionPointer(inputs: [DemangledType], output: DemangledType)
 
   /// A generic parameter type representing the conformer of a trait.
-  case genericParameterConformer(declaration: DemangledEntity, kind: Kind)
+  case genericParameterConformer(declaration: DemangledEntity)
 
   /// A generic parameter declared in sources.
-  case genericParameterUser(declaration: DemangledEntity, kind: Kind)
+  case genericParameterUser(declaration: DemangledEntity)
 
   /// The `n`-th parameter of a built-in type.
-  case genericParameterNth(index: Int, kind: Kind)
+  case genericParameterNth(index: Int)
 
   /// An implication type.
   case implication(usings: [DemangledType], head: DemangledType)
@@ -300,34 +308,20 @@ internal indirect enum DemangledType: Hashable, Sendable {
   /// A trait type.
   case traitType(DemangledEntity)
 
-  /// A tuple type with at least one element.
-  case tupleConsType(DemangledType, DemangledType)
+  /// A heterogeneous tuple type.
+  case tupleType([DemangledType])
 
-  /// An empty tuple type.
-  case tupleEmptyType
+  /// The type of a buffer of `count` elements of type `element`.
+  case tupleBufferType(element: DemangledType, count: Int)
 
   /// A type alias type.
   case typeAlias(declaration: DemangledEntity, aliasee: DemangledType)
 
   /// A type application.
-  case typeApplication(abstraction: DemangledType, arguments: [TypeApplicationArgument])
-
-  /// A type witness.
-  case typeWitness
+  case typeApplication(abstraction: DemangledType, arguments: [DemangledType])
 
   /// An universal type.
   case universalType(parameters: [DemangledType], head: DemangledType)
-
-  /// A type application argument.
-  internal struct TypeApplicationArgument: Hashable, Sendable {
-
-    /// The formal parameter.
-    internal let formal: DemangledType
-
-    /// The value of the type.
-    internal let argument: DemangledType
-
-  }
 
   /// A parameter of a callable symbol.
   internal struct Parameter: Hashable, Sendable {
@@ -373,14 +367,14 @@ extension DemangledType: CustomStringConvertible {
     case .functionPointer(let inputs, let output):
       return "ptr (\(list: inputs)) -> \(output)"
 
-    case .genericParameterConformer(let declaration, let kind):
-      return "GenericParameterConformer<\(declaration), \(kind)>"
+    case .genericParameterConformer(let declaration):
+      return "GenericParameterConformer<\(declaration)>"
 
-    case .genericParameterUser(let declaration, let kind):
-      return "GenericParameterUser<\(declaration), \(kind)>"
+    case .genericParameterUser(let declaration):
+      return "GenericParameterUser<\(declaration)>"
 
-    case .genericParameterNth(let index, let kind):
-      return "GenericParameterNth<\(index), \(kind)>"
+    case .genericParameterNth(let index):
+      return "GenericParameterNth<\(index)>"
 
     case .implication(let usings, let head):
       return "(\(list: usings)) => \(head)"
@@ -412,34 +406,20 @@ extension DemangledType: CustomStringConvertible {
     case .traitType(let e):
       return e.description
 
-    case .tupleConsType, .tupleEmptyType:
-      let ts = tupleAsList()
-      return if let t = ts.uniqueElement { "(\(t),)" } else { "(\(list: ts))" }
-      
+    case .tupleType(let ms):
+      return if let m = ms.uniqueElement { "{\(m),}" } else { "{\(list: ms)}" }
+
+    case .tupleBufferType(let e, let n):
+      return "\(e)[\(n)]"
+
     case .typeAlias(let declaration, let aliasee):
       return "typealias \(declaration) = \(aliasee)"
 
     case .typeApplication(let abstraction, let arguments):
-      let args = arguments.map({ (a) in "[\(a.formal): \(a.argument)]" }).joined(separator: ", ")
-      return "\(abstraction)<\(args)>"
-
-    case .typeWitness:
-      return "Type"
+      return "\(abstraction)<\(list: arguments)>"
 
     case .universalType(let parameters, let head):
       return "<\(list: parameters)> \(head)"
-    }
-  }
-
-  /// If `self` is a tuple type, returns its components. Otherwise, returns `[self]`.
-  private func tupleAsList() -> [DemangledType] {
-    switch self {
-    case .tupleConsType(let head, let tail):
-      return [head] + tail.tupleAsList()
-    case .tupleEmptyType:
-      return []
-    default:
-      return [self]
     }
   }
 

@@ -1,3 +1,4 @@
+import FrontEnd
 import SwiftyLLVM
 
 /// A description of the layout of a Hylo type for a particular target.
@@ -16,9 +17,14 @@ internal struct ConcreteLayout {
     /// other values are undefined.
     private let raw: Int
 
+    /// `true` iff `self` denotes a size determined at runtime.
+    internal var isDynamic: Bool {
+      raw == -1
+    }
+
     /// The size represented by `self` iff it is fixed.
     internal var fixed: Int? {
-      raw >= 0 ? raw : nil
+      isDynamic ? nil : raw
     }
 
     /// An instance representing a size determined at runtime.
@@ -63,6 +69,6 @@ internal struct ConcreteLayout {
   internal let size: Footprint
 
   /// The alignment requirement.
-  internal let alignment: Int
+  internal let alignment: Alignment
 
 }

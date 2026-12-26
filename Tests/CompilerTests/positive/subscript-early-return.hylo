@@ -1,0 +1,37 @@
+fun reset(x: inout Int) {
+  &x = 0
+}
+
+// A return at the end of the slide.
+subscript f0(x: inout Int) inout -> Int {
+  yield &x
+  return
+}
+
+// A return in the middle of the slide.
+subscript f1(x: inout Int, keep: Bool) inout -> Int {
+  yield &x
+  if keep { return }
+  reset(&x)
+}
+
+// A return with a `Void` expression, which must be evaluated.
+subscript f2(x: inout Int) inout -> Int {
+  yield &x
+  return reset(&x)
+}
+
+public fun main() {
+  var x = 0
+
+  &f0[&x] = 1
+  precondition(x == 1)
+
+  &f1[&x, true] = 2
+  precondition(x == 2)
+  &f1[&x, false] = 3
+  precondition(x == 0)
+
+  &f2[&x] = 4
+  precondition(x == 0)
+}

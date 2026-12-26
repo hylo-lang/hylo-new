@@ -1,5 +1,4 @@
 import ArgumentParser
-import Foundation
 import FrontEnd
 
 /// Demangles Hylo mangled symbols found in input text.
@@ -24,7 +23,7 @@ import FrontEnd
 
   /// Executes the command.
   public func run() throws {
-    let input = try sourceText()
+    let input = sourceText()
 
     if listOnly {
       printDemangled(input)
@@ -36,14 +35,14 @@ import FrontEnd
   }
 
   /// Returns the text to scan, from arguments or stdin.
-  private func sourceText() throws -> String {
+  private func sourceText() -> String {
     if !inputText.isEmpty {
       return inputText.joined(separator: " ")
     }
 
-    let data = FileHandle.standardInput.readDataToEndOfFile()
-    guard let text = String(data: data, encoding: .utf8) else {
-      throw ValidationError("stdin is not valid UTF-8")
+    var text = ""
+    while let line = readLine(strippingNewline: false) {
+      text.append(line)
     }
     return text
   }

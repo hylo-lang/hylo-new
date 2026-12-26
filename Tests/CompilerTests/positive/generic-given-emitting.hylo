@@ -1,0 +1,38 @@
+//! exit-status:42
+
+// A bundle implementing a requirement in a generic given can use the given's context parameters.
+
+trait P {
+  fun add(to r: inout Int32) auto { inout }
+}
+
+struct B<T> {
+  memberwise init
+  var x: T
+}
+
+given <T is P> => B<T> is P {
+  fun add(to r: inout Int32) auto {
+    inout { (&self.x).add@inout(to: &r) }  // Uses `T is P`.
+  }
+}
+
+given Void is P {
+  fun add(to r: inout Int32) auto {
+    inout { &r = r + (21 as Int32) }
+  }
+}
+
+given B<Void> is Deinitializable {}
+
+fun add<T is P>(_ x: inout T, to r: inout Int32) {
+  (&x).add@inout(to: &r)
+}
+
+public fun main() -> Int32 {
+  var b = B(x: ())
+  var r = 0 as Int32
+  add(x: &b, to: &r)
+  add(x: &b, to: &r)
+  return r
+}

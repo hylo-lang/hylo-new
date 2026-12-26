@@ -13,37 +13,41 @@ extension Sequence {
     self.sorted(by: { (a, b) in areInIncreasingOrder(a[keyPath: path], b[keyPath: path]) })
   }
 
-  /// Returns the set of elements in `self` that are not greater than any other element in `self`
-  /// according to `areInIncreasingOrder`.
-  public func minimalElements(by areInIncreasingOrder: (Element, Element) -> Bool) -> [Element] {
+  /// Returns the elements in `self` that are ordered (by `compare`) less than all other elements,
+  /// in their original order.
+  public func minimalElements(by compare: ThreeWayComparison<Element>) -> [Element] {
     var it = makeIterator()
-    var leaves: [Element] = []
-    var hasLeast = false
+    guard var min = it.next() else { return [] }
+    var r = [min]
 
     while let x = it.next() {
-      if hasLeast {
-        if areInIncreasingOrder(leaves[0], x) {
-          continue
-        } else if !areInIncreasingOrder(x, leaves[0]) {
-          leaves.append(x)
-          hasLeast = false
-          continue
-        }
-      }
-
-      if leaves.allSatisfy({ (y) in areInIncreasingOrder(x, y) }) {
-        leaves = [x]
-        hasLeast = true
+      switch compare(min, x) {
+      case .ascending: break
+      case .equivalent: r.append(x)
+      case .descending:
+        min = x
+        r = [x]
       }
     }
-
-    return leaves
+    return r
   }
 
-  /// Returns the least element in `self` according to `areInIncreasingOrder`, or `nil` if `self`
-  /// contains no such element.
-  public func least(by areInIncreasingOrder: (Element, Element) -> Bool) -> Element? {
-    minimalElements(by: areInIncreasingOrder).uniqueElement
+  /// Returns the element ordered less than all others by `compare`, or `nil` if there is no such
+  /// element.
+  public func leastElement(by compare: ThreeWayComparison<Element>) -> Element? {
+    var it = makeIterator()
+    guard var min = it.next() else { return nil }
+    var unique = true
+    while let x = it.next() {
+      switch compare(min, x) {
+      case .ascending: break
+      case .equivalent: unique = false
+      case .descending:
+        min = x
+        unique = true
+      }
+    }
+    return unique ? min : nil
   }
 
   /// Returns the result of applying `transform` to each element in `self`, joined by the given
@@ -66,31 +70,12 @@ extension Sequence {
   }
 
   /// Returns the element in `self` with the smallest value measured by `p`, if any.
-  /// 
+  ///
   /// If there is more than one smallest element, it is unspecified which one is returned.
   ///
   /// - Complexity: O(n)
   public func min<R: Comparable>(measuredBy p: (Element) -> R) -> Element? {
     self.min(by: { (a, b) in p(a) < p(b) })
-  }
-
-  /// Returns the least positive common multiple of all elements in the sequence;
-  /// Returns `nil` if the sequence is empty.
-  ///
-  /// - Precondition: All elements are non-zero.
-  ///
-  /// - Complexity: `O(n log(m))`, where `n` is the number of elements and
-  ///   `m` is the smallest non-zero element.
-  public func lcm() -> Element.Magnitude? where Element: BinaryInteger {
-    var i = makeIterator()
-    guard let f = i.next() else { return nil }
-
-    var r = f.magnitude
-    while let e = i.next() {
-      r = Utilities.lcm(r, e.magnitude)
-    }
-
-    return r
   }
 
 }

@@ -1,6 +1,8 @@
 import Archivist
 import Foundation
 import FrontEnd
+import OrderedCollections
+import Utilities
 import XCTest
 
 final class ProgramTests: XCTestCase {
@@ -117,7 +119,7 @@ final class ProgramTests: XCTestCase {
       given w2: A is P {}
       """)
 
-    await p.assignScopes(m)
+    p.assignScopes(m)
     p.assignTypes(m, loggingInferenceWhere: nil)
 
     // Query givens visible from the top-level scope of the file.
@@ -188,7 +190,7 @@ final class ProgramTests: XCTestCase {
     let (_, s) = p[m].addSource("trait A {} ; struct B {}")
     _ = p[m].addSource("enum C {}")
 
-    await p.assignScopes(m)
+    p.assignScopes(m)
 
     // `ds` should contain the declarations from the first source  only.
     let ds = Array(p.topLevelDeclarations(in: s))
@@ -205,7 +207,7 @@ final class ProgramTests: XCTestCase {
     let m = p.demandModule("Main")
     _ = p[m].addSource("let x = nonexistent.y ; let z = x")
 
-    await p.assignScopes(m)
+    p.assignScopes(m)
     p.assignTypes(m, loggingInferenceWhere: { _, _ in false })
 
     func isVariable(referringTo name: String) -> (AnySyntaxIdentity) -> Bool {
@@ -240,9 +242,9 @@ final class ProgramTests: XCTestCase {
     let m = p.demandModule("Main")
     _ = p[m].addSource("let (ill, typed) = ((), (), ())")
 
-    await p.assignScopes(m)
+    p.assignScopes(m)
     p.assignTypes(m, loggingInferenceWhere: { _, _ in false })
-    
+
     // `ill` should not have a type; it's not assigned.
     let e = try XCTUnwrap(p.select(.name("ill")).first)
     XCTAssertNil(p.type(maybeAssignedTo: e))
@@ -255,11 +257,11 @@ final class ProgramTests: XCTestCase {
       """
       @extern_c_indirect("f_indirect")
       fun f()
-      
+
       @extern_c_indirect()
       fun g()
       """)
-    
+
     let f = p.castToDeclaration(try XCTUnwrap(p.select(.name("f")).first))!
     XCTAssertEqual(p.externCName(of: f), "f_indirect")
 

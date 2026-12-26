@@ -2,8 +2,8 @@ import Archivist
 
 /// An entity built in the compiler.
 ///
-/// Such entities may be referred to from source (e.g. `Builtin.add_i8(_:_:)`) but don't have a
-/// corresponding declaration.
+/// Such entities may be referred to from source (e.g. `Builtin` in `Builtin.add_i8(_:_:)`) but are
+/// not declared in the standard library or elsewhere.
 @Archivable
 public enum BuiltinEntity: Hashable, Sendable {
 
@@ -24,6 +24,9 @@ public enum BuiltinEntity: Hashable, Sendable {
 
   /// The witness of a coercion.
   case coercion
+
+  /// The witness of a tuple's structural conformance.
+  case tupleConformance
 
   /// A built-in type.
   case type

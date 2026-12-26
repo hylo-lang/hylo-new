@@ -1,0 +1,13 @@
+struct S {}
+
+public fun main() {
+  // OK
+  _ = summon[Deinitializable<Void>]
+  _ = summon[Deinitializable<Int[256]>]
+  _ = summon[Deinitializable<{Int, Bool}>]
+
+  // Error
+  _ = summon[Deinitializable<{S, Int}>]
+  _ = summon[Movable<{S, Int}>]
+  _ = summon[Copyable<{S, Int}>]
+}

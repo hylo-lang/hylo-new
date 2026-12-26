@@ -74,6 +74,9 @@ public enum PrecedenceGroup: UInt8 {
     .init(rawValue: rawValue + 1) ?? .max
   }
 
+  /// The group with the least precedence.
+  public static var min: PrecedenceGroup { .assignment }
+
 }
 
 extension PrecedenceGroup: Hashable {}
