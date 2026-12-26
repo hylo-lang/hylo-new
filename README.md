@@ -2,8 +2,16 @@
 
 [![codecov](https://codecov.io/github/hylo-lang/hylo-new/graph/badge.svg?token=2auHoqmMSq)](https://codecov.io/github/hylo-lang/hylo-new)
 
-Hylo is a safe systems programming language leveraging mutable value semantics and generic programming. To learn more,
-visit https://hylo-lang.org/.
+Hylo is a [safe-by-default](Docs/#safe-by-default) language for writing programs at scale, with a simple and well-founded programming model based on the following core principles:
+
+## Core Principles
+
+- Every feature pulls real, measurable weight. Features add complexity that ripples and propagate through a language. This cost must be justified by real use cases that are unreasonable to express differently.
+unsafe is not a bad word. Hylo does not aim to cover every possible edge cases in the safe subset.
+- Mutable value semantics matters. Reference semantics, even constrained by a design that upholds safety, impedes the ability to completely understand code in terms of the documentation of the components named in that code.
+- Generic programming matters. Support for generic programming must be principled and orthogonal to all other features.
+
+To learn more, visit https://hylo-lang.org/.
 
 ## Building Instructions
 
