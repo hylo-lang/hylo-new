@@ -6,8 +6,8 @@ import Utilities
 ///    property "<part : declaration>" of <whole : value> as <partType : type>
 ///
 /// `property` defines a place of type `partType` representing the part declared by `part` within
-/// the place `whole`. The type of `whole` must be a record type containing that part, and
-/// `partType` must be the type of the part in that record, with the record's generic arguments
+/// the place `whole`. The type of `whole` is a record type containing that part, and
+/// `partType` is the type of the part in that record, with the record's generic arguments
 /// substituted. The lifetime of `whole` is extended by that of the resulting place.
 ///
 /// Unlike `subfield`, which identifies a part by its position, `property` identifies it by its
@@ -20,7 +20,7 @@ import Utilities
 ///    property "<part : declaration>" of (<whole : value> : <witness : value>) as <partType : type>
 ///
 /// This form is used when the type of `whole` depends on type parameters, so the offset of the
-/// part is not known statically. That offset is read from `witness`, the run-time type witness of
+/// part is not known statically. That offset is read from `witness`, the type witness of
 /// `whole`'s type, whose lifetime is also extended by that of the resulting place. This form is
 /// emitted during depolymorphization.
 @Archivable
