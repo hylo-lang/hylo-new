@@ -91,19 +91,19 @@ fun $synthesized[Movable.take_value.take_value@set for Self: NonTrivial](let %p0
   %r2 = property "x" of %r0 as Thing
   %r3 = property "x" of %r1 as Thing
   %r4 = project thing_movable[]
-  %r5 = implementation "take_value@set" in %r4 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
-  %r6 = access [let] %r5
-  %r7 = alloca Void, #preferred
+  %r5 = alloca Void, #preferred
+  %r6 = implementation "take_value@set" in %r4 as [Void](let Movable<Self>, self: set Self, from: sink Self) set -> Void
+  %r7 = access [let] %r6
   %r8 = access [let] %r4
   %r9 = access [set] %r3
   %r10 = access [sink] %r2
-  %r11 = access [set] %r7
-  %r12 = apply %r6(%r8, %r9, %r10) => %r11
+  %r11 = access [set] %r5
+  %r12 = apply %r7(%r8, %r9, %r10) => %r11
   %r13 = end %r11
   %r14 = end %r10
   %r15 = end %r9
   %r16 = end %r8
-  %r17 = end %r6
+  %r17 = end %r7
   %r34 = end %r4
   %r18 = property "y" of %r0 as Int16
   %r19 = property "y" of %r1 as Int16
@@ -120,7 +120,7 @@ fun $synthesized[Movable.take_value.take_value@set for Self: NonTrivial](let %p0
   %r28 = access [set] %p3
   %r29 = assume_state %r28 initialized
   %r30 = end %r28
-  %r35 = access [sink] %r7
+  %r35 = access [sink] %r5
   %r36 = assume_state %r35 uninitialized
   %r37 = end %r35
   %r31 = return
@@ -133,19 +133,19 @@ fun $synthesized[Movable.take_value.take_value@inout for Self: NonTrivial](let %
   %r2 = property "x" of %r0 as Thing
   %r3 = property "x" of %r1 as Thing
   %r4 = project thing_movable[]
-  %r5 = implementation "take_value@inout" in %r4 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
-  %r6 = access [let] %r5
-  %r7 = alloca Void, #preferred
+  %r5 = alloca Void, #preferred
+  %r6 = implementation "take_value@inout" in %r4 as [Void](let Movable<Self>, self: inout Self, from: sink Self) inout -> Void
+  %r7 = access [let] %r6
   %r8 = access [let] %r4
   %r9 = access [inout] %r3
   %r10 = access [sink] %r2
-  %r11 = access [set] %r7
-  %r12 = apply %r6(%r8, %r9, %r10) => %r11
+  %r11 = access [set] %r5
+  %r12 = apply %r7(%r8, %r9, %r10) => %r11
   %r13 = end %r11
   %r14 = end %r10
   %r15 = end %r9
   %r16 = end %r8
-  %r17 = end %r6
+  %r17 = end %r7
   %r34 = end %r4
   %r18 = property "y" of %r0 as Int16
   %r19 = property "y" of %r1 as Int16
@@ -165,7 +165,7 @@ fun $synthesized[Movable.take_value.take_value@inout for Self: NonTrivial](let %
   %r28 = access [set] %p3
   %r29 = assume_state %r28 initialized
   %r30 = end %r28
-  %r38 = access [sink] %r7
+  %r38 = access [sink] %r5
   %r39 = assume_state %r38 uninitialized
   %r40 = end %r38
   %r31 = return
