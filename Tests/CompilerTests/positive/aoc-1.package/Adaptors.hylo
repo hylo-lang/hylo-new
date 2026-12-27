@@ -12,16 +12,9 @@ struct Borrowed<C, E> {
   memberwise init
 }
 
-given <C, E> => Borrowed<C, E> is Deinitializable {
-  fun deinit() sink { _ = &self.target }
-}
+given <C, E> => Borrowed<C, E> is Deinitializable {}
 
-given <C, E> => Borrowed<C, E> is Movable {
-  fun take_value(from source: sink Self) auto {
-    set { &self.target = source.target }
-    inout { &self.target = source.target }
-  }
-}
+given <C, E> => Borrowed<C, E> is Movable {}
 
 given <E, C is IterationContext<E>> => Borrowed<C, E> is IterationContext<E> {
   fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
@@ -59,26 +52,9 @@ struct MapContext<Base, A, B, F> {
 }
 
 given <Base is Deinitializable, A, B, F is Deinitializable>
-  => MapContext<Base, A, B, F> is Deinitializable
-{
-  fun deinit() sink {
-    self.base.deinit()
-    self.f.deinit()
-  }
-}
+  => MapContext<Base, A, B, F> is Deinitializable {}
 
-given <Base is Movable, A, B, F is Movable> => MapContext<Base, A, B, F> is Movable {
-  fun take_value(from source: sink Self) auto {
-    set {
-      &self.base = source.base
-      &self.f = source.f
-    }
-    inout {
-      &self.base = source.base
-      &self.f = source.f
-    }
-  }
-}
+given <Base is Movable, A, B, F is Movable> => MapContext<Base, A, B, F> is Movable {}
 
 struct MapPredicate<A, B, F, P> {
   var f: Builtin.ptr
@@ -86,12 +62,7 @@ struct MapPredicate<A, B, F, P> {
   memberwise init
 }
 
-given <A, B, F, P> => MapPredicate<A, B, F, P> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.f
-    _ = &self.p
-  }
-}
+given <A, B, F, P> => MapPredicate<A, B, F, P> is Deinitializable {}
 
 given <A, B is Deinitializable, F is Callable<A, B>, P is Callable<B, Bool>>
   => MapPredicate<A, B, F, P> is Callable<A, Bool>
@@ -122,26 +93,9 @@ struct FilterContext<Base, A, F> {
 }
 
 given <Base is Deinitializable, A, F is Deinitializable>
-  => FilterContext<Base, A, F> is Deinitializable
-{
-  fun deinit() sink {
-    self.base.deinit()
-    self.f.deinit()
-  }
-}
+  => FilterContext<Base, A, F> is Deinitializable {}
 
-given <Base is Movable, A, F is Movable> => FilterContext<Base, A, F> is Movable {
-  fun take_value(from source: sink Self) auto {
-    set {
-      &self.base = source.base
-      &self.f = source.f
-    }
-    inout {
-      &self.base = source.base
-      &self.f = source.f
-    }
-  }
-}
+given <Base is Movable, A, F is Movable> => FilterContext<Base, A, F> is Movable {}
 
 struct FilterPredicate<A, F, P> {
   var f: Builtin.ptr
@@ -149,12 +103,7 @@ struct FilterPredicate<A, F, P> {
   memberwise init
 }
 
-given <A, F, P> => FilterPredicate<A, F, P> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.f
-    _ = &self.p
-  }
-}
+given <A, F, P> => FilterPredicate<A, F, P> is Deinitializable {}
 
 given <A, F is Callable<A, Bool>, P is Callable<A, Bool>>
   => FilterPredicate<A, F, P> is Callable<A, Bool>
@@ -184,12 +133,7 @@ struct MutableFilterPredicate<A, F, P> {
   memberwise init
 }
 
-given <A, F, P> => MutableFilterPredicate<A, F, P> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.f
-    _ = &self.p
-  }
-}
+given <A, F, P> => MutableFilterPredicate<A, F, P> is Deinitializable {}
 
 given <A, F is Callable<A, Bool>, P is MutatingCallable<A, Bool>>
   => MutableFilterPredicate<A, F, P> is MutatingCallable<A, Bool>
@@ -221,25 +165,9 @@ struct TakeContext<Base, A> {
   memberwise init
 }
 
-given <Base is Deinitializable, A> => TakeContext<Base, A> is Deinitializable {
-  fun deinit() sink {
-    self.base.deinit()
-    _ = &self.remaining
-  }
-}
+given <Base is Deinitializable, A> => TakeContext<Base, A> is Deinitializable {}
 
-given <Base is Movable, A> => TakeContext<Base, A> is Movable {
-  fun take_value(from source: sink Self) auto {
-    set {
-      &self.base = source.base
-      &self.remaining = source.remaining
-    }
-    inout {
-      &self.base = source.base
-      &self.remaining = source.remaining
-    }
-  }
-}
+given <Base is Movable, A> => TakeContext<Base, A> is Movable {}
 
 struct TakePredicate<A, P> {
   var remaining: Builtin.ptr
@@ -248,13 +176,7 @@ struct TakePredicate<A, P> {
   memberwise init
 }
 
-given <A, P> => TakePredicate<A, P> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.remaining
-    _ = &self.p
-    _ = &self.declined
-  }
-}
+given <A, P> => TakePredicate<A, P> is Deinitializable {}
 
 given <A, P is Callable<A, Bool>> => TakePredicate<A, P> is Callable<A, Bool> {
   fun run(x: A) inout -> Bool {
@@ -318,13 +240,7 @@ struct FocusContext<Base, A, B, L> {
 }
 
 given <Base is Deinitializable, A, B, L is Deinitializable>
-  => FocusContext<Base, A, B, L> is Deinitializable
-{
-  fun deinit() sink {
-    self.base.deinit()
-    self.lens.deinit()
-  }
-}
+  => FocusContext<Base, A, B, L> is Deinitializable {}
 
 struct FocusPredicate<A, B, L, P> {
   var lens: Builtin.ptr
@@ -332,12 +248,7 @@ struct FocusPredicate<A, B, L, P> {
   memberwise init
 }
 
-given <A, B, L, P> => FocusPredicate<A, B, L, P> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.lens
-    _ = &self.p
-  }
-}
+given <A, B, L, P> => FocusPredicate<A, B, L, P> is Deinitializable {}
 
 given <A, B, L is Lens<A, B>, P is MutatingCallable<B, Bool>>
   => FocusPredicate<A, B, L, P> is MutatingCallable<A, Bool>

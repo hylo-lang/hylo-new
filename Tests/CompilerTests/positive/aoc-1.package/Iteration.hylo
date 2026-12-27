@@ -123,14 +123,7 @@ struct SpanContext<T> {
 
 }
 
-given <T> => SpanContext<T> is Deinitializable {
-  fun deinit() sink {
-    _ = &self.base
-    _ = &self.next
-    _ = &self.end
-    _ = &self.step
-  }
-}
+given <T> => SpanContext<T> is Deinitializable {}
 
 given <T> => SpanContext<T> is IterationContext<T> {
   fun run_while<P is Callable<T, Bool>>(pred: inout P) inout -> IterationResult {
@@ -160,9 +153,7 @@ struct ReadOnly<C, E> {
   memberwise init
 }
 
-given <C is Deinitializable, E> => ReadOnly<C, E> is Deinitializable {
-  fun deinit() sink { self.base.deinit() }
-}
+given <C is Deinitializable, E> => ReadOnly<C, E> is Deinitializable {}
 
 given <E, C is IterationContext<E>> => ReadOnly<C, E> is IterationContext<E> {
   fun run_while<P is Callable<E, Bool>>(pred: inout P) inout -> IterationResult {
