@@ -16,7 +16,7 @@ public enum AtomicOrdering: String, Hashable, Sendable, CaseIterable {
   /// Requires that no read or write can be reordered on the memory that this operation accesses.
   case acqrel
 
-  /// Requires the same constraints as `.aquireRelease` and additionall that this and all other
+  /// Requires the same constraints as `.acquireRelease` and additionally that this and all other
   /// sequentially consistent operations are executed in a total sequential order.
   case seqcst
 
