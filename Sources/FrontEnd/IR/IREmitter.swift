@@ -860,20 +860,7 @@ internal struct IREmitter {
 
     // Are we lowering a built-in call?
     else if let f = program.asBuiltinFunction(program[e].callee) {
-      // `Builtin.assume_[un]initialized` is lowered directly to `assume_state`.
-      if case .assumeInitialized(let s) = f {
-        let x0 = lowered(lvalue: program[e].arguments.uniqueElement!.value)
-        lowering(e) { (me) in
-          me._assume_state(x0, initialized: s)
-          me._assume_state(target, initialized: true)
-        }
-      } else {
-        let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
-        lowering(e) { (me) in
-          let x0 = me._emitApply(builtin: f, instanceOf: t, to: me.program[e].arguments)
-          me._emitInitialize(target, with: x0)
-        }
-      }
+      lower(storeBuiltinCall: e, applying: f, to: target)
     }
 
     // Are we lowering a memberwise initialization?
@@ -890,6 +877,33 @@ internal struct IREmitter {
     // Otherwise lower a function call.
     else {
       lower(call: e, output: target)
+    }
+  }
+
+  /// Generates IR lowering `e`, which is an application of the built-in function `f`, and writing
+  /// the result of the call to `target`.
+  private mutating func lower(
+    storeBuiltinCall e: Call.ID, applying f: BuiltinFunction, to target: IRValue
+  ) {
+    switch f {
+    case .assumeInitialized(let s):
+      // `Builtin.assume_[un]initialized` is lowered directly to `assume_state`.
+      let x0 = lowered(lvalue: program[e].arguments.uniqueElement!.value)
+      lowering(e) { (me) in
+        me._assume_state(x0, initialized: s)
+        me._assume_state(target, initialized: true)
+      }
+
+    default:
+      let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
+      lowering(e) { (me) in
+        let x0 = me._emitApply(builtin: f, instanceOf: t, to: me.program[e].arguments)
+        if me.program.types[t].output == .void {
+          me._assume_state(target, initialized: true)
+        } else {
+          me._emitInitialize(target, with: x0)
+        }
+      }
     }
   }
 
