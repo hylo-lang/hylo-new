@@ -148,7 +148,7 @@ internal struct IREmitter {
       // Emit the definition of the global's initializer.
       let global = demandLoweredDeclaration(variable: d)
       let lhs = program[program[d].pattern].pattern
-      let initializer = program[module].ir.identity(function: global.initializer.function!)!
+      let initializer = program[module].ir.identity(function: global.initializer!)!
       defining(initializer, at: program.anchor(introducerOf: d)) { (me) in
         me.lowerInitialization(bindingsIn: lhs, storedIn: .parameter(0), consuming: rhs)
         me.lowering(rhs, { $0._return() })
@@ -1769,7 +1769,7 @@ internal struct IREmitter {
 
     // Declare the global itself.
     let n = program[module].ir[initializer].name
-    let g = IRGlobal(name: name, storageType: t, alignment: .preferred, initializer: .function(n))
+    let g = IRGlobal(name: name, storageType: t, alignment: .preferred, initializer: n)
     program[module].ir.addGlobal(g)
     return g
   }
@@ -1786,8 +1786,7 @@ internal struct IREmitter {
     }
 
     let w = program.types.demand(Metatype(inhabitant: u))
-    let g = IRGlobal(
-      name: name, storageType: w.erased, alignment: .preferred, initializer: .typeWitness(u))
+    let g = IRGlobal(name: name, storageType: w.erased, alignment: .preferred, initializer: nil)
     program[module].ir.addGlobal(g)
     return g
   }

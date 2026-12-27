@@ -22,27 +22,6 @@ public struct IRGlobal: Hashable, Sendable {
 
   }
 
-  /// A function or constant defining the value initializing the storage.
-  @Archivable
-  public enum Initializer: Hashable, Sendable {
-
-    /// A function that called once, on the first access to the global.
-    case function(IRFunction.Name)
-
-    /// A constant type witness.
-    case typeWitness(AnyTypeIdentity)
-
-    /// The payload of `self` iff it is `.function`.
-    public var function: IRFunction.Name? {
-      if case .function(let f) = self {
-        return f
-      } else {
-        return nil
-      }
-    }
-
-  }
-
   /// The name of the variable.
   public let name: Name
 
@@ -52,12 +31,15 @@ public struct IRGlobal: Hashable, Sendable {
   /// The alignment of the allocated storage.
   public let alignment: IRAlignment
 
-  /// The function or constant defining the value initializing the storage.
-  public let initializer: Initializer
+  /// The function defining the value initializing the storage, if any.
+  ///
+  /// This property is `nil` if `name` identifies a type witness. In that case, the value of the
+  /// global is defined by its name (i.e., the associated value of the `.witness` case).
+  public let initializer: IRFunction.Name?
 
   /// Creates an instance with the given properties.
   public init(
-    name: Name, storageType: AnyTypeIdentity, alignment: IRAlignment, initializer: Initializer
+    name: Name, storageType: AnyTypeIdentity, alignment: IRAlignment, initializer: IRFunction.Name?
   ) {
     self.name = name
     self.storageType = storageType
