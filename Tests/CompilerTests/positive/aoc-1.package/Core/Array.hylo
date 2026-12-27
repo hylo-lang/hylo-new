@@ -86,11 +86,11 @@ public struct Array<T> {
     inout { 
       precondition(0 <= i && i < self.size)
       var p = self.base.advanced(by: i)
-      yield &p.unsafe_deref[]
+      yield &p.unsafe[]
     }
     let {
       precondition(0 <= i && i < self.size)
-      yield self.base.advanced(by: i).unsafe_deref[]
+      yield self.base.advanced(by: i).unsafe[]
     }
   }
 

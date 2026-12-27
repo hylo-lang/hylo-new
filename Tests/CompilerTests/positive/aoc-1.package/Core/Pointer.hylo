@@ -21,18 +21,5 @@ extension <T> Pointer<T> {
     aligned_free(Pointer<UInt8>(type_punning: self))
   }
 
-  /// The value pointed to by `self`.
-  ///
-  /// - Requires: `self` points to a complete object of type `T`.
-  @inline(always)
-  public subscript unsafe_deref() auto -> T {
-    /// - Requires: while this projection is active, no `sink`, `set` or `inout` projection that
-    ///   includes the pointee is active.
-    let { yield (self.value as* (let T)) }
-
-    /// - Requires: while this projection is active, no other projection that includes the pointee
-    ///   is active.
-    inout { yield &(self.value as* (inout T)) }
-  }
 
 }
