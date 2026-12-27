@@ -43,4 +43,23 @@ public enum ReadModifyWriteOperation: String, Hashable, Sendable, CaseIterable {
   /// Decrements the value in memory, using gloating-point arithmetic.
   case fsub
 
+  /// Writes the largest of two values to memory, using floating-pointer comparison.
+  case fmax
+
+  /// Writes the smallest of two values to memory, using unsigned comparison.
+  case fmin
+
+  /// Increments the value with wraparound to zero when the result is above the operand.
+  case uincwrap
+
+  /// Decements the value with wraparound to the operand when the result is below 0.
+  case udecwrap
+
+  /// Subtracts the operand from the value iff the operation does not cause unsigned overflow.
+  case usubcond
+
+  /// Subtracts the operand from the value with unsigned clamping to zero.
+  case usubsat
+
+
 }

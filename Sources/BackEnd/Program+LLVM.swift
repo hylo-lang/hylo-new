@@ -2541,10 +2541,16 @@ extension FrontEnd.ReadModifyWriteOperation {
     case .xor: .xor
     case .max: .max
     case .min: .min
-    case .umax: .uMax
-    case .umin: .uMin
-    case .fadd: .fAdd
-    case .fsub: .fSub
+    case .umax: .umax
+    case .umin: .umin
+    case .fadd: .fadd
+    case .fsub: .fsub
+    case .fmax: .fmax
+    case .fmin: .fmin
+    case .uincwrap: .uinc_wrap
+    case .udecwrap: .udec_wrap
+    case .usubcond: .usub_cond
+    case .usubsat: .usub_sat
     }
   }
 

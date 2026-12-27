@@ -194,6 +194,9 @@ public enum BuiltinFunction: Hashable, Sendable {
   case advancedByBytes(byteOffset: MachineType.ID, inBounds: Bool)
 
   /// In LLVM: `atomicrmw`.
+  ///
+  /// Note that operations are spelled without a separating `_`. For example, `atomicrmw uinc_wrap`
+  /// is spelled `atomicrmw_uincwrap`.
   case atomicReadModifyWrite(ReadModifyWriteOperation, AtomicOrdering, MachineType.ID)
 
   /// In LLVM: `cmpxchg`.
