@@ -1651,8 +1651,8 @@ extension Program {
     return result.v
   }
 
-  /// Generates the LLVM IR for applying `callee`, which is the name of a function in the
-  /// family of `llvm.x.with.overflow`, to `xs`.
+  /// Generates LLVM IR for applying `callee`, which is the name of a function in the family of
+  /// `llvm.x.with.overflow`, to `xs`.
   ///
   /// - Requires: `xs` is a list of pointers to the actual operands.
   private mutating func insertCallBuiltinBinaryWithOverflow(
@@ -2467,7 +2467,7 @@ extension SwiftyLLVM.IntegerPredicate {
 extension FrontEnd.OverflowBehavior {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.OverflowBehavior {
+  fileprivate var llvm: SwiftyLLVM.OverflowBehavior {
     switch self {
     case .ignore: .ignore
     case .nuw: .nuw
@@ -2480,7 +2480,7 @@ extension FrontEnd.OverflowBehavior {
 extension FrontEnd.MathFlags {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.FastMathFlags {
+  fileprivate var llvm: SwiftyLLVM.FastMathFlags {
     .init(rawValue: UInt32(rawValue))
   }
 
@@ -2489,7 +2489,7 @@ extension FrontEnd.MathFlags {
 extension FrontEnd.FloatingPointPredicate {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.FloatingPointPredicate {
+  fileprivate var llvm: SwiftyLLVM.FloatingPointPredicate {
     switch self {
     case .alwaysFalse: .alwaysFalse
     case .alwaysTrue: .alwaysTrue
