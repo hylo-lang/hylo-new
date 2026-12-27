@@ -1,0 +1,14 @@
+/// An atomic value.
+public struct Atomic<Value> {
+
+  /// The value of this instance.
+  module var value: Value
+
+  /// Creates an instance with the given initial value.
+  public init<where Value is Movable>(value: sink Value) {
+    &self.value = value
+  }
+
+}
+
+public given <Value is Deinitializable> => Atomic<Value> is Deinitializable {}

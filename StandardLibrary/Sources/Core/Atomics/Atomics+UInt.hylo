@@ -1,0 +1,47 @@
+extension Atomic<UInt> {
+
+  /// Assigns `self` to `desired` atomically.
+  ///
+  /// The operation is performed with sequentially consistent memory ordering.
+  public fun store(desired: sink UInt) inout {
+    let a = Builtin.address(of: self.value)
+    Builtin.store_atomic_seqcst_word(a, desired.value)
+  }
+
+  /// Loads and returns the value of `self` atomically.
+  ///
+  /// The operation is performed with sequentially consistent memory ordering.
+  public fun load() -> UInt {
+    let a = Builtin.address(of: self.value)
+    return UInt(value: Builtin.load_atomic_seqcst_word(a))
+  }
+
+  /// Compares the value of `self` with `expected` and replaces it with `desired` if they match,
+  /// performing the whole operation atomically.
+  ///
+  /// The result is a pair `(exchanged, original)` where `original` is the value that was read from
+  /// memory and `exchanged` is `true` iff that value was modified.
+  ///
+  /// The read-modify-write and the load operations are both performed with sequentially consistent
+  /// memory ordering.
+  public fun compare_and_exchange_strong(
+    _ expected: sink UInt, _ desired: sink UInt
+  ) inout -> {Bool, UInt} {
+    let a = Builtin.address(of: self.value)
+    let (o, b) = Builtin.cmpxchg_seqcst_seqcst_word(a, expected.value, desired.value)
+    return (Bool(value: b), UInt(value: o))
+  }
+
+  /// Increments the value of `self` if the result is less than or equal to `bound` or assigns
+  /// `self` to 0 otherwise, performing the whole operation atomically.
+  ///
+  /// The result is the value of `self` read from memory before the update.
+  ///
+  /// The operation is performed with sequentially consistent memory ordering.
+  public fun increment(through bound: UInt) inout -> UInt {
+    let a = Builtin.address(of: self.value)
+    let o = Builtin.atomicrmw_uincwrap_seqcst_word(a, bound.value)
+    return UInt(value: o)
+  }
+
+}
