@@ -1,0 +1,276 @@
+// Workaround for bug addressed by https://github.com/hylo-lang/hylo-new/pull/742
+given Int is Deinitializable {}
+
+/// Deinitializes the `count` contiguously stored `T` instances that start at `p`.
+fun unsafe_deinitialize<T is Deinitializable>(
+   count: Int, pointees_starting_at p: Pointer<T>
+) {
+  var q = p.copy()
+  var i = 0
+  while i < count {
+    q.unsafe_deinitialize_pointee()
+    i += 1
+    &q = q.advanced(by: 1)
+  }
+}
+
+/// Moves the `count` contiguously stored `T` instances starting at `source` into uninitialized
+/// storage starting at `destination`.
+///
+/// - Requires: if `destination..<destination+count` overlaps `source..<source + count`,
+///   `destination < source`.
+fun unsafe_move<T is Movable>(
+  count: Int, pointees_from source: Pointer<T>,
+  to_earlier_or_disjoint destination: Pointer<T>
+) {
+  var i = 0
+  var s = source.copy()
+  var d = destination.copy()
+  while i < count {
+    d.unsafe_initialize_pointee(s.unsafe_move_pointee())
+    i += 1
+    &s = s.advanced(by: 1)
+    &d = d.advanced(by: 1)
+  }
+}
+
+/// Copies the `count` contiguously stored `T` instances starting at `source` into uninitialized
+/// storage starting at `destination`.
+///
+/// - Requires: `destination..<destination+count` does not overlap `source..<source + count`.
+fun unsafe_copy<T is Copyable>(
+  count: Int, pointees_from source: Pointer<T>,
+  to_disjoint destination: Pointer<T>
+) {
+  var i = 0
+  var s = source.copy()
+  var d = destination.copy()
+  while i < count {
+    d.unsafe_initialize_pointee(s.unsafe[].copy())
+    i += 1
+    &s = s.advanced(by: 1)
+    &d = d.advanced(by: 1)
+  }
+}
+
+/// Moves the `count` contiguously stored `T` instances starting at `source` into uninitialized
+/// storage starting at `destination`.
+///
+/// - Requires: if `destination..<destination+count` overlaps `source..<source + count`,
+///   `destination > source`.
+fun unsafe_move<T is Movable>(
+  count: Int, pointees_from source: Pointer<T>,
+  to_later_or_disjoint destination: Pointer<T>
+) {
+  var i = 0
+  var s = source.advanced(by: count)
+  var d = destination.advanced(by: count)
+  while i < count {
+    &s = s.advanced(by: -1)
+    &d = d.advanced(by: -1)
+    d.unsafe_initialize_pointee(s.unsafe_move_pointee())
+    i += 1
+  }
+}
+
+/// Moves the `count` contiguously stored `T` instances starting at `source` into uninitialized
+/// storage starting at `destination`.
+///
+/// - Requires:  `destination..<destination+count` does not overlap `source..<source + count`.
+fun unsafe_move<T is Movable>(
+  count: Int, pointees_from source: Pointer<T>,
+  to_disjoint destination: Pointer<T>
+) {
+  unsafe_move(count, pointees_from: source, to_earlier_or_disjoint: destination)
+}
+
+/// A dynamically-sized array of possibly-noncopyable `T`s.
+public struct LinearArray<T> {
+
+  /// A stored element, when the array is viewed as a `Collection`.
+  public type Element = T
+
+  /// The position of an element in the array.
+  public type Position = Int
+
+  /// The beginning of element storage, or `.null()` if `length == 0`
+  var base: Pointer<T>
+
+  /// The number of stored elements.
+  var length: Int
+
+  /// The number of elements that can be stored in the allocated storage.
+  var capacity: Int
+
+  /// Creates an instance having the `length` elements starting at `base`, the beginning of an
+  /// allocation that could store `capacity` elements that is otherwise uninitialized.
+  ///
+  /// The new instance takes ownership of the storage and contents of `base`.
+  public init (unsafely_adopting base: sink Pointer<T>, length length: Int, capacity capacity:  Int) {
+    &self.base = base
+    &self.length = length.copy()
+    &self.capacity = capacity.copy()
+  }
+
+  /// Returns the element storage, the number of stored elements, and its capacity.
+  ///
+  /// The caller is responsible for deallocating destroying any stored elements and deallocating the
+  /// storage.
+  public fun unsafe_explode() sink -> {Pointer<Element>, Int, Int} {
+    (self.base, self.length, self.capacity)
+  }
+
+  /// Creates an empty instance.
+  public init() {
+    &self.base = .null()
+    &self.length = 0
+    &self.capacity = 0
+  }
+
+  /// Returns the number of stored elements.
+  public fun count() -> Int { self.length.copy() }
+
+  /// Returns any owned heap storage to the memory allocator.
+  ///
+  /// - Requires: the storage is completely uninitialized.
+  fun unsafe_free_storage() {
+    if self.capacity != 0 {
+      unsafe_free(Pointer<Never>(type_punning: self.base))
+    }
+  }
+
+}
+
+extension <T is Movable> LinearArray<T> {
+
+  /// Appends `x` to `self`.
+  ///
+  /// - Complexity: amortized O(1). If `length == capacity` the existing elements will be moved to
+  ///   new storage.
+  fun append(x: sink T) auto {
+    inout {
+    if self.length == self.capacity {
+      sink let new_capacity = if self.capacity == 0 { 1 } else { self.capacity.copy() } * 2
+
+      sink let new_base = Pointer<T>(
+        type_punning: malloc(
+          (new_capacity - 1) * Metatype<T>.stride() + Metatype<T>.size()))
+
+      unsafe_move(self.length, pointees_from: self.base, to_disjoint: new_base)
+      self.unsafe_free_storage()
+
+      &self.base = new_base
+      &self.capacity = new_capacity
+    }
+
+    self.base.advanced(by: self.length).unsafe_initialize_pointee(x)
+    self.length += 1
+    }
+  }
+
+}
+
+extension <T is Copyable & Deinitializable> LinearArray<T> {
+
+  /*
+  fun append(x: sink T) sink -> Self {
+    &self.append@inout(x)
+    return self
+  }
+*/
+  fun append(x: sink T) -> Self {
+    sink let new_capacity = self.length + 1
+
+    sink let new_base = Pointer<T>(
+      type_punning: malloc(
+        (new_capacity - 1) * Metatype<T>.stride() + Metatype<T>.size()))
+
+    unsafe_copy(self.length, pointees_from: self.base, to_disjoint: new_base)
+
+    return Self(unsafely_adopting: new_base, length: new_capacity, capacity: new_capacity)
+  }
+}
+
+extension <T is Deinitializable> LinearArray<T>  {
+
+  /// Removes the last element.
+  fun drop_last() inout {
+    precondition(self.length > 0)
+    self.length -= 1
+    self.base.advanced(by: self.length).unsafe_deinitialize_pointee()
+  }
+
+}
+
+extension <T is Movable> LinearArray<T> {
+
+  /// Removes and returns the last element.
+  fun pop_last() inout -> T {
+    precondition(self.length > 0)
+    self.length -= 1
+    return self.base.advanced(by: self.length).unsafe_move_pointee()
+  }
+
+}
+
+given <T is Deinitializable> => LinearArray<T> is Deinitializable {
+
+  /// Destroys `self`.
+  fun deinit() sink {
+    unsafe_deinitialize(self.length, pointees_starting_at: self.base.copy())
+    self.unsafe_free_storage()
+  }
+
+}
+
+given <T is Deinitializable> => LinearArray<T> is Movable {
+
+  /// Moves the value from `source` into `self`.
+  fun take_value(from source: sink Self) auto {
+    set {
+      // Initialization.
+      &self.base = source.base
+      &self.length = source.length
+      &self.capacity = source.capacity
+    }
+    inout {
+      /// Assignment.
+      self.deinit()
+      &self.base = source.base
+      &self.length = source.length
+      &self.capacity = source.capacity
+    }
+  }
+
+}
+
+/// Allocates `size` bytes of uninitialized storage.
+@extern_c_indirect("c_malloc_indirect")
+public fun malloc(size: Int) -> Pointer<Never> // TODO use MemoryAddress
+
+/// Deallocates the block of memory pointed at by `pointer`.
+///
+/// - Requires: there is a live heap allocation starting at `address`.
+@extern_c_indirect("c_free_indirect")
+public fun unsafe_free(pointer: Pointer<Never>) // TODO use MemoryAddress
+
+fun main() {
+  var xs = LinearArray<Int>()
+  &xs.append(1)
+  &xs.append(2)
+  &xs.append(3)
+
+  var ys = xs.append@let(4) // Use the `let` variant
+  precondition(&ys.pop_last() == 4)
+
+  precondition(&xs.pop_last() == 3)
+  precondition(&xs.pop_last() == 2)
+  precondition(&xs.pop_last() == 1)
+/*
+  var zs = xs.append(5).0 // use the sink variant
+  precondition(zs.length == 1)
+
+  var qs: LinearArray<Int>
+  &qs.append(9) // use the set variant?
+ */
+}
