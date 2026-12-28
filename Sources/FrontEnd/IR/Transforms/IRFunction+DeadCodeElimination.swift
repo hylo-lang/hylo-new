@@ -76,7 +76,7 @@ extension IRFunction {
   private func isRemovableWhenUnused(_ i: AnyInstructionIdentity) -> Bool {
     switch at(i) {
     case let s as IRApplyBuiltin:
-      return s.callee != .trap
+      return (s.callee != .trap) && (type(of: .register(i)) != .void)
     case let s:
       return s.type != .nothing
     }

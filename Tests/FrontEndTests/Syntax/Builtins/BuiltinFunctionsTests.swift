@@ -74,9 +74,89 @@ struct BuiltinFunctionsTests {
       show(.advancedByBytes(byteOffset: i64, inBounds: true)) == "advanced_by_bytes_inbounds_i64")
   }
 
+  @Test(arguments: ReadModifyWriteOperation.allCases, AtomicOrdering.allCases)
+  mutating func parseAtomicReadModifyWrite(
+    operation: ReadModifyWriteOperation, ordering: AtomicOrdering
+  ) throws {
+    let i64 = program.types.demand(MachineType.i(64))
+    let input = "atomicrmw_\(operation)_\(ordering)_i64"
+    let parsed = try #require(BuiltinFunction(input, uniquingTypesWith: &program.types))
+    #expect(parsed == .atomicReadModifyWrite(operation, ordering, i64))
+    expect(parsed, shownAs: input)
+  }
+
+  @Test(arguments: AtomicOrdering.allCases, AtomicOrdering.allCases)
+  mutating func parseCompareExchange(success: AtomicOrdering, failure: AtomicOrdering) {
+    let i64 = program.types.demand(MachineType.i(64))
+    let input = "cmpxchg_\(success)_\(failure)_i64"
+    if let parsed = BuiltinFunction(input, uniquingTypesWith: &program.types) {
+      #expect(parsed == .compareExchange(weak: false, success, failure, i64))
+      expect(parsed, shownAs: input)
+    } else {
+      #expect(!failure.isLoad)
+    }
+  }
+
+  @Test(arguments: AtomicOrdering.allCases, AtomicOrdering.allCases)
+  mutating func parseCompareExchangeWeak(success: AtomicOrdering, failure: AtomicOrdering) {
+    let i64 = program.types.demand(MachineType.i(64))
+    let input = "cmpxchgweak_\(success)_\(failure)_i64"
+    if let parsed = BuiltinFunction(input, uniquingTypesWith: &program.types) {
+      #expect(parsed == .compareExchange(weak: true, success, failure, i64))
+      expect(parsed, shownAs: input)
+    } else {
+      #expect(!failure.isLoad)
+    }
+  }
+
+  @Test(arguments: AtomicOrdering.allCases)
+  mutating func parseStoreAtomic(ordering: AtomicOrdering) {
+    let i64 = program.types.demand(MachineType.i(64))
+    let input = "store_atomic_\(ordering)_i64"
+    if let parsed = BuiltinFunction(input, uniquingTypesWith: &program.types) {
+      #expect(parsed == .store(.some(ordering), i64))
+      expect(parsed, shownAs: input)
+    } else {
+      #expect(!ordering.isStore)
+    }
+  }
+
+  @Test(arguments: AtomicOrdering.allCases)
+  mutating func parseStoreLoad(ordering: AtomicOrdering) {
+    let i64 = program.types.demand(MachineType.i(64))
+    let input = "load_atomic_\(ordering)_i64"
+    if let parsed = BuiltinFunction(input, uniquingTypesWith: &program.types) {
+      #expect(parsed == .load(.some(ordering), i64))
+      expect(parsed, shownAs: input)
+    } else {
+      #expect(!ordering.isLoad)
+    }
+  }
+
+  @Test(arguments: AtomicOrdering.allCases)
+  mutating func parseFence(ordering: AtomicOrdering) {
+    let input = "fence_\(ordering)"
+    if let parsed = BuiltinFunction(input, uniquingTypesWith: &program.types) {
+      #expect(parsed == .fence(singleThread: false, ordering))
+      expect(parsed, shownAs: input)
+    } else {
+      #expect(!ordering.isFence)
+    }
+  }
+
   /// Returns the textual representation of `f`.
   private func show(_ f: BuiltinFunction) -> String {
     program.show(f)
+  }
+
+  /// Asserts that `f` is shown as `s`.
+  private func expect(
+    _ f: BuiltinFunction, shownAs s: String,
+    fileID: String = #fileID, filePath: String = #filePath,
+    line: Int = #line, column: Int = #column
+  ) {
+    let l = SourceLocation(fileID: fileID, filePath: filePath, line: line, column: column)
+    #expect(program.show(f) == s, sourceLocation: l)
   }
 
 }

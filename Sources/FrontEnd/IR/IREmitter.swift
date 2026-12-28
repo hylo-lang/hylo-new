@@ -148,8 +148,7 @@ internal struct IREmitter {
       // Emit the definition of the global's initializer.
       let global = demandLoweredDeclaration(variable: d)
       let lhs = program[program[d].pattern].pattern
-      let initializer = program[module].ir.identity(function: global.initializer.function!)!
-      defining(initializer, at: program.anchor(introducerOf: d)) { (me) in
+      defining(global.initializer!, at: program.anchor(introducerOf: d)) { (me) in
         me.lowerInitialization(bindingsIn: lhs, storedIn: .parameter(0), consuming: rhs)
         me.lowering(rhs, { $0._return() })
       }
@@ -862,20 +861,7 @@ internal struct IREmitter {
 
     // Are we lowering a built-in call?
     else if let f = program.asBuiltinFunction(program[e].callee) {
-      // `Builtin.assume_[un]initialized` is lowered directly to `assume_state`.
-      if case .assumeInitialized(let s) = f {
-        let x0 = lowered(lvalue: program[e].arguments.uniqueElement!.value)
-        lowering(e) { (me) in
-          me._assume_state(x0, initialized: s)
-          me._assume_state(target, initialized: true)
-        }
-      } else {
-        let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
-        lowering(e) { (me) in
-          let x0 = me._emitApply(builtin: f, instanceOf: t, to: me.program[e].arguments)
-          me._emitInitialize(target, with: x0)
-        }
-      }
+      lower(storeBuiltinCall: e, applying: f, to: target)
     }
 
     // Are we lowering a memberwise initialization?
@@ -892,6 +878,33 @@ internal struct IREmitter {
     // Otherwise lower a function call.
     else {
       lower(call: e, output: target)
+    }
+  }
+
+  /// Generates IR lowering `e`, which is an application of the built-in function `f`, and writing
+  /// the result of the call to `target`.
+  private mutating func lower(
+    storeBuiltinCall e: Call.ID, applying f: BuiltinFunction, to target: IRValue
+  ) {
+    switch f {
+    case .assumeInitialized(let s):
+      // `Builtin.assume_[un]initialized` is lowered directly to `assume_state`.
+      let x0 = lowered(lvalue: program[e].arguments.uniqueElement!.value)
+      lowering(e) { (me) in
+        me._assume_state(x0, initialized: s)
+        me._assume_state(target, initialized: true)
+      }
+
+    default:
+      let t = program.dealiasedType(assignedTo: program[e].callee, assuming: Arrow.self)
+      lowering(e) { (me) in
+        let x0 = me._emitApply(builtin: f, instanceOf: t, to: me.program[e].arguments)
+        if me.program.types[t].output == .void {
+          me._assume_state(target, initialized: true)
+        } else {
+          me._emitInitialize(target, with: x0)
+        }
+      }
     }
   }
 
@@ -1752,18 +1765,24 @@ internal struct IREmitter {
     assert(!program.isLocal(d))
     assert(program[p].introducer.value == .let)
 
-    // Declare the global's initializer.
-    let t = program.types.dealiased(program.type(assignedTo: d))
-    let o = IRParameter(type: t, access: .set, declaration: nil)
-    let newFunction = IRFunction(
-      name: .initializer(d),
-      anchor: program.anchorForDiagnostics(about: d),
-      signature: .init(typeParameters: [], termParameters: [o], output: .indirect))
-    let initializer = program[module].ir.addFunction(newFunction)
+    let storage = program.types.dealiased(program.type(assignedTo: d))
+
+    // Declare the global's initializer if it is defined in the current module.
+    let initializer: IRFunction.ID?
+    if d.module == module {
+      let o = IRParameter(type: storage, access: .set, declaration: nil)
+      let f = IRFunction(
+        name: .initializer(d),
+        anchor: program.anchorForDiagnostics(about: d),
+        signature: .init(typeParameters: [], termParameters: [o], output: .indirect))
+      initializer = program[module].ir.addFunction(f)
+    } else {
+      initializer = nil
+    }
 
     // Declare the global itself.
-    let n = program[module].ir[initializer].name
-    let g = IRGlobal(name: name, storageType: t, alignment: .preferred, initializer: .function(n))
+    let g = IRGlobal(
+      name: name, storageType: storage, alignment: .preferred, initializer: initializer)
     program[module].ir.addGlobal(g)
     return g
   }
@@ -1780,8 +1799,7 @@ internal struct IREmitter {
     }
 
     let w = program.types.demand(Metatype(inhabitant: u))
-    let g = IRGlobal(
-      name: name, storageType: w.erased, alignment: .preferred, initializer: .typeWitness(u))
+    let g = IRGlobal(name: name, storageType: w.erased, alignment: .preferred, initializer: nil)
     program[module].ir.addGlobal(g)
     return g
   }

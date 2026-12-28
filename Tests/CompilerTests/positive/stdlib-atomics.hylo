@@ -1,0 +1,21 @@
+public fun main() {
+  var counter = Atomic(0 as UInt)
+
+  // atomic store
+  &counter.store(1 as UInt)
+
+  // atomicrmw uinc_wrap
+  let one = &counter.increment(through: 2 as UInt)
+  precondition(one == (1 as UInt))
+  let two = &counter.increment(through: 2 as UInt)
+  precondition(two == (2 as UInt))
+
+  // cmpxchgweak
+  let (modified, original) = &counter.compare_and_exchange_strong(
+    expected: 0 as UInt, desired: 4 as UInt)
+  precondition(modified)
+  precondition(original == 0 as UInt)
+
+  // atomic load
+  precondition(counter.load() == 4 as UInt)
+}
