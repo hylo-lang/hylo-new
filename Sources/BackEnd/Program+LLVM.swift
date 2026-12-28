@@ -1287,7 +1287,7 @@ extension Program {
     }
   }
 
-  /// Returns value of `g`, declaring it if necessary.
+  /// Returns the value of `g`, declaring it if necessary.
   private mutating func demandGlobal(
     _ g: IRGlobal, in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
@@ -1309,14 +1309,12 @@ extension Program {
 
   /// Returns the getter of `g`, which is introduced by `d`, declaring it if necessary.
   ///
-  /// Global bindings are compiled into three symbols denoting its storage, its initializer, and
+  /// A global bindings is compiled into three symbols denoting its storage, its initializer, and
   /// its getter. All three symbols are defined in the module in which the global is declared. The
   /// storage and initializer are always private; only the the getter is exported.
   ///
-  /// Unless their values are computed at compile-time, constants are initialized lazily the first
-  /// time their getter is applied using the algorithm below. `handle` is a pointer to the global's
-  /// storage (see: `allocateGlobalBindingStorage(_:in:)`), where `global_init` is the global's
-  /// initializer, and `global_size()` returns the size of its storage at run-time.
+  /// Constants are initialized lazily the first time their getter is applied using the following
+  /// thread-safe algorithm:
   ///
   ///     while true {
   ///       let (payload, is_unallocated) = cmpxchg(handle, 0, 1)
@@ -1342,6 +1340,11 @@ extension Program {
   ///       }
   ///     }
   ///
+  /// `handle` points to a pair made of a pointer-sized integer and a possibly empty buffer called
+  /// *header* and *payload*, respectively (see: `allocateGlobalBindingStorage(_:in:)`). The header
+  /// encodes a pointer to the global's value and doubles as a lock acquired when `cmpxchg` stores
+  /// a bit. `global_size` returns the size of the global's representation in case it is not known
+  /// at compile-time and `global_init` is the global's initializer.
   private mutating func demandGlobalBindingGetter(
     _ g: IRGlobal, named d: BindingDeclaration.ID,in ctx: inout ModuleGenerationContext
   ) -> SwiftyLLVM.Function.UnsafeReference {
@@ -1360,7 +1363,7 @@ extension Program {
     if isPrivate(d) { ctx.llvm.setLinkage(.private, for: getter) }
 
     /// The storage of the global, allocated in the module being compiled.
-    let handle = allocateGlobalBindingStorage(g, in: &ctx)
+    let (handle, onHeap) = allocateGlobalBindingStorage(g, in: &ctx)
     /// The getter's entry
     let entry = ctx.llvm.appendBlock(to: getter)
     /// The start of the algorithm.
@@ -1378,7 +1381,7 @@ extension Program {
 
     ctx.llvm.insertBr(to: start, at: ctx.llvm.endOf(entry))
 
-    // (pointer_to_payload, is_unallocated) = compare_and_exchange(handle, 0, 1)
+    // (payload, is_unallocated) = cmpxchg(handle, 0, 1)
     let iptr = ctx.llvm.iptr
     var cursor = ctx.llvm.endOf(start)
     let response = ctx.llvm.insertAtomicCmpXchg(
@@ -1394,8 +1397,8 @@ extension Program {
     ctx.llvm.insertCondBr(if: x0, then: allocate, else: checkInitialized, at: cursor)
 
     // First case: we're responsible for allocation and initialization.
-    // TODO
     ctx.llvm.insertUnreachable(at: ctx.llvm.endOf(allocate))
+    unimplemented(if: onHeap, "dynamically-sized global bindings")
 
     // Second case: is the payload initialized?
     cursor = ctx.llvm.endOf(checkInitialized)
@@ -1409,7 +1412,7 @@ extension Program {
       ],
       default: acquireInitialize, at: cursor)     // Let's apply for the job.
 
-    // (pointer_to_payload, lock_acquired) = compare_and_exchange(handle, pointer_to_payload, 1)
+    // (_, acquired) = cmpxchg(handle, payload, 1)
     cursor = ctx.llvm.endOf(acquireInitialize)
     let x1 = ctx.llvm.insertAtomicCmpXchg(
       handle, old: payload, new: iptr.unsafe[].constant(1),
@@ -1441,13 +1444,14 @@ extension Program {
 
     // Payload's already initialized.
     cursor = ctx.llvm.endOf(done)
-    let z = ctx.llvm.insertIntToPtr(payload, at: cursor)
-    ctx.llvm.insertReturn(z, at: cursor)
+    let r1 = ctx.llvm.insertIntToPtr(payload, at: cursor)
+    ctx.llvm.insertReturn(r1, at: cursor)
 
     return getter
   }
 
-  /// Generates IR allocating the storage of `g`, which is declared in the current module.
+  /// Generates IR allocating the storage of `g` returning the allocation and a flag indicating
+  /// whether `g`'s value should be stored on heap.
   ///
   /// This method allocates a global pair `{Int, Int8[p + s]}`, aligned at 4 bytes or more. The
   /// first and second components are referred to as the *header* and *payload* hereafter.
@@ -1463,9 +1467,11 @@ extension Program {
   ///
   /// In both cases, the second lowest bit of the header is set to specify that the global is not
   /// initialized. This flag will be modified by the global's getter.
+  ///
+  /// - Requires: `g` is declared in the current module,
   private mutating func allocateGlobalBindingStorage(
     _ g: IRGlobal, in ctx: inout ModuleGenerationContext
-  ) -> SwiftyLLVM.GlobalVariable.UnsafeReference {
+  ) -> (SwiftyLLVM.GlobalVariable.UnsafeReference, requiresDynamicAllocation: Bool) {
     let iptr = ctx.llvm.iptr
 
     // Compute the size and padding of the payload.
@@ -1501,7 +1507,7 @@ extension Program {
       ctx.llvm.setInitializer(initializer, for: handle)
     }
 
-    return handle
+    return (handle, padded == nil)
   }
 
   /// Returns a global LLVM variable representing a witness of `t`, declaring it if necessary.
