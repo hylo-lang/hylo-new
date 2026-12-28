@@ -35,11 +35,11 @@ public struct IRGlobal: Hashable, Sendable {
   ///
   /// This property is `nil` if `name` identifies a type witness. In that case, the value of the
   /// global is defined by its name (i.e., the associated value of the `.witness` case).
-  public let initializer: IRFunction.Name?
+  public let initializer: IRFunction.ID?
 
   /// Creates an instance with the given properties.
   public init(
-    name: Name, storageType: AnyTypeIdentity, alignment: IRAlignment, initializer: IRFunction.Name?
+    name: Name, storageType: AnyTypeIdentity, alignment: IRAlignment, initializer: IRFunction.ID?
   ) {
     self.name = name
     self.storageType = storageType

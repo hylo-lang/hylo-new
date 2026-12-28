@@ -148,8 +148,7 @@ internal struct IREmitter {
       // Emit the definition of the global's initializer.
       let global = demandLoweredDeclaration(variable: d)
       let lhs = program[program[d].pattern].pattern
-      let initializer = program[module].ir.identity(function: global.initializer!)!
-      defining(initializer, at: program.anchor(introducerOf: d)) { (me) in
+      defining(global.initializer!, at: program.anchor(introducerOf: d)) { (me) in
         me.lowerInitialization(bindingsIn: lhs, storedIn: .parameter(0), consuming: rhs)
         me.lowering(rhs, { $0._return() })
       }
@@ -1758,18 +1757,24 @@ internal struct IREmitter {
     assert(!program.isLocal(d))
     assert(program[p].introducer.value == .let)
 
+    let storage = program.types.dealiased(program.type(assignedTo: d))
+
     // Declare the global's initializer if it is defined in the current module.
-    let t = program.types.dealiased(program.type(assignedTo: d))
-    let o = IRParameter(type: t, access: .set, declaration: nil)
-    let f = IRFunction(
-      name: .initializer(d),
-      anchor: program.anchorForDiagnostics(about: d),
-      signature: .init(typeParameters: [], termParameters: [o], output: .indirect))
-    let initializer = program[module].ir.addFunction(f)
+    let initializer: IRFunction.ID?
+    if d.module == module {
+      let o = IRParameter(type: storage, access: .set, declaration: nil)
+      let f = IRFunction(
+        name: .initializer(d),
+        anchor: program.anchorForDiagnostics(about: d),
+        signature: .init(typeParameters: [], termParameters: [o], output: .indirect))
+      initializer = program[module].ir.addFunction(f)
+    } else {
+      initializer = nil
+    }
 
     // Declare the global itself.
-    let n = program[module].ir[initializer].name
-    let g = IRGlobal(name: name, storageType: t, alignment: .preferred, initializer: n)
+    let g = IRGlobal(
+      name: name, storageType: storage, alignment: .preferred, initializer: initializer)
     program[module].ir.addGlobal(g)
     return g
   }

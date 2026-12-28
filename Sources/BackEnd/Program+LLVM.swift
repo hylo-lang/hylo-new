@@ -1420,7 +1420,7 @@ extension Program {
 
     // Initialization lock's been acquired.
     cursor = ctx.llvm.endOf(initialize)
-    let initializer = demandFunction(named: g.initializer!, in: &ctx)
+    let initializer = demandFunction(g.initializer!, in: &ctx)
     let payloadPattern = ctx.llvm.insertBitwiseAnd(
       payload, iptr.unsafe[].constant(-4), at: cursor)
     let payloadSansTag = ctx.llvm.insertIntToPtr(payloadPattern, at: cursor)
