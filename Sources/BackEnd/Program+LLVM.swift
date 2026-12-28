@@ -654,7 +654,7 @@ extension Program {
     _ i: IRGlobalAccess.ID, in ctx: inout FunctionGenerationContext
   ) -> AnyInstructionIdentity? {
     let s = ctx.ir.at(i)
-    let x = demandGlobal(s.source, in: &ctx.module)
+    let x = demandGlobal(s.source, in: &ctx)
     ctx.value[.register(i.erased)] = x.v
     return ctx.ir.instruction(after: i.erased)
   }
@@ -1287,21 +1287,221 @@ extension Program {
     }
   }
 
-  /// Returns the global LLVM variable corresponding to `g`, declaring it if necessary.
+  /// Returns value of `g`, declaring it if necessary.
   private mutating func demandGlobal(
-    _ g: IRGlobal, in ctx: inout ModuleGenerationContext
-  ) -> SwiftyLLVM.GlobalVariable.UnsafeReference {
-    let name = llvmName(global: g.name)
-    if let existing = ctx.llvm.global(named: name) {
+    _ g: IRGlobal, in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    switch g.name {
+    case .lowered(let d):
+      return demandGlobalBinding(g, named: d, in: &ctx)
+    case .witness(let t):
+      return demandGlobalTypeWitness(t, in: &ctx.module).v
+    }
+  }
+
+  /// Returns value of `g`, which is introduced by `d`, declaring it if necessary.
+  private mutating func demandGlobalBinding(
+    _ g: IRGlobal, named d: BindingDeclaration.ID, in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    let getter = demandGlobalBindingGetter(g, named: d, in: &ctx.module)
+    return ctx.module.llvm.insertCall(getter, on: [], at: ctx.insertionPoint!).v
+  }
+
+  /// Returns the getter of `g`, which is introduced by `d`, declaring it if necessary.
+  ///
+  /// Global bindings are compiled into three symbols denoting its storage, its initializer, and
+  /// its getter. All three symbols are defined in the module in which the global is declared. The
+  /// storage and initializer are always private; only the the getter is exported.
+  ///
+  /// Unless their values are computed at compile-time, constants are initialized lazily the first
+  /// time their getter is applied using the algorithm below. `handle` is a pointer to the global's
+  /// storage (see: `allocateGlobalBindingStorage(_:in:)`), where `global_init` is the global's
+  /// initializer, and `global_size()` returns the size of its storage at run-time.
+  ///
+  ///     while true {
+  ///       let (payload, is_unallocated) = cmpxchg(handle, 0, 1)
+  ///       if is_unallocated {
+  ///         let p = malloc(global_size())
+  ///         global_init(p)
+  ///         store_atomic(handle, p)
+  ///         return p
+  ///       }
+  ///
+  ///       match payload & 0b11 {
+  ///         case 1 { continue }
+  ///         case 0 { return payload & ~0b11 }
+  ///         case _ {
+  ///           let (_, acquired) = cmpxchg(handle, payload, 1)
+  ///           if acquired {
+  ///             let p = payload & ~0b11
+  ///             global_init(p)
+  ///             store_atomic(handle, p)
+  ///             return p
+  ///           }
+  ///         }
+  ///       }
+  ///     }
+  ///
+  private mutating func demandGlobalBindingGetter(
+    _ g: IRGlobal, named d: BindingDeclaration.ID,in ctx: inout ModuleGenerationContext
+  ) -> SwiftyLLVM.Function.UnsafeReference {
+    let getterName = llvmName(global: g.name)
+    if let existing = ctx.llvm.function(named: getterName) {
       return existing
     }
 
-    switch g.name {
-    case .lowered:
-      fatalError("TODO: global bindings")
-    case .witness(let t):
-      return demandGlobalTypeWitness(t, in: &ctx)
+    let getterType = ctx.llvm.functionType(from: [], to: ctx.llvm.ptr.t)
+    let getter = ctx.llvm.declareFunction(getterName, getterType)
+
+    // Nothing more to do if the global is declared in a different module.
+    if d.module != ctx.hylo { return getter }
+
+    // Otherwise, we must define the getter.
+    if isPrivate(d) { ctx.llvm.setLinkage(.private, for: getter) }
+
+    /// The storage of the global, allocated in the module being compiled.
+    let handle = allocateGlobalBindingStorage(g, in: &ctx)
+    /// The getter's entry
+    let entry = ctx.llvm.appendBlock(to: getter)
+    /// The start of the algorithm.
+    let start = ctx.llvm.appendBlock(to: getter)
+    /// Where control flow jumps if the payload is not allocated.
+    let allocate = ctx.llvm.appendBlock(to: getter)
+    /// Where control flow jumps to check whether the payload is initialized.
+    let checkInitialized = ctx.llvm.appendBlock(to: getter)
+    /// Where control flow jumps to acquire the initialization lock.
+    let acquireInitialize = ctx.llvm.appendBlock(to: getter)
+    /// Where control flow jumps to initialize the payload.
+    let initialize = ctx.llvm.appendBlock(to: getter)
+    /// Where control when the global is ready to use.
+    let done = ctx.llvm.appendBlock(to: getter)
+
+    ctx.llvm.insertBr(to: start, at: ctx.llvm.endOf(entry))
+
+    // (pointer_to_payload, is_unallocated) = compare_and_exchange(handle, 0, 1)
+    let iptr = ctx.llvm.iptr
+    var cursor = ctx.llvm.endOf(start)
+    let response = ctx.llvm.insertAtomicCmpXchg(
+      handle, old: iptr.unsafe[].zero, new: iptr.unsafe[].constant(1),
+      successOrdering: .acquire, failureOrdering: .acquire, weak: false, singleThread: false,
+      at: cursor)
+
+    // If compare-and-exchange succeeded, then we've acquired the initialization lock and become
+    // responsible for allocating and initializing the payload. If it failed, the value read from
+    // memory is either a pointer to the payload, tagged with on its second lowest bit with its
+    // initialization status, or the information that another thread acquired the lock.
+    let x0 = ctx.llvm.insertExtractValue(from: response, at: 1, at: cursor)
+    ctx.llvm.insertCondBr(if: x0, then: allocate, else: checkInitialized, at: cursor)
+
+    // First case: we're responsible for allocation and initialization.
+    // TODO
+    ctx.llvm.insertUnreachable(at: ctx.llvm.endOf(allocate))
+
+    // Second case: is the payload initialized?
+    cursor = ctx.llvm.endOf(checkInitialized)
+    let payload = ctx.llvm.insertExtractValue(from: response, at: 0, at: cursor)
+    let tag = ctx.llvm.insertBitwiseAnd(payload, iptr.unsafe[].constant(3), at: cursor)
+    ctx.llvm.insertSwitch(
+      on: tag,
+      cases: [
+        (iptr.unsafe[].constant(0b00).v, done),   // Payload is initialized
+        (iptr.unsafe[].constant(0b01).v, start),  // Someone else acquired the lock
+      ],
+      default: acquireInitialize, at: cursor)     // Let's apply for the job.
+
+    // (pointer_to_payload, lock_acquired) = compare_and_exchange(handle, pointer_to_payload, 1)
+    cursor = ctx.llvm.endOf(acquireInitialize)
+    let x1 = ctx.llvm.insertAtomicCmpXchg(
+      handle, old: payload, new: iptr.unsafe[].constant(1),
+      successOrdering: .acquire, failureOrdering: .acquire, weak: true, singleThread: false,
+      at: cursor)
+    let lockAcquired = ctx.llvm.insertExtractValue(from: x1, at: 1, at: cursor)
+    ctx.llvm.insertCondBr(if: lockAcquired, then: initialize, else: start, at: cursor)
+
+    // Initialization lock's been acquired.
+    cursor = ctx.llvm.endOf(initialize)
+    let initializer = demandFunction(named: g.initializer!, in: &ctx)
+    let payloadPattern = ctx.llvm.insertBitwiseAnd(
+      payload, iptr.unsafe[].constant(-4), at: cursor)
+    let payloadSansTag = ctx.llvm.insertIntToPtr(payloadPattern, at: cursor)
+
+    switch initializer.prototype.mapping.output!.convention {
+    case .erased:
+      _ = ctx.llvm.insertCall(initializer.value, on: [], at: cursor)
+    case .byReference:
+      _ = ctx.llvm.insertCall(initializer.value, on: [payloadSansTag.v], at: cursor)
+    case .byValue:
+      let r = ctx.llvm.insertCall(initializer.value, on: [], at: cursor)
+      ctx.llvm.insertStore(r, to: payloadSansTag, at: cursor)
     }
+
+    let r0 = ctx.llvm.insertStore(payloadPattern, to: handle, at: cursor)
+    ctx.llvm.setOrdering(.release, for: r0)
+    ctx.llvm.insertReturn(payloadSansTag, at: cursor)
+
+    // Payload's already initialized.
+    cursor = ctx.llvm.endOf(done)
+    let z = ctx.llvm.insertIntToPtr(payload, at: cursor)
+    ctx.llvm.insertReturn(z, at: cursor)
+
+    return getter
+  }
+
+  /// Generates IR allocating the storage of `g`, which is declared in the current module.
+  ///
+  /// This method allocates a global pair `{Int, Int8[p + s]}`, aligned at 4 bytes or more. The
+  /// first and second components are referred to as the *header* and *payload* hereafter.
+  ///
+  /// If the size of the global's value is known at compile-time, then `s` is equal to that size
+  /// and the header stores a pointer to payload offset by `p`, which is the padding necessary to
+  /// satisfy the alignment requirement of the global's value. In this case, the global's value is
+  /// intended to be stored in the payload eventually.
+  ///
+  /// If the size of the global's value is not known at compile-time, then `p + s = 0` and the
+  /// header stores a null pointer. In this case, the global's value is intended to be stored on
+  /// the heap eventually.
+  ///
+  /// In both cases, the second lowest bit of the header is set to specify that the global is not
+  /// initialized. This flag will be modified by the global's getter.
+  private mutating func allocateGlobalBindingStorage(
+    _ g: IRGlobal, in ctx: inout ModuleGenerationContext
+  ) -> SwiftyLLVM.GlobalVariable.UnsafeReference {
+    let iptr = ctx.llvm.iptr
+
+    // Compute the size and padding of the payload.
+    assert(ctx.llvm.layout.preferredAlignment(of: iptr) >= 4)
+    let t = metadata(g.storageType, in: &ctx)
+    let a = max(ctx.llvm.layout.preferredAlignment(of: iptr), t.layout.alignment.bytes)
+    let p = max(ctx.llvm.layout.pointerSize - a, 0)
+    let padded = t.layout.size.fixed.map({ (s) in s + p })
+
+    // Allocate the pair.
+    let storage = ctx.llvm.structType(
+      [iptr.t, ctx.llvm.arrayType(padded ?? 0, ctx.llvm.i8).t])
+    let handle = ctx.llvm.addGlobalVariable(nil, storage)
+    ctx.llvm.setAlignment(a, for: handle)
+    ctx.llvm.setLinkage(.private, for: handle)
+
+    // Initialize the pair.
+    if let n = padded {
+      let head = ctx.llvm.constantGetElementPointer(
+        of: handle, typed: storage, indices: [
+          ctx.llvm.i32.unsafe[].constant(1).v,
+          ctx.llvm.i32.unsafe[].constant(p).v,
+        ])
+      let tail = ctx.llvm.arrayConstant(bytes: repeatElement(0, count: n))
+      let x0 = ctx.llvm.constantPointerToInteger(bitPattern: head)
+      let x1 = ctx.llvm.constantAdd(x0, iptr.unsafe[].constant(2))
+      let initializer = ctx.llvm.structConstant(of: storage, aggregating: [x1, tail.v])
+      ctx.llvm.setInitializer(initializer, for: handle)
+    } else {
+      let head = iptr.unsafe[].constant(2)
+      let tail = ctx.llvm.arrayConstant(bytes: repeatElement(0, count: 0))
+      let initializer = ctx.llvm.structConstant(of: storage, aggregating: [head.v, tail.v])
+      ctx.llvm.setInitializer(initializer, for: handle)
+    }
+
+    return handle
   }
 
   /// Returns a global LLVM variable representing a witness of `t`, declaring it if necessary.
@@ -1315,8 +1515,6 @@ extension Program {
     _ t: AnyTypeIdentity, in ctx: inout ModuleGenerationContext
   ) -> SwiftyLLVM.GlobalVariable.UnsafeReference {
     let name = llvmName(global: .witness(t))
-
-    // Did we already computed the type result?
     if let existing = ctx.llvm.global(named: name) {
       return existing
     }
@@ -1364,8 +1562,6 @@ extension Program {
     _ t: UniversalType.ID, in ctx: inout ModuleGenerationContext
   ) -> SwiftyLLVM.Function.UnsafeReference {
     let name = mangled(IRFunction.Name.typeWitnessConstructor(t))
-
-    // Did we already compute the type result?
     if let existing = ctx.llvm.function(named: name) {
       return existing
     }

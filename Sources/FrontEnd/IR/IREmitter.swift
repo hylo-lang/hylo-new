@@ -1758,14 +1758,14 @@ internal struct IREmitter {
     assert(!program.isLocal(d))
     assert(program[p].introducer.value == .let)
 
-    // Declare the global's initializer.
+    // Declare the global's initializer if it is defined in the current module.
     let t = program.types.dealiased(program.type(assignedTo: d))
     let o = IRParameter(type: t, access: .set, declaration: nil)
-    let newFunction = IRFunction(
+    let f = IRFunction(
       name: .initializer(d),
       anchor: program.anchorForDiagnostics(about: d),
       signature: .init(typeParameters: [], termParameters: [o], output: .indirect))
-    let initializer = program[module].ir.addFunction(newFunction)
+    let initializer = program[module].ir.addFunction(f)
 
     // Declare the global itself.
     let n = program[module].ir[initializer].name
