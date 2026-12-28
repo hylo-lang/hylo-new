@@ -65,6 +65,26 @@ public struct Pointer<Pointee> is Deinitializable {
     .new()
   }
 
+  /// Projects a pointer to the storage containing `value`.
+  ///
+  /// The projected pointer is only valid until throughout the lifetime of the projection (i.e., up
+  /// its last use). Using its value once the projection ended triggers undefined behavior.
+  ///
+  /// The pointer points to initialized and immutable storage.
+  public static subscript to(value: Pointee) -> Pointer<Pointee> {
+    yield Pointer(value: Builtin.address(of: value))
+  }
+
+  /// Projects a pointer to the storage containing `value` that can be used for writing.
+  ///
+  /// The projected pointer is only valid until throughout the lifetime of the projection (i.e., up
+  /// its last use). Using its value once the projection ended triggers undefined behavior.
+  ///
+  /// The pointer points to initialized and immutable storage.
+  public static subscript to(mutable value: inout Pointee) -> Pointer<Pointee> {
+    yield Pointer(value: Builtin.address(of: value))
+  }
+
   // MARK: Conformance to Copyable.
 
   /// Returns an equivalent instance.
