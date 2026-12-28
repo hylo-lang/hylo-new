@@ -606,11 +606,15 @@ struct CompilerTests {
     _ observed: ExecutionReport, describedBy input: TestDescription,
     reportingFailuresTo log: inout FailureLog
   ) {
-    if let o = input.manifest.artifactExpectations[.stdout] {
-      log.expectEqual(observed.standardOutput, o, "mismatched standard output")
+    if let expected = input.manifest.artifactExpectations[.stdout] {
+      let o = observed.standardOutput.normalizedLineEndings()
+      let e = expected.normalizedLineEndings()
+      log.expectEqual(o, e, "mismatched standard output")
     }
-    if let o = input.manifest.artifactExpectations[.stderr] {
-      log.expectEqual(observed.standardOutput, o, "mismatched standard error")
+    if let expected = input.manifest.artifactExpectations[.stderr] {
+      let o = observed.standardOutput.normalizedLineEndings()
+      let e = expected.normalizedLineEndings()
+      log.expectEqual(o, e, "mismatched standard error")
     }
   }
 
