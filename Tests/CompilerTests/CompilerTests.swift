@@ -136,9 +136,15 @@ struct CompilerTests {
     /// The executable generated from the compiled program.
     case executable = "executable"
 
+    /// The contents of the compiled program's standard output.
+    case stdout = "stdout"
+
+    /// The contents of the compiled program's standard error.
+    case stderr = "stderr"
+
     /// All textual artifacts of the compilation and testing pipeline.
     static var allTextual: [ArtifactTag] {
-      [.rawIR, .refinedIR, .llvmIR]
+      [.rawIR, .refinedIR, .llvmIR, .stdout]
     }
 
     /// The minimum stage of compilation to produce this artifact.
@@ -148,6 +154,8 @@ struct CompilerTests {
       case .refinedIR: .lowering
       case .llvmIR: .llvm
       case .executable: .execution
+      case .stdout: .execution
+      case .stderr: .execution
       }
     }
 
@@ -161,6 +169,8 @@ struct CompilerTests {
       case .refinedIR: 1
       case .llvmIR: 2
       case .executable: 3
+      case .stdout: 4
+      case .stderr: 5
       }
     }
 
@@ -220,7 +230,7 @@ struct CompilerTests {
     let expectedDiagnostics: [FileName: String]
 
     /// The intermediate compilation artifacts.
-    let artifacts: Artifacts
+    var artifacts: Artifacts
 
   }
 
@@ -296,24 +306,26 @@ struct CompilerTests {
     await loggingSourceOnFailure(root: input.root) { (log) in
       // Compile the input up until the specified stage.
       let o = input.manifest.optimizations != .none
-      let r = try await compile(input, withOptimizations: o, reportingFailuresTo: &log)
+      var r = try await compile(input, withOptimizations: o, reportingFailuresTo: &log)
       try assertSansError(r.driver.program)
 
       // Should an executable be tested?
       if input.manifest.stage == .execution {
+        // Run the program.
         let e = try #require(r.artifacts.executable)
+        let execution = try await execute(e, workingDirectory: input.workingDirectory)
+        r.artifacts.record(execution.standardOutput, for: .stdout)
+        r.artifacts.record(execution.standardError, for: .stderr)
 
-        let execution = if let q = Self.testRunner {
-          try await executeSubprocess(
-            q, arguments: [e.path], workingDirectory: input.workingDirectory)
-        } else {
-          try await executeSubprocess(.path(e), workingDirectory: input.workingDirectory)
-        }
+        // Check its exit status.
         if input.manifest.shouldTrap {
           log.expect(execution.isAbnormalFailure, "program did not trap")
         } else {
           assertExitStatus(execution, describedBy: input, reportingFailuresTo: &log)
         }
+
+        // Check the contents of its standard output and error.
+        assertOutputs(execution, describedBy: input, reportingFailuresTo: &log)
       }
 
       if log.failed || alwaysSaveArtifacts { try r.artifacts.save(into: input) }
@@ -489,6 +501,17 @@ struct CompilerTests {
     }
   }
 
+  /// Runs `executable` in the working directory `w`.
+  private func execute(
+    _ executable: URL, workingDirectory w: URL
+  ) async throws -> ExecutionReport {
+    if let q = Self.testRunner {
+      return try await executeSubprocess(q, arguments: [executable.path], workingDirectory: w)
+    } else {
+      return try await executeSubprocess(.path(executable), workingDirectory: w)
+    }
+  }
+
   /// Asserts that the `observed` artifact tagged `tag` matches `expected`, if present.
   private func assertArtifact(
     _ tag: ArtifactTag, expected: String?, observed: String,
@@ -568,12 +591,27 @@ struct CompilerTests {
   }
 
   /// Asserts that the exit code of `observed` matches the one described by `input`.
-  private func assertExitStatus(_ observed: ExecutionReport, describedBy input: TestDescription,
+  private func assertExitStatus(
+    _ observed: ExecutionReport, describedBy input: TestDescription,
     reportingFailuresTo log: inout FailureLog
   ) {
     log.expectEqual(
       observed.exitCode, input.manifest.exitStatus,
       "mismatched exit code.\n\(observed.details(reportingAt: input.root))")
+  }
+
+  /// Asserts that the contents of the standard output and error of `observed` match the contents
+  /// described by `input`.
+  private func assertOutputs(
+    _ observed: ExecutionReport, describedBy input: TestDescription,
+    reportingFailuresTo log: inout FailureLog
+  ) {
+    if let o = input.manifest.artifactExpectations[.stdout] {
+      log.expectEqual(observed.standardOutput, o, "mismatched standard output")
+    }
+    if let o = input.manifest.artifactExpectations[.stderr] {
+      log.expectEqual(observed.standardOutput, o, "mismatched standard error")
+    }
   }
 
   /// Returns a message explaining `delta`, which is the result of comparing `expectation` to some
