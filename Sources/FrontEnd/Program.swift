@@ -529,18 +529,13 @@ public struct Program: Sendable {
     }
   }
 
-  /// Returns true iff `d`'s parent is either not a trait or private.
-  private func parentIsPrivateIfTrait<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    if let p = parent(containing: d, as: TraitDeclaration.self) {
-      isPrivate(p)
-    } else {
-      true
-    }
-  }
-
   /// Returns `true` iff `d` will not appear in the ABI of its module.
   public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    !isExposed(d) && !isPublicToModuleBoundary(d) && parentIsPrivateIfTrait(d)
+    if let p = parent(containing: d, as: TraitDeclaration.self) {
+      return isPrivate(p) // TODO: https://github.com/hylo-lang/hylo-new/issues/765
+    } else {
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
+    }
   }
 
   /// Returns `true` iff `d` will not appear in the ABI of its module.
@@ -556,6 +551,11 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` iff `f` will not appear in the ABI of its module.
+  /// 
+  /// If `f` is synthesized, it either:
+  ///  - implements a requirement, which is only called directly from the module (private); or
+  ///  - projects the synthesized conformance of a structural type (i.e., a tuple). This
+  ///    conformance may be used from another module via cross-module inlining.
   public func isPrivate(_ f: IRFunction.Name) -> Bool {
     switch f {
     case .lowered(let d):
@@ -563,10 +563,6 @@ public struct Program: Sendable {
     case .initializer(let d):
       return isPrivate(d)
     case .synthesized(let d, _):
-      // `f` either:
-      //  - implements a requirement, which is only called directly from the module (private); or
-      //  - projects the synthesized conformance of a structural type (i.e., a tuple). This
-      //    conformance may be used from another module upon cross-module inlining.
       return isRequirement(d)
     case .implementation(_, let d, _):
       return isPrivate(d)
