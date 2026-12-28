@@ -1298,7 +1298,7 @@ extension Program {
     }
   }
 
-  /// Returns value of `g`, declaring it if necessary.
+  /// Returns the value of `g`, declaring it if necessary.
   private mutating func demandGlobal(
     _ g: IRGlobal, in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
@@ -1310,7 +1310,7 @@ extension Program {
     }
   }
 
-  /// Returns value of `g`, which is introduced by `d`, declaring it if necessary.
+  /// Returns the value of `g`, which is introduced by `d`, declaring it if necessary.
   private mutating func demandGlobalBinding(
     _ g: IRGlobal, named d: BindingDeclaration.ID, in ctx: inout FunctionGenerationContext
   ) -> LLVMValue {
@@ -1320,7 +1320,7 @@ extension Program {
 
   /// Returns the getter of `g`, which is introduced by `d`, declaring it if necessary.
   ///
-  /// Global bindings are compiled into three symbols denoting its storage, its initializer, and
+  /// A global bindings is compiled into three symbols denoting its storage, its initializer, and
   /// its getter. All three symbols are defined in the module in which the global is declared. The
   /// storage and initializer are always private; only the the getter is exported.
   ///
