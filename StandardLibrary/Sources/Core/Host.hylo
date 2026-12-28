@@ -14,12 +14,18 @@ public fun free(address: Pointer<Never>)
 
 // MARK: Descriptors and Streams
 
+/// Associates a stream with `descriptor`, which is an existing file descriptor, and `mode`, which
+/// describes the behavior of the stream, returning a pointer to that stream.
 @extern_c_indirect("c_fdopen_indirect")
 public fun fdopen(descriptor: Int, mode: Pointer<UInt8>) -> Pointer<Never>
 
+/// Writes `count * size` bytes to `stream` read from `data`, reporting the number of elements
+/// written to `result`.
 @extern_c_indirect("c_fwrite_indirect")
 public fun fwrite(data: Pointer<UInt8>, size: Int, count: Int, stream: Pointer<Never>) -> Int
 
+/// Forces a write of all user-space buffered data for `stream`, which is an output or update
+/// stream, returning 0 iff the operation on succeeded.
 @extern_c_indirect("c_fflush_indirect")
 public fun fflush(stream: Pointer<Never>) -> Int
 
