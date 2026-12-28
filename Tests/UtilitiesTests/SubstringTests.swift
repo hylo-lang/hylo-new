@@ -34,7 +34,20 @@ final class SubstringTests: XCTestCase {
   }
 
   func testUnescaped() {
-    XCTAssertEqual("one\\ntwo".unescaped, "one\ntwo")
+    // Escapes are replaced as many times as they occur.
+    XCTAssertEqual(#"ab\0cd\0ef"#.unescaped, "ab\0cd\0ef")
+    XCTAssertEqual(#"ab\tcd\tef"#.unescaped, "ab\tcd\tef")
+    XCTAssertEqual(#"ab\ncd\nef"#.unescaped, "ab\ncd\nef")
+    XCTAssertEqual(#"ab\rcd\ref"#.unescaped, "ab\rcd\ref")
+    XCTAssertEqual(#"ab\"cd\"ef"#.unescaped, "ab\"cd\"ef")
+    XCTAssertEqual(#"ab\'cd\'ef"#.unescaped, "ab\'cd\'ef")
+    XCTAssertEqual(#"ab\\cd\\ef"#.unescaped, "ab\\cd\\ef")
+
+    // Escaped `\` before an escape are preserved.
+    XCTAssertEqual(#"\n\\\n\n"#.unescaped, "\n\\\n\n")
+
+    // Invalid escapes are not modified.
+    XCTAssertEqual(#"\a"#.unescaped, "\\a")
   }
 
 }

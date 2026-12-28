@@ -1,4 +1,13 @@
-import FoundationShim
+/// A map from a character to its corresponding escape symbol.
+private let escapes: [Character: Character] = [
+  #"0"#: "\0",
+  #"t"#: "\t",
+  #"n"#: "\n",
+  #"r"#: "\r",
+  #"""#: "\"",
+  #"'"#: "\'",
+  #"\"#: "\\",
+]
 
 extension StringProtocol {
 
@@ -38,13 +47,22 @@ extension StringProtocol {
 
   /// `self` in which escaped sequences have been replaced by the characters that they represent.
   public var unescaped: String {
-    let entities = ["\0", "\t", "\n", "\r", "\"", "\'", "\\"]
-    var current = String(self)
-    for e in entities {
-      let s = String(e.debugDescription.dropFirst().dropLast())
-      current = current.replacingOccurrences(of: s, with: e)
+    let escape: Character = "\\"
+    var result = ""
+    var rest = startIndex
+    while let i = self[rest...].firstIndex(of: escape) {
+      let j = index(after: i)
+      if (j != endIndex), let e = escapes[self[j]] {
+        result.append(contentsOf: self[rest ..< i])
+        result.append(e)
+        rest = index(after: j)
+      } else {
+        result.append(contentsOf: self[rest ..< j])
+        rest = j
+      }
     }
-    return current
+    result.append(contentsOf: self[rest ..< endIndex])
+    return result
   }
 
 }
@@ -95,6 +113,15 @@ extension String.StringInterpolation {
     list: L, joinedBy separator: String = ", "
   ) {
     appendLiteral(list.descriptions(joinedBy: separator))
+  }
+
+}
+
+extension Character {
+
+  /// Returns `true` iff `self` is the escape character.
+  fileprivate var isEscape: Bool {
+    self == "\\"
   }
 
 }
