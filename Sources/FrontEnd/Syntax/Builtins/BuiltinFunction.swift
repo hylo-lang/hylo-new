@@ -193,243 +193,20 @@ public enum BuiltinFunction: Hashable, Sendable {
   /// end of, that allocation.
   case advancedByBytes(byteOffset: MachineType.ID, inBounds: Bool)
 
-  //  case atomic_store_relaxed(MachineType.ID)
-  //
-  //  case atomic_store_release(MachineType.ID)
-  //
-  //  case atomic_store_seqcst(MachineType.ID)
-  //
-  //  case atomic_load_relaxed(MachineType.ID)
-  //
-  //  case atomic_load_acquire(MachineType.ID)
-  //
-  //  case atomic_load_seqcst(MachineType.ID)
-  //
-  //  case atomic_swap_relaxed(MachineType.ID)
-  //
-  //  case atomic_swap_acquire(MachineType.ID)
-  //
-  //  case atomic_swap_release(MachineType.ID)
-  //
-  //  case atomic_swap_acqrel(MachineType.ID)
-  //
-  //  case atomic_swap_seqcst(MachineType.ID)
-  //
-  //  case atomic_add_relaxed(MachineType.ID)
-  //
-  //  case atomic_add_acquire(MachineType.ID)
-  //
-  //  case atomic_add_release(MachineType.ID)
-  //
-  //  case atomic_add_acqrel(MachineType.ID)
-  //
-  //  case atomic_add_seqcst(MachineType.ID)
-  //
-  //  case atomic_fadd_relaxed(MachineType.ID)
-  //
-  //  case atomic_fadd_acquire(MachineType.ID)
-  //
-  //  case atomic_fadd_release(MachineType.ID)
-  //
-  //  case atomic_fadd_acqrel(MachineType.ID)
-  //
-  //  case atomic_fadd_seqcst(MachineType.ID)
-  //
-  //  case atomic_sub_relaxed(MachineType.ID)
-  //
-  //  case atomic_sub_acquire(MachineType.ID)
-  //
-  //  case atomic_sub_release(MachineType.ID)
-  //
-  //  case atomic_sub_acqrel(MachineType.ID)
-  //
-  //  case atomic_sub_seqcst(MachineType.ID)
-  //
-  //  case atomic_fsub_relaxed(MachineType.ID)
-  //
-  //  case atomic_fsub_acquire(MachineType.ID)
-  //
-  //  case atomic_fsub_release(MachineType.ID)
-  //
-  //  case atomic_fsub_acqrel(MachineType.ID)
-  //
-  //  case atomic_fsub_seqcst(MachineType.ID)
-  //
-  //  case atomic_max_relaxed(MachineType.ID)
-  //
-  //  case atomic_max_acquire(MachineType.ID)
-  //
-  //  case atomic_max_release(MachineType.ID)
-  //
-  //  case atomic_max_acqrel(MachineType.ID)
-  //
-  //  case atomic_max_seqcst(MachineType.ID)
-  //
-  //  case atomic_umax_relaxed(MachineType.ID)
-  //
-  //  case atomic_umax_acquire(MachineType.ID)
-  //
-  //  case atomic_umax_release(MachineType.ID)
-  //
-  //  case atomic_umax_acqrel(MachineType.ID)
-  //
-  //  case atomic_umax_seqcst(MachineType.ID)
-  //
-  //  case atomic_fmax_relaxed(MachineType.ID)
-  //
-  //  case atomic_fmax_acquire(MachineType.ID)
-  //
-  //  case atomic_fmax_release(MachineType.ID)
-  //
-  //  case atomic_fmax_acqrel(MachineType.ID)
-  //
-  //  case atomic_fmax_seqcst(MachineType.ID)
-  //
-  //  case atomic_min_relaxed(MachineType.ID)
-  //
-  //  case atomic_min_acquire(MachineType.ID)
-  //
-  //  case atomic_min_release(MachineType.ID)
-  //
-  //  case atomic_min_acqrel(MachineType.ID)
-  //
-  //  case atomic_min_seqcst(MachineType.ID)
-  //
-  //  case atomic_umin_relaxed(MachineType.ID)
-  //
-  //  case atomic_umin_acquire(MachineType.ID)
-  //
-  //  case atomic_umin_release(MachineType.ID)
-  //
-  //  case atomic_umin_acqrel(MachineType.ID)
-  //
-  //  case atomic_umin_seqcst(MachineType.ID)
-  //
-  //  case atomic_fmin_relaxed(MachineType.ID)
-  //
-  //  case atomic_fmin_acquire(MachineType.ID)
-  //
-  //  case atomic_fmin_release(MachineType.ID)
-  //
-  //  case atomic_fmin_acqrel(MachineType.ID)
-  //
-  //  case atomic_fmin_seqcst(MachineType.ID)
-  //
-  //  case atomic_and_relaxed(MachineType.ID)
-  //
-  //  case atomic_and_acquire(MachineType.ID)
-  //
-  //  case atomic_and_release(MachineType.ID)
-  //
-  //  case atomic_and_acqrel(MachineType.ID)
-  //
-  //  case atomic_and_seqcst(MachineType.ID)
-  //
-  //  case atomic_nand_relaxed(MachineType.ID)
-  //
-  //  case atomic_nand_acquire(MachineType.ID)
-  //
-  //  case atomic_nand_release(MachineType.ID)
-  //
-  //  case atomic_nand_acqrel(MachineType.ID)
-  //
-  //  case atomic_nand_seqcst(MachineType.ID)
-  //
-  //  case atomic_or_relaxed(MachineType.ID)
-  //
-  //  case atomic_or_acquire(MachineType.ID)
-  //
-  //  case atomic_or_release(MachineType.ID)
-  //
-  //  case atomic_or_acqrel(MachineType.ID)
-  //
-  //  case atomic_or_seqcst(MachineType.ID)
-  //
-  //  case atomic_xor_relaxed(MachineType.ID)
-  //
-  //  case atomic_xor_acquire(MachineType.ID)
-  //
-  //  case atomic_xor_release(MachineType.ID)
-  //
-  //  case atomic_xor_acqrel(MachineType.ID)
-  //
-  //  case atomic_xor_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_relaxed_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_relaxed_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_relaxed_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acquire_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acquire_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acquire_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_release_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_release_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_release_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acqrel_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acqrel_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_acqrel_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_seqcst_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_seqcst_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchg_seqcst_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_relaxed_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_relaxed_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_relaxed_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acquire_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acquire_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acquire_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_release_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_release_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_release_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acqrel_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acqrel_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_acqrel_seqcst(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_seqcst_relaxed(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_seqcst_acquire(MachineType.ID)
-  //
-  //  case atomic_cmpxchgweak_seqcst_seqcst(MachineType.ID)
-  //
-  //  case atomic_fence_acquire
-  //
-  //  case atomic_fence_release
-  //
-  //  case atomic_fence_acqrel
-  //
-  //  case atomic_fence_seqcst
-  //
-  //  case atomic_singlethreadfence_acquire
-  //
-  //  case atomic_singlethreadfence_release
-  //
-  //  case atomic_singlethreadfence_acqrel
-  //
-  //  case atomic_singlethreadfence_seqcst
+  /// In LLVM: `atomicrmw`.
+  ///
+  /// Note that operations are spelled without a separating `_`. For example, `atomicrmw uinc_wrap`
+  /// is spelled `atomicrmw_uincwrap`.
+  case atomicReadModifyWrite(ReadModifyWriteOperation, AtomicOrdering, MachineType.ID)
+
+  /// In LLVM: `cmpxchg`.
+  case compareExchange(weak: Bool, AtomicOrdering, AtomicOrdering, MachineType.ID)
+
+  case store(AtomicOrdering?, MachineType.ID)
+
+  case load(AtomicOrdering?, MachineType.ID)
+
+  case fence(singleThread: Bool, AtomicOrdering)
 
 }
 
@@ -443,7 +220,7 @@ extension BuiltinFunction {
 
     switch self {
     case .trap:
-      return s.demand(Arrow(inputs: [], output: .never)).erased
+      return s.demand(Arrow(to: .never)).erased
 
     case .addressOf:
       let t0 = s.demand(GenericParameter.nth(0, .proper))
@@ -556,244 +333,17 @@ extension BuiltinFunction {
       return s.demand(Arrow(inputs: [], output: t.erased)).erased
     case .advancedByBytes(let byteOffset, _):
       return s.demand(Arrow(ptr, byteOffset, to: ptr)).erased
-    //    case .atomic_store_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: .void)
-    //    case .atomic_store_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: .void)
-    //    case .atomic_store_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: .void)
-    //    case .atomic_load_relaxed(let t):
-    //      return .init(.builtin(.ptr), to: ^t)
-    //    case .atomic_load_acquire(let t):
-    //      return .init(.builtin(.ptr), to: ^t)
-    //    case .atomic_load_seqcst(let t):
-    //      return .init(.builtin(.ptr), to: ^t)
-    //    case .atomic_swap_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_swap_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_swap_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_swap_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_swap_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_add_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_add_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_add_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_add_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_add_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fadd_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fadd_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fadd_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fadd_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fadd_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_sub_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_sub_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_sub_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_sub_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_sub_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fsub_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fsub_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fsub_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fsub_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fsub_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_max_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_max_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_max_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_max_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_max_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umax_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umax_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umax_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umax_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umax_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmax_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmax_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmax_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmax_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmax_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_min_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_min_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_min_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_min_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_min_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umin_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umin_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umin_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umin_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_umin_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmin_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmin_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmin_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmin_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_fmin_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_and_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_and_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_and_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_and_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_and_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_nand_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_nand_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_nand_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_nand_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_nand_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_or_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_or_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_or_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_or_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_or_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_xor_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_xor_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_xor_release(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_xor_acqrel(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_xor_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, to: ^t)
-    //    case .atomic_cmpxchg_relaxed_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_relaxed_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_relaxed_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acquire_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acquire_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acquire_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_release_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_release_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_release_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acqrel_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acqrel_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_acqrel_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_seqcst_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_seqcst_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchg_seqcst_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_relaxed_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_relaxed_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_relaxed_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acquire_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acquire_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acquire_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_release_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_release_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_release_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acqrel_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acqrel_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_acqrel_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_seqcst_relaxed(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_seqcst_acquire(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_cmpxchgweak_seqcst_seqcst(let t):
-    //      return .init(.builtin(.ptr), ^t, ^t, to: ^TupleType(types: [^t, .builtin(.i(1))]))
-    //    case .atomic_fence_acquire:
-    //      return .init(to: .void)
-    //    case .atomic_fence_release:
-    //      return .init(to: .void)
-    //    case .atomic_fence_acqrel:
-    //      return .init(to: .void)
-    //    case .atomic_fence_seqcst:
-    //      return .init(to: .void)
-    //    case .atomic_singlethreadfence_acquire:
-    //      return .init(to: .void)
-    //    case .atomic_singlethreadfence_release:
-    //      return .init(to: .void)
-    //    case .atomic_singlethreadfence_acqrel:
-    //      return .init(to: .void)
-    //    case .atomic_singlethreadfence_seqcst:
-    //      return .init(to: .void)
+    case .atomicReadModifyWrite(_, _, let t):
+      return s.demand(Arrow(ptr, t, to: t)).erased
+    case .compareExchange(_, _, _, let t):
+      let u = s.demand(Tuple([t.erased, i1.erased])).erased
+      return s.demand(Arrow(ptr, t, t, to: u)).erased
+    case .store(_, let t):
+      return s.demand(Arrow(ptr, t, to: AnyTypeIdentity.void)).erased
+    case .load(_, let t):
+      return s.demand(Arrow(ptr, to: t)).erased
+    case .fence:
+      return s.demand(Arrow(to: .void)).erased
     }
   }
 
@@ -918,244 +468,22 @@ extension BuiltinFunction: Showable {
       return printer.format("zeroinitializer_%T", [t.erased])
     case .advancedByBytes(let t, let inBounds):
       return printer.format("advanced_by_bytes_\(inBounds ? "inbounds_" : "")%T", [t.erased])
-    //    case .atomic_store_relaxed(let t):
-    //      return "atomic_store_relaxed_\(t)"
-    //    case .atomic_store_release(let t):
-    //      return "atomic_store_release_\(t)"
-    //    case .atomic_store_seqcst(let t):
-    //      return "atomic_store_seqcst_\(t)"
-    //    case .atomic_load_relaxed(let t):
-    //      return "atomic_load_relaxed_\(t)"
-    //    case .atomic_load_acquire(let t):
-    //      return "atomic_load_acquire_\(t)"
-    //    case .atomic_load_seqcst(let t):
-    //      return "atomic_load_seqcst_\(t)"
-    //    case .atomic_swap_relaxed(let t):
-    //      return "atomic_swap_relaxed_\(t)"
-    //    case .atomic_swap_acquire(let t):
-    //      return "atomic_swap_acquire_\(t)"
-    //    case .atomic_swap_release(let t):
-    //      return "atomic_swap_release_\(t)"
-    //    case .atomic_swap_acqrel(let t):
-    //      return "atomic_swap_acqrel_\(t)"
-    //    case .atomic_swap_seqcst(let t):
-    //      return "atomic_swap_seqcst_\(t)"
-    //    case .atomic_add_relaxed(let t):
-    //      return "atomic_add_relaxed_\(t)"
-    //    case .atomic_add_acquire(let t):
-    //      return "atomic_add_acquire_\(t)"
-    //    case .atomic_add_release(let t):
-    //      return "atomic_add_release_\(t)"
-    //    case .atomic_add_acqrel(let t):
-    //      return "atomic_add_acqrel_\(t)"
-    //    case .atomic_add_seqcst(let t):
-    //      return "atomic_add_seqcst_\(t)"
-    //    case .atomic_fadd_relaxed(let t):
-    //      return "atomic_fadd_relaxed_\(t)"
-    //    case .atomic_fadd_acquire(let t):
-    //      return "atomic_fadd_acquire_\(t)"
-    //    case .atomic_fadd_release(let t):
-    //      return "atomic_fadd_release_\(t)"
-    //    case .atomic_fadd_acqrel(let t):
-    //      return "atomic_fadd_acqrel_\(t)"
-    //    case .atomic_fadd_seqcst(let t):
-    //      return "atomic_fadd_seqcst_\(t)"
-    //    case .atomic_sub_relaxed(let t):
-    //      return "atomic_sub_relaxed_\(t)"
-    //    case .atomic_sub_acquire(let t):
-    //      return "atomic_sub_acquire_\(t)"
-    //    case .atomic_sub_release(let t):
-    //      return "atomic_sub_release_\(t)"
-    //    case .atomic_sub_acqrel(let t):
-    //      return "atomic_sub_acqrel_\(t)"
-    //    case .atomic_sub_seqcst(let t):
-    //      return "atomic_sub_seqcst_\(t)"
-    //    case .atomic_fsub_relaxed(let t):
-    //      return "atomic_fsub_relaxed_\(t)"
-    //    case .atomic_fsub_acquire(let t):
-    //      return "atomic_fsub_acquire_\(t)"
-    //    case .atomic_fsub_release(let t):
-    //      return "atomic_fsub_release_\(t)"
-    //    case .atomic_fsub_acqrel(let t):
-    //      return "atomic_fsub_acqrel_\(t)"
-    //    case .atomic_fsub_seqcst(let t):
-    //      return "atomic_fsub_seqcst_\(t)"
-    //    case .atomic_max_relaxed(let t):
-    //      return "atomic_max_relaxed_\(t)"
-    //    case .atomic_max_acquire(let t):
-    //      return "atomic_max_acquire_\(t)"
-    //    case .atomic_max_release(let t):
-    //      return "atomic_max_release_\(t)"
-    //    case .atomic_max_acqrel(let t):
-    //      return "atomic_max_acqrel_\(t)"
-    //    case .atomic_max_seqcst(let t):
-    //      return "atomic_max_seqcst_\(t)"
-    //    case .atomic_umax_relaxed(let t):
-    //      return "atomic_umax_relaxed_\(t)"
-    //    case .atomic_umax_acquire(let t):
-    //      return "atomic_umax_acquire_\(t)"
-    //    case .atomic_umax_release(let t):
-    //      return "atomic_umax_release_\(t)"
-    //    case .atomic_umax_acqrel(let t):
-    //      return "atomic_umax_acqrel_\(t)"
-    //    case .atomic_umax_seqcst(let t):
-    //      return "atomic_umax_seqcst_\(t)"
-    //    case .atomic_fmax_relaxed(let t):
-    //      return "atomic_fmax_relaxed_\(t)"
-    //    case .atomic_fmax_acquire(let t):
-    //      return "atomic_fmax_acquire_\(t)"
-    //    case .atomic_fmax_release(let t):
-    //      return "atomic_fmax_release_\(t)"
-    //    case .atomic_fmax_acqrel(let t):
-    //      return "atomic_fmax_acqrel_\(t)"
-    //    case .atomic_fmax_seqcst(let t):
-    //      return "atomic_fmax_seqcst_\(t)"
-    //    case .atomic_min_relaxed(let t):
-    //      return "atomic_min_relaxed_\(t)"
-    //    case .atomic_min_acquire(let t):
-    //      return "atomic_min_acquire_\(t)"
-    //    case .atomic_min_release(let t):
-    //      return "atomic_min_release_\(t)"
-    //    case .atomic_min_acqrel(let t):
-    //      return "atomic_min_acqrel_\(t)"
-    //    case .atomic_min_seqcst(let t):
-    //      return "atomic_min_seqcst_\(t)"
-    //    case .atomic_umin_relaxed(let t):
-    //      return "atomic_umin_relaxed_\(t)"
-    //    case .atomic_umin_acquire(let t):
-    //      return "atomic_umin_acquire_\(t)"
-    //    case .atomic_umin_release(let t):
-    //      return "atomic_umin_release_\(t)"
-    //    case .atomic_umin_acqrel(let t):
-    //      return "atomic_umin_acqrel_\(t)"
-    //    case .atomic_umin_seqcst(let t):
-    //      return "atomic_umin_seqcst_\(t)"
-    //    case .atomic_fmin_relaxed(let t):
-    //      return "atomic_fmin_relaxed_\(t)"
-    //    case .atomic_fmin_acquire(let t):
-    //      return "atomic_fmin_acquire_\(t)"
-    //    case .atomic_fmin_release(let t):
-    //      return "atomic_fmin_release_\(t)"
-    //    case .atomic_fmin_acqrel(let t):
-    //      return "atomic_fmin_acqrel_\(t)"
-    //    case .atomic_fmin_seqcst(let t):
-    //      return "atomic_fmin_seqcst_\(t)"
-    //    case .atomic_and_relaxed(let t):
-    //      return "atomic_and_relaxed_\(t)"
-    //    case .atomic_and_acquire(let t):
-    //      return "atomic_and_acquire_\(t)"
-    //    case .atomic_and_release(let t):
-    //      return "atomic_and_release_\(t)"
-    //    case .atomic_and_acqrel(let t):
-    //      return "atomic_and_acqrel_\(t)"
-    //    case .atomic_and_seqcst(let t):
-    //      return "atomic_and_seqcst_\(t)"
-    //    case .atomic_nand_relaxed(let t):
-    //      return "atomic_nand_relaxed_\(t)"
-    //    case .atomic_nand_acquire(let t):
-    //      return "atomic_nand_acquire_\(t)"
-    //    case .atomic_nand_release(let t):
-    //      return "atomic_nand_release_\(t)"
-    //    case .atomic_nand_acqrel(let t):
-    //      return "atomic_nand_acqrel_\(t)"
-    //    case .atomic_nand_seqcst(let t):
-    //      return "atomic_nand_seqcst_\(t)"
-    //    case .atomic_or_relaxed(let t):
-    //      return "atomic_or_relaxed_\(t)"
-    //    case .atomic_or_acquire(let t):
-    //      return "atomic_or_acquire_\(t)"
-    //    case .atomic_or_release(let t):
-    //      return "atomic_or_release_\(t)"
-    //    case .atomic_or_acqrel(let t):
-    //      return "atomic_or_acqrel_\(t)"
-    //    case .atomic_or_seqcst(let t):
-    //      return "atomic_or_seqcst_\(t)"
-    //    case .atomic_xor_relaxed(let t):
-    //      return "atomic_xor_relaxed_\(t)"
-    //    case .atomic_xor_acquire(let t):
-    //      return "atomic_xor_acquire_\(t)"
-    //    case .atomic_xor_release(let t):
-    //      return "atomic_xor_release_\(t)"
-    //    case .atomic_xor_acqrel(let t):
-    //      return "atomic_xor_acqrel_\(t)"
-    //    case .atomic_xor_seqcst(let t):
-    //      return "atomic_xor_seqcst_\(t)"
-    //    case .atomic_cmpxchg_relaxed_relaxed(let t):
-    //      return "atomic_cmpxchg_relaxed_relaxed_\(t)"
-    //    case .atomic_cmpxchg_relaxed_acquire(let t):
-    //      return "atomic_cmpxchg_relaxed_acquire_\(t)"
-    //    case .atomic_cmpxchg_relaxed_seqcst(let t):
-    //      return "atomic_cmpxchg_relaxed_seqcst_\(t)"
-    //    case .atomic_cmpxchg_acquire_relaxed(let t):
-    //      return "atomic_cmpxchg_acquire_relaxed_\(t)"
-    //    case .atomic_cmpxchg_acquire_acquire(let t):
-    //      return "atomic_cmpxchg_acquire_acquire_\(t)"
-    //    case .atomic_cmpxchg_acquire_seqcst(let t):
-    //      return "atomic_cmpxchg_acquire_seqcst_\(t)"
-    //    case .atomic_cmpxchg_release_relaxed(let t):
-    //      return "atomic_cmpxchg_release_relaxed_\(t)"
-    //    case .atomic_cmpxchg_release_acquire(let t):
-    //      return "atomic_cmpxchg_release_acquire_\(t)"
-    //    case .atomic_cmpxchg_release_seqcst(let t):
-    //      return "atomic_cmpxchg_release_seqcst_\(t)"
-    //    case .atomic_cmpxchg_acqrel_relaxed(let t):
-    //      return "atomic_cmpxchg_acqrel_relaxed_\(t)"
-    //    case .atomic_cmpxchg_acqrel_acquire(let t):
-    //      return "atomic_cmpxchg_acqrel_acquire_\(t)"
-    //    case .atomic_cmpxchg_acqrel_seqcst(let t):
-    //      return "atomic_cmpxchg_acqrel_seqcst_\(t)"
-    //    case .atomic_cmpxchg_seqcst_relaxed(let t):
-    //      return "atomic_cmpxchg_seqcst_relaxed_\(t)"
-    //    case .atomic_cmpxchg_seqcst_acquire(let t):
-    //      return "atomic_cmpxchg_seqcst_acquire_\(t)"
-    //    case .atomic_cmpxchg_seqcst_seqcst(let t):
-    //      return "atomic_cmpxchg_seqcst_seqcst_\(t)"
-    //    case .atomic_cmpxchgweak_relaxed_relaxed(let t):
-    //      return "atomic_cmpxchgweak_relaxed_relaxed_\(t)"
-    //    case .atomic_cmpxchgweak_relaxed_acquire(let t):
-    //      return "atomic_cmpxchgweak_relaxed_acquire_\(t)"
-    //    case .atomic_cmpxchgweak_relaxed_seqcst(let t):
-    //      return "atomic_cmpxchgweak_relaxed_seqcst_\(t)"
-    //    case .atomic_cmpxchgweak_acquire_relaxed(let t):
-    //      return "atomic_cmpxchgweak_acquire_relaxed_\(t)"
-    //    case .atomic_cmpxchgweak_acquire_acquire(let t):
-    //      return "atomic_cmpxchgweak_acquire_acquire_\(t)"
-    //    case .atomic_cmpxchgweak_acquire_seqcst(let t):
-    //      return "atomic_cmpxchgweak_acquire_seqcst_\(t)"
-    //    case .atomic_cmpxchgweak_release_relaxed(let t):
-    //      return "atomic_cmpxchgweak_release_relaxed_\(t)"
-    //    case .atomic_cmpxchgweak_release_acquire(let t):
-    //      return "atomic_cmpxchgweak_release_acquire_\(t)"
-    //    case .atomic_cmpxchgweak_release_seqcst(let t):
-    //      return "atomic_cmpxchgweak_release_seqcst_\(t)"
-    //    case .atomic_cmpxchgweak_acqrel_relaxed(let t):
-    //      return "atomic_cmpxchgweak_acqrel_relaxed_\(t)"
-    //    case .atomic_cmpxchgweak_acqrel_acquire(let t):
-    //      return "atomic_cmpxchgweak_acqrel_acquire_\(t)"
-    //    case .atomic_cmpxchgweak_acqrel_seqcst(let t):
-    //      return "atomic_cmpxchgweak_acqrel_seqcst_\(t)"
-    //    case .atomic_cmpxchgweak_seqcst_relaxed(let t):
-    //      return "atomic_cmpxchgweak_seqcst_relaxed_\(t)"
-    //    case .atomic_cmpxchgweak_seqcst_acquire(let t):
-    //      return "atomic_cmpxchgweak_seqcst_acquire_\(t)"
-    //    case .atomic_cmpxchgweak_seqcst_seqcst(let t):
-    //      return "atomic_cmpxchgweak_seqcst_seqcst_\(t)"
-    //    case .atomic_fence_acquire:
-    //      return "atomic_fence_acquire"
-    //    case .atomic_fence_release:
-    //      return "atomic_fence_release"
-    //    case .atomic_fence_acqrel:
-    //      return "atomic_fence_acqrel"
-    //    case .atomic_fence_seqcst:
-    //      return "atomic_fence_seqcst"
-    //    case .atomic_singlethreadfence_acquire:
-    //      return "atomic_singlethreadfence_acquire"
-    //    case .atomic_singlethreadfence_release:
-    //      return "atomic_singlethreadfence_release"
-    //    case .atomic_singlethreadfence_acqrel:
-    //      return "atomic_singlethreadfence_acqrel"
-    //    case .atomic_singlethreadfence_seqcst:
-    //      return "atomic_singlethreadfence_seqcst"
+    case .atomicReadModifyWrite(let f, let o, let t):
+      return printer.format("atomicrmw_\(f)_\(o)_%T", [t.erased])
+    case .compareExchange(let w, let s, let f, let t):
+      return printer.format("cmpxchg\(w ? "weak" : "")_\(s)_\(f)_%T", [t.erased])
+    case .store(.some(let o), let t):
+      return printer.format("store_atomic_\(o)_%T", [t.erased])
+    case .store(_, let t):
+      return printer.format("store_%T", [t.erased])
+    case .load(.some(let o), let t):
+      return printer.format("load_atomic_\(o)_%T", [t.erased])
+    case .load(_, let t):
+      return printer.format("load_%T", [t.erased])
+    case .fence(singleThread: true, let o):
+      return "fence_singlethread_\(o)"
+    case .fence(_, let o):
+      return "fence_\(o)"
     }
   }
 
@@ -1340,278 +668,36 @@ extension BuiltinFunction {
       guard let t = machineType(&tokens) else { return nil }
       self = .zeroinitializer(s.demand(t))
 
-    //    case "atomic":
-    //      if let t = tokens.first, t.contains("fence") {
-    //        self.init(fence: n)
-    //      } else {
-    //        self.init(atomic: n)
-    //      }
+    case "cmpxchg":
+      guard let ((o, y), t) = atomicUpdateTail(&tokens), y.isLoad else { return nil }
+      self = .compareExchange(weak: false, o, y, s.demand(t))
+
+    case "cmpxchgweak":
+      guard let ((o, y), t) = atomicUpdateTail(&tokens), y.isLoad else { return nil }
+      self = .compareExchange(weak: true, o, y, s.demand(t))
+
+    case "atomicrmw":
+      guard let ((f, o), t) = atomicReadModifyWriteOperationTail(&tokens) else { return nil }
+      self = .atomicReadModifyWrite(f, o, s.demand(t))
+
+    case "store":
+      guard let (o, t) = storeOrLoadTail(&tokens, ordering: \.isStore) else { return nil }
+      self = .store(o, s.demand(t))
+
+    case "load":
+      guard let (o, t) = storeOrLoadTail(&tokens, ordering: \.isLoad) else { return nil }
+      self = .load(o, s.demand(t))
+
+    case "fence":
+      guard let (s, o) = (maybe("singlethread") + atomicOrdering)(&tokens), o.isFence else {
+        return nil
+      }
+      self = .fence(singleThread: s != nil, o)
 
     default:
       return nil
     }
   }
-  //
-  //  /// An atomic fence function whose name—up to the open parenthesis—is `n`, or `nil` if no such
-  //  /// built-in function exists.
-  //  private init?(fence n: String) {
-  //    precondition(n.starts(with: "atomic_"))
-  //    switch n {
-  //    case "atomic_fence_acquire":
-  //      self = .atomic_fence_acquire
-  //    case "atomic_fence_release":
-  //      self = .atomic_fence_release
-  //    case "atomic_fence_acqrel":
-  //      self = .atomic_fence_acqrel
-  //    case "atomic_fence_seqcst":
-  //      self = .atomic_fence_seqcst
-  //    case "atomic_singlethreadfence_acquire":
-  //      self = .atomic_singlethreadfence_acquire
-  //    case "atomic_singlethreadfence_release":
-  //      self = .atomic_singlethreadfence_release
-  //    case "atomic_singlethreadfence_acqrel":
-  //      self = .atomic_singlethreadfence_acqrel
-  //    case "atomic_singlethreadfence_seqcst":
-  //      self = .atomic_singlethreadfence_seqcst
-  //    default:
-  //      return nil
-  //    }
-  //  }
-  //
-  //  /// An atomic non-fence function whose name—up to the open parenthesis—is `n`, or `nil` if no
-  //  /// such built-in function exists.
-  //  private init?(atomic n: String) {
-  //    // The type of all atomics (except fences) is mentioned at the end.
-  //    let m = n.split(atLastIndexOf: "_")
-  //    guard let t = MachineType.ID(m.tail.dropFirst()) else { return nil }
-  //
-  //    switch m.head {
-  //    case "atomic_store_relaxed":
-  //      self = .atomic_store_relaxed(t)
-  //    case "atomic_store_release":
-  //      self = .atomic_store_release(t)
-  //    case "atomic_store_seqcst":
-  //      self = .atomic_store_seqcst(t)
-  //    case "atomic_load_relaxed":
-  //      self = .atomic_load_relaxed(t)
-  //    case "atomic_load_acquire":
-  //      self = .atomic_load_acquire(t)
-  //    case "atomic_load_seqcst":
-  //      self = .atomic_load_seqcst(t)
-  //    case "atomic_swap_relaxed":
-  //      self = .atomic_swap_relaxed(t)
-  //    case "atomic_swap_acquire":
-  //      self = .atomic_swap_acquire(t)
-  //    case "atomic_swap_release":
-  //      self = .atomic_swap_release(t)
-  //    case "atomic_swap_acqrel":
-  //      self = .atomic_swap_acqrel(t)
-  //    case "atomic_swap_seqcst":
-  //      self = .atomic_swap_seqcst(t)
-  //    case "atomic_add_relaxed":
-  //      self = .atomic_add_relaxed(t)
-  //    case "atomic_add_acquire":
-  //      self = .atomic_add_acquire(t)
-  //    case "atomic_add_release":
-  //      self = .atomic_add_release(t)
-  //    case "atomic_add_acqrel":
-  //      self = .atomic_add_acqrel(t)
-  //    case "atomic_add_seqcst":
-  //      self = .atomic_add_seqcst(t)
-  //    case "atomic_fadd_relaxed":
-  //      self = .atomic_fadd_relaxed(t)
-  //    case "atomic_fadd_acquire":
-  //      self = .atomic_fadd_acquire(t)
-  //    case "atomic_fadd_release":
-  //      self = .atomic_fadd_release(t)
-  //    case "atomic_fadd_acqrel":
-  //      self = .atomic_fadd_acqrel(t)
-  //    case "atomic_fadd_seqcst":
-  //      self = .atomic_fadd_seqcst(t)
-  //    case "atomic_sub_relaxed":
-  //      self = .atomic_sub_relaxed(t)
-  //    case "atomic_sub_acquire":
-  //      self = .atomic_sub_acquire(t)
-  //    case "atomic_sub_release":
-  //      self = .atomic_sub_release(t)
-  //    case "atomic_sub_acqrel":
-  //      self = .atomic_sub_acqrel(t)
-  //    case "atomic_sub_seqcst":
-  //      self = .atomic_sub_seqcst(t)
-  //    case "atomic_fsub_relaxed":
-  //      self = .atomic_fsub_relaxed(t)
-  //    case "atomic_fsub_acquire":
-  //      self = .atomic_fsub_acquire(t)
-  //    case "atomic_fsub_release":
-  //      self = .atomic_fsub_release(t)
-  //    case "atomic_fsub_acqrel":
-  //      self = .atomic_fsub_acqrel(t)
-  //    case "atomic_fsub_seqcst":
-  //      self = .atomic_fsub_seqcst(t)
-  //    case "atomic_max_relaxed":
-  //      self = .atomic_max_relaxed(t)
-  //    case "atomic_max_acquire":
-  //      self = .atomic_max_acquire(t)
-  //    case "atomic_max_release":
-  //      self = .atomic_max_release(t)
-  //    case "atomic_max_acqrel":
-  //      self = .atomic_max_acqrel(t)
-  //    case "atomic_max_seqcst":
-  //      self = .atomic_max_seqcst(t)
-  //    case "atomic_umax_relaxed":
-  //      self = .atomic_umax_relaxed(t)
-  //    case "atomic_umax_acquire":
-  //      self = .atomic_umax_acquire(t)
-  //    case "atomic_umax_release":
-  //      self = .atomic_umax_release(t)
-  //    case "atomic_umax_acqrel":
-  //      self = .atomic_umax_acqrel(t)
-  //    case "atomic_umax_seqcst":
-  //      self = .atomic_umax_seqcst(t)
-  //    case "atomic_fmax_relaxed":
-  //      self = .atomic_fmax_relaxed(t)
-  //    case "atomic_fmax_acquire":
-  //      self = .atomic_fmax_acquire(t)
-  //    case "atomic_fmax_release":
-  //      self = .atomic_fmax_release(t)
-  //    case "atomic_fmax_acqrel":
-  //      self = .atomic_fmax_acqrel(t)
-  //    case "atomic_fmax_seqcst":
-  //      self = .atomic_fmax_seqcst(t)
-  //    case "atomic_min_relaxed":
-  //      self = .atomic_min_relaxed(t)
-  //    case "atomic_min_acquire":
-  //      self = .atomic_min_acquire(t)
-  //    case "atomic_min_release":
-  //      self = .atomic_min_release(t)
-  //    case "atomic_min_acqrel":
-  //      self = .atomic_min_acqrel(t)
-  //    case "atomic_min_seqcst":
-  //      self = .atomic_min_seqcst(t)
-  //    case "atomic_umin_relaxed":
-  //      self = .atomic_umin_relaxed(t)
-  //    case "atomic_umin_acquire":
-  //      self = .atomic_umin_acquire(t)
-  //    case "atomic_umin_release":
-  //      self = .atomic_umin_release(t)
-  //    case "atomic_umin_acqrel":
-  //      self = .atomic_umin_acqrel(t)
-  //    case "atomic_umin_seqcst":
-  //      self = .atomic_umin_seqcst(t)
-  //    case "atomic_fmin_relaxed":
-  //      self = .atomic_fmin_relaxed(t)
-  //    case "atomic_fmin_acquire":
-  //      self = .atomic_fmin_acquire(t)
-  //    case "atomic_fmin_release":
-  //      self = .atomic_fmin_release(t)
-  //    case "atomic_fmin_acqrel":
-  //      self = .atomic_fmin_acqrel(t)
-  //    case "atomic_fmin_seqcst":
-  //      self = .atomic_fmin_seqcst(t)
-  //    case "atomic_and_relaxed":
-  //      self = .atomic_and_relaxed(t)
-  //    case "atomic_and_acquire":
-  //      self = .atomic_and_acquire(t)
-  //    case "atomic_and_release":
-  //      self = .atomic_and_release(t)
-  //    case "atomic_and_acqrel":
-  //      self = .atomic_and_acqrel(t)
-  //    case "atomic_and_seqcst":
-  //      self = .atomic_and_seqcst(t)
-  //    case "atomic_nand_relaxed":
-  //      self = .atomic_nand_relaxed(t)
-  //    case "atomic_nand_acquire":
-  //      self = .atomic_nand_acquire(t)
-  //    case "atomic_nand_release":
-  //      self = .atomic_nand_release(t)
-  //    case "atomic_nand_acqrel":
-  //      self = .atomic_nand_acqrel(t)
-  //    case "atomic_nand_seqcst":
-  //      self = .atomic_nand_seqcst(t)
-  //    case "atomic_or_relaxed":
-  //      self = .atomic_or_relaxed(t)
-  //    case "atomic_or_acquire":
-  //      self = .atomic_or_acquire(t)
-  //    case "atomic_or_release":
-  //      self = .atomic_or_release(t)
-  //    case "atomic_or_acqrel":
-  //      self = .atomic_or_acqrel(t)
-  //    case "atomic_or_seqcst":
-  //      self = .atomic_or_seqcst(t)
-  //    case "atomic_xor_relaxed":
-  //      self = .atomic_xor_relaxed(t)
-  //    case "atomic_xor_acquire":
-  //      self = .atomic_xor_acquire(t)
-  //    case "atomic_xor_release":
-  //      self = .atomic_xor_release(t)
-  //    case "atomic_xor_acqrel":
-  //      self = .atomic_xor_acqrel(t)
-  //    case "atomic_xor_seqcst":
-  //      self = .atomic_xor_seqcst(t)
-  //    case "atomic_cmpxchg_relaxed_relaxed":
-  //      self = .atomic_cmpxchg_relaxed_relaxed(t)
-  //    case "atomic_cmpxchg_relaxed_acquire":
-  //      self = .atomic_cmpxchg_relaxed_acquire(t)
-  //    case "atomic_cmpxchg_relaxed_seqcst":
-  //      self = .atomic_cmpxchg_relaxed_seqcst(t)
-  //    case "atomic_cmpxchg_acquire_relaxed":
-  //      self = .atomic_cmpxchg_acquire_relaxed(t)
-  //    case "atomic_cmpxchg_acquire_acquire":
-  //      self = .atomic_cmpxchg_acquire_acquire(t)
-  //    case "atomic_cmpxchg_acquire_seqcst":
-  //      self = .atomic_cmpxchg_acquire_seqcst(t)
-  //    case "atomic_cmpxchg_release_relaxed":
-  //      self = .atomic_cmpxchg_release_relaxed(t)
-  //    case "atomic_cmpxchg_release_acquire":
-  //      self = .atomic_cmpxchg_release_acquire(t)
-  //    case "atomic_cmpxchg_release_seqcst":
-  //      self = .atomic_cmpxchg_release_seqcst(t)
-  //    case "atomic_cmpxchg_acqrel_relaxed":
-  //      self = .atomic_cmpxchg_acqrel_relaxed(t)
-  //    case "atomic_cmpxchg_acqrel_acquire":
-  //      self = .atomic_cmpxchg_acqrel_acquire(t)
-  //    case "atomic_cmpxchg_acqrel_seqcst":
-  //      self = .atomic_cmpxchg_acqrel_seqcst(t)
-  //    case "atomic_cmpxchg_seqcst_relaxed":
-  //      self = .atomic_cmpxchg_seqcst_relaxed(t)
-  //    case "atomic_cmpxchg_seqcst_acquire":
-  //      self = .atomic_cmpxchg_seqcst_acquire(t)
-  //    case "atomic_cmpxchg_seqcst_seqcst":
-  //      self = .atomic_cmpxchg_seqcst_seqcst(t)
-  //    case "atomic_cmpxchgweak_relaxed_relaxed":
-  //      self = .atomic_cmpxchgweak_relaxed_relaxed(t)
-  //    case "atomic_cmpxchgweak_relaxed_acquire":
-  //      self = .atomic_cmpxchgweak_relaxed_acquire(t)
-  //    case "atomic_cmpxchgweak_relaxed_seqcst":
-  //      self = .atomic_cmpxchgweak_relaxed_seqcst(t)
-  //    case "atomic_cmpxchgweak_acquire_relaxed":
-  //      self = .atomic_cmpxchgweak_acquire_relaxed(t)
-  //    case "atomic_cmpxchgweak_acquire_acquire":
-  //      self = .atomic_cmpxchgweak_acquire_acquire(t)
-  //    case "atomic_cmpxchgweak_acquire_seqcst":
-  //      self = .atomic_cmpxchgweak_acquire_seqcst(t)
-  //    case "atomic_cmpxchgweak_release_relaxed":
-  //      self = .atomic_cmpxchgweak_release_relaxed(t)
-  //    case "atomic_cmpxchgweak_release_acquire":
-  //      self = .atomic_cmpxchgweak_release_acquire(t)
-  //    case "atomic_cmpxchgweak_release_seqcst":
-  //      self = .atomic_cmpxchgweak_release_seqcst(t)
-  //    case "atomic_cmpxchgweak_acqrel_relaxed":
-  //      self = .atomic_cmpxchgweak_acqrel_relaxed(t)
-  //    case "atomic_cmpxchgweak_acqrel_acquire":
-  //      self = .atomic_cmpxchgweak_acqrel_acquire(t)
-  //    case "atomic_cmpxchgweak_acqrel_seqcst":
-  //      self = .atomic_cmpxchgweak_acqrel_seqcst(t)
-  //    case "atomic_cmpxchgweak_seqcst_relaxed":
-  //      self = .atomic_cmpxchgweak_seqcst_relaxed(t)
-  //    case "atomic_cmpxchgweak_seqcst_acquire":
-  //      self = .atomic_cmpxchgweak_seqcst_acquire(t)
-  //    case "atomic_cmpxchgweak_seqcst_seqcst":
-  //      self = .atomic_cmpxchgweak_seqcst_seqcst(t)
-  //    default:
-  //      return nil
-  //    }
-  //  }
 
 }
 
@@ -1731,6 +817,20 @@ private func integerTruncationTail(
   return tail(&stream).map({ (t, u) in (conversion, t, u) })
 }
 
+/// Parses type of and atomic ordering (if defined) of a store or load.
+private func storeOrLoadTail(
+  _ stream: inout ArraySlice<Substring>, ordering isValidOrdering: (AtomicOrdering) -> Bool
+) -> (AtomicOrdering?, MachineType)? {
+  if stream.first == "atomic" {
+    stream.removeFirst()
+    return (atomicOrdering + machineType)(&stream).flatMap { (o, t) in
+      isValidOrdering(o) ? (.some(o), t) : nil
+    }
+  } else {
+    return machineType(&stream).map({ (t) in (nil, t) })
+  }
+}
+
 /// Parses the parameters and type of `advanced_by_bytes`.
 private let advancedByBytesTail =
   exactly("by") + exactly("bytes") + maybe("inbounds") + machineType
@@ -1750,3 +850,15 @@ private let floatingPointArithmeticTail =
 /// Parses the parameters and type of `fcmp`.
 private let floatingPointComparisonTail =
   mathFlags + take(FloatingPointPredicate.self) + machineType
+
+/// Parses the ordering of an atomic operation.
+private let atomicOrdering =
+  take(AtomicOrdering.self)
+
+/// Parses the ordering and type of an atomic update.
+private let atomicUpdateTail =
+  atomicOrdering + atomicOrdering + machineType
+
+/// Parses the name, ordering and type of an atomic read-modify-write operation.
+private let atomicReadModifyWriteOperationTail =
+  take(ReadModifyWriteOperation.self) + atomicOrdering + machineType

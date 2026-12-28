@@ -545,6 +545,39 @@ extension Program {
       let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
       ctx.value[v] = ctx.module.llvm.insertPtrToInt(
         x, to: ctx.module.llvm.iptr, at: ctx.insertionPoint!).v
+
+    case .atomicReadModifyWrite(let f, let o, let t):
+      let u = metadata(t, in: &ctx.module)
+      let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
+      let y = insertLoad(ctx.value[s.arguments[1]]!, instanceOf: u.llvm, in: &ctx)
+      let r = ctx.module.llvm.insertAtomicRMW(
+        x, operation: f.llvm, value: y, ordering: o.llvm, singleThread: false,
+        at: ctx.insertionPoint!)
+      ctx.value[v] = r.v
+
+    case .compareExchange(let weak, let success, let failure, let t):
+      ctx.value[v] = insertCompareExchange(
+        operands: s.operands, type: t, weak: weak,
+        successOrdering: success.llvm,
+        failureOrdering: failure.llvm,
+        in: &ctx)
+
+    case .store(let o, let t):
+      let u = metadata(t, in: &ctx.module)
+      let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
+      let y = insertLoad(ctx.value[s.arguments[1]]!, instanceOf: u.llvm, in: &ctx)
+      let r = ctx.module.llvm.insertStore(y, to: x, at: ctx.insertionPoint!)
+      o.map({ ctx.module.llvm.setOrdering($0.llvm, for: r) })
+
+    case .load(let o, let t):
+      let u = metadata(t, in: &ctx.module)
+      let x = insertLoad(ctx.value[s.arguments[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
+      let r = ctx.module.llvm.insertLoad(u.llvm, from: x, at: ctx.insertionPoint!)
+      o.map({ ctx.module.llvm.setOrdering($0.llvm, for: r) })
+      ctx.value[v] = r.v
+
+    case .fence(let t, let o):
+      ctx.module.llvm.insertFence(o.llvm, singleThread: t, at: ctx.insertionPoint!)
     }
 
     return ctx.ir.instruction(after: i.erased)
@@ -1509,6 +1542,20 @@ extension Program {
     }
   }
 
+  /// Returns the LLVM values corresponding to `xs`, which are instances of `t`, loaded in memory.
+  ///
+  /// `xs` is an array of IR values denoting places of type `t`, which are defined in the current
+  /// context. This method inserts a load for each of these values in the compiled function.
+  private mutating func insertLoad<T: Collection<FrontEnd.IRValue>>(
+    _ xs: T, instancesOf t: MachineType.ID,
+    in ctx: inout FunctionGenerationContext
+  ) -> [LLVMValue] {
+    let m = metadata(t, in: &ctx.module)
+    return xs.map { (x) in
+      insertLoad(ctx.value[x]!, instanceOf: m.llvm, in: &ctx)
+    }
+  }
+
   /// Returns the instance stored at `x`, which is an instance of `t`, loaded in memory.
   private mutating func insertLoad(
     _ x: LLVMValue, instanceOf t: LLVMType,
@@ -1604,8 +1651,8 @@ extension Program {
     return result.v
   }
 
-  /// Generates the LLVM IR for applying `callee`, which is the name of a function in the
-  /// family of `llvm.x.with.overflow`, to `xs`.
+  /// Generates LLVM IR for applying `callee`, which is the name of a function in the family of
+  /// `llvm.x.with.overflow`, to `xs`.
   ///
   /// - Requires: `xs` is a list of pointers to the actual operands.
   private mutating func insertCallBuiltinBinaryWithOverflow(
@@ -1624,6 +1671,40 @@ extension Program {
     let result = ctx.module.llvm.insertCall(f, on: loaded, at: ctx.insertionPoint!)
 
     // Unpack the tuple returned by the intrinsic and re-pack it with Hylo's layout.
+    var adapted = ctx.module.llvm.poisonValue(of: n.llvm).v
+    let x0 = ctx.module.llvm.insertExtractValue(from: result, at: 0, at: ctx.insertionPoint!)
+    adapted = ctx.module.llvm.insertInsertValue(
+      x0, at: n.layout.propertyToField[0], into: adapted, at: ctx.insertionPoint!).v
+    let x1 = ctx.module.llvm.insertExtractValue(from: result, at: 1, at: ctx.insertionPoint!)
+    adapted = ctx.module.llvm.insertInsertValue(
+      x1, at: n.layout.propertyToField[1], into: adapted, at: ctx.insertionPoint!).v
+
+    return adapted
+  }
+
+  /// Generates LLVM IR for performing an atomic `cmpxchg` with the given properties.
+  ///
+  /// The first element of `operands` is the address of the value to exchange. The next two
+  /// elements are the expected and desired values, respectively.
+  private mutating func insertCompareExchange(
+    operands: [FrontEnd.IRValue], type t: MachineType.ID,
+    weak: Bool,
+    successOrdering: SwiftyLLVM.AtomicOrdering,
+    failureOrdering: SwiftyLLVM.AtomicOrdering,
+    in ctx: inout FunctionGenerationContext
+  ) -> LLVMValue {
+    let a = insertLoad(ctx.value[operands[0]]!, instanceOf: ctx.module.llvm.ptr.t, in: &ctx)
+    let x = insertLoad(operands[1...], instancesOf: t, in: &ctx)
+    let result = ctx.module.llvm.insertAtomicCmpXchg(
+      a, old: x[0], new: x[1],
+      successOrdering: successOrdering, failureOrdering: failureOrdering,
+      weak: weak, singleThread: false, at: ctx.insertionPoint!)
+
+    let bool = types.demand(MachineType.i(1))
+    let pair = types.demand(Tuple([t.erased, bool.erased]))
+    let n = metadata(pair, in: &ctx.module)
+
+    // Unpack the tuple returned by the instruction and re-pack it with Hylo's layout.
     var adapted = ctx.module.llvm.poisonValue(of: n.llvm).v
     let x0 = ctx.module.llvm.insertExtractValue(from: result, at: 0, at: ctx.insertionPoint!)
     adapted = ctx.module.llvm.insertInsertValue(
@@ -2386,7 +2467,7 @@ extension SwiftyLLVM.IntegerPredicate {
 extension FrontEnd.OverflowBehavior {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.OverflowBehavior {
+  fileprivate var llvm: SwiftyLLVM.OverflowBehavior {
     switch self {
     case .ignore: .ignore
     case .nuw: .nuw
@@ -2399,7 +2480,7 @@ extension FrontEnd.OverflowBehavior {
 extension FrontEnd.MathFlags {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.FastMathFlags {
+  fileprivate var llvm: SwiftyLLVM.FastMathFlags {
     .init(rawValue: UInt32(rawValue))
   }
 
@@ -2408,7 +2489,7 @@ extension FrontEnd.MathFlags {
 extension FrontEnd.FloatingPointPredicate {
 
   /// The LLVM representation of `self`.
-  var llvm: SwiftyLLVM.FloatingPointPredicate {
+  fileprivate var llvm: SwiftyLLVM.FloatingPointPredicate {
     switch self {
     case .alwaysFalse: .alwaysFalse
     case .alwaysTrue: .alwaysTrue
@@ -2426,6 +2507,50 @@ extension FrontEnd.FloatingPointPredicate {
     case .ult: .ult
     case .ule: .ule
     case .uno: .uno
+    }
+  }
+
+}
+
+extension FrontEnd.AtomicOrdering {
+
+  /// The LLVM representation of `self`.
+  fileprivate var llvm: SwiftyLLVM.AtomicOrdering {
+    switch self {
+    case .relaxed: .monotonic
+    case .acquire: .acquire
+    case .release: .release
+    case .acqrel: .acquireRelease
+    case .seqcst: .sequentiallyConsistent
+    }
+  }
+
+}
+
+extension FrontEnd.ReadModifyWriteOperation {
+
+  /// The LLVM representation of `self`.
+  fileprivate var llvm: SwiftyLLVM.AtomicRMWBinOp {
+    switch self {
+    case .xchg: .xchg
+    case .add: .add
+    case .sub: .sub
+    case .and: .and
+    case .nand: .nand
+    case .or: .or
+    case .xor: .xor
+    case .max: .max
+    case .min: .min
+    case .umax: .umax
+    case .umin: .umin
+    case .fadd: .fadd
+    case .fsub: .fsub
+    case .fmax: .fmax
+    case .fmin: .fmin
+    case .uincwrap: .uinc_wrap
+    case .udecwrap: .udec_wrap
+    case .usubcond: .usub_cond
+    case .usubsat: .usub_sat
     }
   }
 
