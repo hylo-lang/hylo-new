@@ -37,3 +37,10 @@ void c_fwrite_indirect(
   int written = fwrite(*data, s, c, *stream);
   *result = (intptr_t)(written);
 }
+
+/// Forces forces a write of all user-space buffered data for `stream`, which is an output or
+/// update stream, reporting success or failure to `result`.
+void c_fflush_indirect(void** stream, intptr_t* result) {
+  int outcome = fflush(*stream);
+  *result = (intptr_t)(outcome);
+}

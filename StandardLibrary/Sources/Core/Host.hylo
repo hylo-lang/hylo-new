@@ -19,3 +19,9 @@ public fun fdopen(descriptor: Int, mode: Pointer<UInt8>) -> Pointer<Never>
 
 @extern_c_indirect("c_fwrite_indirect")
 public fun fwrite(data: Pointer<UInt8>, size: Int, count: Int, stream: Pointer<Never>) -> Int
+
+@extern_c_indirect("c_fflush_indirect")
+public fun fflush(stream: Pointer<Never>) -> Int
+
+/// The standard output of the current process.
+module let standard_output = fdopen(1, "w".utf8.null_terminated[])
