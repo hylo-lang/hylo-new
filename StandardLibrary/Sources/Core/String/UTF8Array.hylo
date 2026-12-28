@@ -1,5 +1,5 @@
 /// A collection of UTF-8 code units representing a character string.
-public struct UTF8Array is Deinitializable {
+public struct UTF8Array is Deinitializable & Movable {
 
   /// The UTF8 code units in the collection.
   ///
@@ -8,17 +8,22 @@ public struct UTF8Array is Deinitializable {
   /// ┌──────────────────────╥─────┬─────┐
   /// │ Form                 ║ b01 │ b00 │
   /// ├──────────────────────╫─────┼─────┤
-  /// │ inline, owned        ║  0  │  0  │
-  /// │ out-of-line, owned   ║  1  │  0  │
-  /// │ out-of-line, unowned ║  1  │  1  │
+  /// │ inline               ║  0  │  0  │
+  /// │ out-of-line, shared  ║  1  │  0  │
+  /// │ out-of-line, static  ║  1  │  1  │
   /// └──────────────────────╨─────┴─────┘
   ///
   /// b01 indicates whether the payload of the array is stored out-of-line. If it is, `units` with
   /// b01 and b00 unset stores a pointer to the out-of-line payload, which is a buffer storing a
   /// header followed by a contiguous array of bytes containing the units themselves, followed by
   /// a null terminator. The buffer is aligned at minimum 4 bytes (justifying why b01 and b0 are
-  /// available). The header is a pair of `Int`s whose first and second elements are the number of
-  /// units in the array and its capacity, respectively.
+  /// available). The header is composed of three pointer-sized integers. The first is a reference
+  /// counter, the second stores the number of units, and the last stores the array's capacity.
+  ///
+  /// b00 indicates whether the storage is shared or statically allocated. In the former case, a
+  /// call to `copy` and `deinit` increase and decrease the reference counter, respectively. The
+  /// storage is deallocated when the counter reaches 0. In the latter case, the reference counter
+  /// is assigned to `UInt.max` and never modified.
   ///
   /// If the payload is inline, the number of units in the view is stored in the 6 highest bits of
   /// `units`'s least significant byte and the units themselves are stored in the bytes 1 to 7, in
@@ -30,9 +35,6 @@ public struct UTF8Array is Deinitializable {
   /// | 00 | 00 | 74 | 75 | 6C | 61 | 53 | 05 |
   /// └────┴────┴────┴────┴────┴────┴────┴────┘
   ///
-  /// b00 indicates if the view owns its storage, in which case it is responsible for deallocating
-  /// out-of-line storage. An unowned, out-of-line payload corresponds to a static allocation.
-  ///
   /// The canonical empty string has all bits equal to 0.
   var units: Int
 
@@ -42,6 +44,9 @@ public struct UTF8Array is Deinitializable {
   /// bits unset stores the address pointing to an instance of this data structure.
   struct Buffer {
 
+    /// The number of references on the buffer if owned, or `UInt.max`
+    var references: Atomic<UInt>
+
     /// The number of elements in the buffer.
     var count: Int
 
@@ -49,6 +54,9 @@ public struct UTF8Array is Deinitializable {
     var capacity: Int
 
   }
+
+  /// Creates an instance with the given representation.
+  memberwise init
 
   /// Creates an empty arrayy.
   public init() {
@@ -88,8 +96,8 @@ public struct UTF8Array is Deinitializable {
 
     // Otherwise, projects the out-of-line buffer.
     else {
-      let p = Pointer<UInt8>(bit_pattern: self.units & ~0b11)
-      yield p.advanced(by: Metatype<UTF8Array.Buffer>.size())
+      let header = Pointer<UInt8>(bit_pattern: self.units & ~0b11)
+      yield header.advanced(by: Metatype<UTF8Array.Buffer>.size())
     }
   }
 
@@ -98,9 +106,21 @@ public struct UTF8Array is Deinitializable {
     (self.units & 0b10) == 0
   }
 
-  /// Returns `true` if `self` does not own its payload.
-  fun is_unowned() -> Bool {
-    (self.units & 0b01) != 0
+  /// Returns `true` if `self` is stored out-of-line and shared.
+  fun is_shared() -> Bool {
+    (self.units & 0b11) == 0b10
+  }
+
+}
+
+public given UTF8Array is Copyable {
+
+  public fun copy() -> UTF8Array {
+    // Trivial if the payload is not shared.
+    if !self.is_shared() { return UTF8Array(units: self.units.copy()) }
+
+    // Otherwise, we must increase the reference counter.
+    fatal_error()
   }
 
 }

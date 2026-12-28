@@ -1703,7 +1703,7 @@ extension Program {
     // Contents must be allocated in static memory.
     let name = String(FNV1.hash(value.utf8, into: FNV1.u128()).state, radix: 36)
     let payload = ctx.llvm.arrayConstant(bytes: Array(value.utf8, terminatedBy: 0))
-    let storage = ctx.llvm.structType([iptr.t, iptr.t, payload.unsafe[].type])
+    let storage = ctx.llvm.structType([iptr.t, iptr.t, iptr.t, payload.unsafe[].type])
     let symbol = ctx.llvm.declareGlobalVariable("$hstr\(name)", storage)
     ctx.llvm.setLinkage(.private, for: symbol)
 
@@ -1711,9 +1711,10 @@ extension Program {
     let alignment = max(ctx.llvm.layout.preferredAlignment(of: storage), 4)
     ctx.llvm.setAlignment(alignment, for: symbol)
 
+    let ones = iptr.unsafe[].constant(-1)
     let count = iptr.unsafe[].constant(payloadSize).v
     let initializer = ctx.llvm.structConstant(
-      of: storage, aggregating: [count, count, payload.v])
+      of: storage, aggregating: [ones.v, count, count, payload.v])
     ctx.llvm.setInitializer(initializer, for: symbol)
     ctx.llvm.setGlobalConstant(true, for: symbol)
 
