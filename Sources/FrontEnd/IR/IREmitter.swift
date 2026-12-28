@@ -3656,7 +3656,7 @@ internal struct IREmitter {
   /// - Requires: `target` is an uninitialized place of type `Hylo.String`.
   private mutating func _emitStoreString(_ value: String, to target: IRValue) {
     let x0 = _constant_string(value)
-    let x1 = _subfield(target, at: [0, 0])
+    let x1 = _subfield(target, at: [0, 0, 0])
     _emitInitialize(x1, with: x0)
   }
 

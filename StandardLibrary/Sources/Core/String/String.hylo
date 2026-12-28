@@ -1,0 +1,13 @@
+/// A Unicode string.
+@_symbol("String")
+public struct String is Deinitializable {
+
+  /// The contents of the string, encoded in UTF8.
+  public var utf8: UTF8Array
+
+  /// Creates an empty string.
+  public init() {
+    UTF8Array.init(self: &self.utf8)
+  }
+
+}

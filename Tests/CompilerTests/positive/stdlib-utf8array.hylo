@@ -1,0 +1,7 @@
+public fun main() {
+  let short = "abc"
+  precondition(short.utf8.count() == 3)
+
+  let large = "abcdefghijklmnop"
+  precondition(large.utf8.count() == 16)
+}
