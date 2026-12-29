@@ -2180,7 +2180,8 @@ public struct Typer {
       let n = program[e.module].insert(
         NameExpression(qualification: callee, name: .init("new", at: site), site: site),
         in: program.parent(containing: e))
-      program[e.module].replace(.init(e), with: program[e].replacing(callee: .init(n)))
+      let x = program[e].replacing(callee: n)
+      program[e.module].replace(.init(e), with: x)
       return context.withSubcontext(role: r) { (ctx) in
         inferredType(of: n, in: &ctx)
       }

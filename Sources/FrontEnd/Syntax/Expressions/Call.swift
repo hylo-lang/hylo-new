@@ -47,8 +47,8 @@ public struct Call: Expression {
   }
 
   /// Returns a copy of `self` with the callee replaced.
-  public func replacing(callee: ExpressionIdentity) -> Call {
-    .init(callee: callee, arguments: arguments, style: style, site: site)
+  public func replacing<T: Expression>(callee: T.ID) -> Call {
+    .init(callee: .init(callee), arguments: arguments, style: style, site: site)
   }
 
   /// Returns a copy of `self` with the arguments replaced.
