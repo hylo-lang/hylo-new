@@ -33,6 +33,12 @@ public struct Pointer<Pointee> is Deinitializable {
     &self.value = Builtin.inttoptr_word(address.value)
   }
 
+  /// Projects `self` as a pointer to `Target`.
+  @inline(always)
+  public subscript cast<Target>(to _: Metatype<Target>) -> Pointer<Target> {
+    Pointer<Target>(value: self.value)
+  }
+
   /// The value pointed to by `self`.
   ///
   /// - Requires: `self` points to a complete object of type `Pointee`.
@@ -83,6 +89,16 @@ public struct Pointer<Pointee> is Deinitializable {
   /// The pointer points to initialized and immutable storage.
   public static subscript to(mutable value: inout Pointee) -> Pointer<Pointee> {
     yield Pointer(value: Builtin.address(of: value))
+  }
+
+  /// Projects the value pointed to by `this`.
+  ///
+  /// - Requires: `this` points to a complete object of type `Pointee`.
+  public static subscript unsafe_pointee(this: Self) auto -> Pointee {
+    let   { this.value as* (let Pointee) }
+    set   { &(this.value as* (set Pointee)) }
+    inout { &(this.value as* (inout Pointee)) }
+    sink  { this.value as* (sink Pointee) }
   }
 
   // MARK: Conformance to Copyable.
@@ -147,6 +163,23 @@ extension <Pointee is Deinitializable> Pointer<Pointee> {
   @inline(always)
   public fun unsafe_deinitialize_pointee() {
     (self.value as* (sink Pointee)).deinit()
+  }
+
+}
+
+extension Pointer<UInt8> {
+
+  /// Initializes the `n` first elements of the the buffer pointed by `self` with copies of the `n`
+  /// first elements in the buffer pointed by `source`.
+  ///
+  /// - Requires: `self` points to a buffer of `n` uninitialized elements and `source points to a
+  ///   a buffer of `n` initialized instances of `UInt8`.
+  public fun unsafe_initialize_pointee(copying_from source: Pointer<UInt8>, count n: Int) {
+    var i = 0
+    while i < n {
+      self.advanced(by: i).unsafe_initialize_pointee(source.advanced(by: i).unsafe[].copy())
+      &i += 1
+    }
   }
 
 }
