@@ -328,7 +328,7 @@ public struct Typer {
       }
     }
 
-    /// Nothing to do if the function has no body; missing definitions are diagnosed elsewhere.
+    // Nothing to do if the function has no body; missing definitions are diagnosed elsewhere.
     guard let body = program[d].body else { return captures }
 
     // Visit the syntax tree to collect all captures.
