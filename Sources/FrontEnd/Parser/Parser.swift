@@ -2536,14 +2536,42 @@ public struct Parser {
   private mutating func parseOperatorIdentifier()
     throws -> Parsed<(notation: OperatorNotation, identifier: String)>
   {
-    let n = try parseOperatorNotation()
-    let i = try parseOperator()
-
-    if n.site.end != i.start {
-      report(.init("illegal space between after operator notation", at: i))
+    let notation = try parseOperatorNotation()
+    if whitespaceBeforeNextToken() {
+      report(.init("illegal space between after operator notation", at: .empty(at: position)))
     }
 
-    return .init((n.value, String(i.text)), at: n.site.extended(toCover: i))
+    // Accept `postfix()` and `postfix[]`.
+    if notation.value == .postfix, let n = try parseOptionalCallOperatorIdentifier() {
+      return .init((notation.value, n.value), at: notation.site.extended(toCover: n.site))
+    } else {
+      let n = try parseOperator()
+      return .init((notation.value, String(n.text)), at: notation.site.extended(toCover: n))
+    }
+  }
+
+  /// Parses the identifier of a call operator if the next token is a left parenthesis or bracket.
+  private mutating func parseOptionalCallOperatorIdentifier() throws -> Parsed<String>? {
+    let lhs: Token
+    let rhs: Token
+
+    if let l = take(.leftParenthesis) {
+      lhs = l
+      rhs = try take(.rightParenthesis) ?? expected("')")
+    } else if let l = take(.leftBracket) {
+      lhs = l
+      rhs = try take(.rightBracket) ?? expected("']")
+    } else {
+      return nil
+    }
+
+    if lhs.site.end != rhs.site.start {
+      report(.init("illegal space in operator name", at: .empty(at: lhs.site.end)))
+    }
+
+    return Parsed(
+      lhs.tag == .leftParenthesis ? "()" : "[]",
+      at: lhs.site.extended(toCover: rhs.site))
   }
 
   /// Parses an operator notation.
