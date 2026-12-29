@@ -124,7 +124,7 @@ private struct IntegerTypeDefinition {
     self.includedConformances = includedConformances
   }
 
-  /// The code introducing the `abs()` method for signed types, nil otherwise.
+  /// The code introducing `abs(:)` for signed types, or `nil` otherwise.
   var absMethod: String? {
     signedness == .unsigned
       ? nil
@@ -137,6 +137,38 @@ private struct IntegerTypeDefinition {
         @inline(always)
         public fun abs() -> Self {
           if self < Self.zero() { Self.zero() - self } else { Self(value: self.value) }
+        }
+      """
+  }
+
+  /// The code introducing `prefix-` for signed types, or `nil` notherwise.
+  var minusMethod: String? {
+    signedness == .unsigned
+      ? nil
+      : """
+
+
+        /// Returns the absolute value of `self`.
+        ///
+        /// - Requires: `self` must not be `\(declarationName)`'s minimum value.
+        @inline(always)
+        public fun prefix- () -> Self {
+          Self.zero() - self
+        }
+      """
+  }
+
+  /// The code introducing the `init(bit_pattern:)` for `Int` and `UInt`, or `nil` notherwise.
+  var initFromPointer: String? {
+    builtinType != "word"
+      ? nil
+      : """
+
+
+        /// Creates an instance with the same memory representation as `address`.
+        @inline(always)
+        public init<T>(bit_pattern address: Pointer<T>) {
+          &self.value = Builtin.ptrtoint_word(address.value)
         }
       """
   }
@@ -335,7 +367,10 @@ private struct IntegerTypeDefinition {
       @inline(always)
       public init(other: Int) {
         \(initializeFromInt)
-      }\(truncatingOrExtendingInitializers(from: conversionSources))\(absMethod ?? "")
+      }\
+      \(truncatingOrExtendingInitializers(from: conversionSources))\
+      \(absMethod ?? "")\
+      \(initFromPointer ?? "")
 
       /// Returns the number of bits that are set in the representation of `self`.
       @inline(always)
@@ -375,7 +410,8 @@ private struct IntegerTypeDefinition {
       @inline(always)
       public fun prefix~ () -> Self {
         \(inversed)
-      }
+      }\
+      \(minusMethod ?? "")
 
       /// Returns the result of performing a bitwise AND operation on `self` and `other`.
       @inline(always)
