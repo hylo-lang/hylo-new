@@ -683,11 +683,6 @@ internal struct Solver {
       diagnostics: ds)
   }
 
-  /// Assumes that `n` refers to `r`.
-  private mutating func assume(_ n: NameExpression.ID, boundTo r: DeclarationReference) {
-    bindings[.name(n)] = r
-  }
-
   /// Assumes that `t` is assigned to `u`.
   private mutating func assume(_ t: TypeVariable.ID, equals u: AnyTypeIdentity) {
     log("- assume: " + program.format("%T = %T", [t.erased, u]))
