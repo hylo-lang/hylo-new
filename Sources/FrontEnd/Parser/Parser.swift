@@ -595,6 +595,16 @@ public struct Parser {
     let introducer = try parseFunctionIntroducer()
     let identifier = try parseFunctionIdentifier()
 
+    // Make sure the name of the function is consistent with its type.
+    switch identifier.value {
+    case .operator(.postfix, "()") where introducer.value != .fun:
+      report(illegalCallOperator(identifier, mustName: "function"))
+    case .operator(.postfix, "[]") where introducer.value != .subscript:
+      report(illegalCallOperator(identifier, mustName: "subscript"))
+    default:
+      break
+    }
+
     // Parse the captures and parameters, e.g., `[...]<T is P>(x: T)`
     let captures = try parseOptionalCaptureList(in: &file) ?? .empty(at: position)
     let (contextParameters, parameters) = try parseParameterClauses(in: &file)
@@ -2939,6 +2949,13 @@ public struct Parser {
     assignment
     """
     return .init(m, at:  site)
+  }
+
+  /// Returns a parse error indicating that `identifier` should name `expected`.
+  internal func illegalCallOperator(
+    _ identifier: Parsed<FunctionIdentifier>, mustName expected: String
+  ) -> ParseError {
+    .init("\(identifier) can only name a \(expected)", at: identifier.site)
   }
 
   /// Returns a parse error reporting inconsistent whitespaces surrounding an infix operator.
