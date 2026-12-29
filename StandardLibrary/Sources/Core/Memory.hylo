@@ -1,0 +1,39 @@
+/// Allocates `n` bytes of uninitialized storage aligned at `a`.
+///
+/// - Parameters:
+///   - n: The number of bytes to allocate, which is greater than or equal to 0.
+///   - a: The alignment requirement of the allocated memory, which is a power of 2.
+///
+/// - Note: Memory allocated with `aligned_alloc` must be deallocated with `aligned_free`.
+/// - Returns: a pointer to newly allocated memory.
+public fun aligned_alloc(byte_count n: Int, alignment a: Int) -> Pointer<UInt8> {
+
+  // We allocate `n` bytes plus the storage for a pointer and some padding to satisfy the alignment
+  // requirement. The result is computed as the pointer to the allocated memory `p` offset by the
+  // size of a pointer rounded up to the next multiple of `a`. The value of `p` is stored "behind"
+  // returned address for use in `aligned_free`.
+
+  let s = Metatype<Pointer<UInt8>>.size()
+  let r = s & (a - 1)
+  let o = if r == 0 { 0 } else { a - r }
+
+  sink let allocation = Pointer<UInt8>(type_punning: malloc(s + o + n))
+  precondition(allocation != .null())
+
+  sink let result = Pointer<UInt8>(bit_pattern: (Int(bit_pattern: allocation) + s + o))
+  let h = result.advanced(by: -s)
+  set q = h.value as* set Pointer<UInt8>
+  &q = allocation
+
+  return result
+}
+
+/// Deallocates storage pointed to by `address`, which was previously allocated by `aligned_alloc`.
+///
+/// No operation is performed if `address == .null()`.
+public fun aligned_free(address: Pointer<UInt8>) {
+  if address != .null() {
+    let s = Metatype<Pointer<UInt8>>.size()
+    free(address.advanced(by: -s).cast[to: Pointer<Never>].unsafe[])
+  }
+}
