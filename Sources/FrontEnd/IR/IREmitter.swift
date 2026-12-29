@@ -908,18 +908,29 @@ internal struct IREmitter {
     }
   }
 
-  /// Generates IR for initializing `target` in place with the arguments of `e`, which is the
-  /// application of a memberwise initializer.
+  /// Generates IR lowering `e`, which is the application of a memberwise initializer, and writing
+  /// the result of the call to `target`.
+  ///
+  /// If `e` applies a constructor, then its result is initialized in `target`. If `e` applies an
+  /// initializer, then `target` stores unit values and the call's first argument is the place in
+  /// which the value is initialized.
   private mutating func lower(memberwiseInitialization e: Call.ID, of target: IRValue) {
+    let targetType = currentFunction.type(of: target)
+    let receiver: IRValue = if program.types.dealiased(targetType) == .void {
+      lowered(lvalue: program[e].arguments[0].value)
+    } else {
+      target
+    }
+
     // Memberwise initializers are for structs.
-    let t = currentFunction.type(of: target)
+    let t = currentFunction.type(of: receiver)
     let s = program.cast(program.declaration(of: t)!, to: StructDeclaration.self)!
 
     // Construct each property in place.
-    var i = 0
+    var i = (target == receiver) ? 0 : 1
     program.forEachStoredProperty(of: s) { (v, p) in
       let a = program[e].arguments[i].value
-      let x = lowering(a, { $0._subfield(target, at: p) })
+      let x = lowering(a, { $0._subfield(receiver, at: p) })
       lower(store: a, to: x)
       i += 1
     }
@@ -927,6 +938,11 @@ internal struct IREmitter {
 
     // Mark the value initialized if it has no property.
     if i == 0 {
+      lowering(e, { $0._assume_state(receiver, initialized: true) })
+    }
+
+    // Mark the target initialized if we applied an initializer and not a constructor.
+    if target != receiver  {
       lowering(e, { $0._assume_state(target, initialized: true) })
     }
   }
