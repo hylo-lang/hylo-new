@@ -324,8 +324,10 @@ internal struct Solver {
     }
 
     // Callee doesn't have the right shape?
-    else if !program.types.isCallable(head, program[k.origin].style) {
-      return invalidCallee(k)
+    if let w = program.types.seenAsTermAbstraction(head) {
+      if program.types[w].style != program[k.origin].style { return invalidCallee(k) }
+    } else {
+      return solve(sugaredCall: g, memberOf: head)
     }
 
     var subgoals: [GoalIdentity] = []
@@ -349,7 +351,8 @@ internal struct Solver {
     guard let (bs, ss, inplace) = matches(k, w) else {
       let expected = program.types[w].labels
       return .failure { (_, _, tp, ds) in
-        ds.insert(tp.program.incompatibleLabels(found: k.labels, expected: expected, at: k.site))
+        let ls = tp.program[k.origin].labels
+        ds.insert(tp.program.incompatibleLabels(found: ls, expected: expected, at: k.site))
       }
     }
 
@@ -381,6 +384,46 @@ internal struct Solver {
       } else {
         outcomes.diagnoseFailures(in: subgoals, into: &ds, using: substitutions, &typer)
       }
+    }
+  }
+
+  /// Discharges `g`, which is a call constraint for an expression in which the callee may be a
+  /// sugared reference to a call operator.
+  ///
+  /// The callee under constraint is an instance of `qualification`, which is not an arrow type.
+  /// The goal is discharged by resolving a member `postfix()` or `postfix[]` depending on the
+  /// syntax of the call. If no candidate is found, the failure is diagnosed as an invalid use of
+  /// `qualification`. Otherwise, the solver continues as though the member's name had been spelled
+  /// explicitly. In this case, the binding assumptions are extended so that the callee can be
+  /// properly elaborated later (see `Typer.commit(_to:)`).
+  private mutating func solve(
+    sugaredCall g: GoalIdentity, memberOf qualification: AnyTypeIdentity
+  ) -> GoalOutcome {
+    let k = goals[g] as! CallConstraint
+    assert(!qualification.isVariable)
+
+    let n = Name(program[k.origin].style)
+    let s = program.parent(containing: k.origin)
+    let candidates = typer.resolve(n, memberOf: qualification, visibleFrom: s)
+    if candidates.isEmpty {
+      return invalidCallee(k)
+    }
+
+    var o = Obligations()
+    let r = SyntaxRole(program[k.origin].style, labels: program[k.origin].labels)
+    let m = OverloadConstraint.Subject.elidedCallOperator(call: k.origin)
+
+    switch typer.assume(m, boundTo: candidates, for: r, at: k.site, in: &o) {
+    case .left(let t):
+      bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
+      let elaborated = CallConstraint(
+        callee: t, arguments: k.arguments, output: k.output, origin: k.origin, site: k.site)
+      var subgoals = [schedule(elaborated)]
+      subgoals.append(contentsOf: o.constraints.map({ (c) in schedule(c) }))
+      return delegate(subgoals)
+
+    case .right(let e):
+      return .failure { (_, _, _, d) in d.insert(e) }
     }
   }
 
@@ -509,10 +552,10 @@ internal struct Solver {
       return postpone(g)
     }
 
+    var o = Obligations()
     let n = program[k.member].name
-    let candidates = typer.resolve(
-      n.value, memberOf: k.qualification, visibleFrom: program.parent(containing: k.member))
-
+    let s = program.parent(containing: k.member)
+    let candidates = typer.resolve(n.value, memberOf: k.qualification, visibleFrom: s)
     if candidates.isEmpty {
       return .failure { (ss, _, tp, ds) in
         let t = tp.program.types.reify(k.qualification, applying: ss)
@@ -520,8 +563,7 @@ internal struct Solver {
       }
     }
 
-    var o = Obligations()
-    switch typer.assume(k.member, boundTo: candidates, for: k.role, at: k.site, in: &o) {
+    switch typer.assume(.name(k.member), boundTo: candidates, for: k.role, at: k.site, in: &o) {
     case .left(let t):
       bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
       var subgoals = [schedule(EqualityConstraint(lhs: t, rhs: k.type, site: k.site))]
@@ -578,7 +620,7 @@ internal struct Solver {
         var fork = Self(forking: me)
         let subgoal = fork.insert(fresh: equality)
         fork.outcomes[g] = fork.delegate([subgoal])
-        fork.bindings[k.name] = choice.reference
+        fork.bindings[k.subject] = choice.reference
         return fork.solution(betterThanOrEqualTo: me.best, using: &me.typer)
       }
 
@@ -601,7 +643,7 @@ internal struct Solver {
     }
 
     // Otherwise, identify the right choice.
-    let scopeOfUse = program.parent(containing: k.name)
+    let scopeOfUse = program.parent(containing: k.subject.identity)
     let least = viable.leastElement { (a, b) in
       program.isPreferred(a.choice, over: b.choice, in: scopeOfUse)
     }
@@ -610,7 +652,12 @@ internal struct Solver {
       return s
     } else {
       var s = viable[0].solution
-      s.add(.init(.error, "ambiguous use of '\(program[k.name].name.value)'", at: k.site))
+      switch k.subject {
+      case .name(let n):
+        s.add(.init(.error, "ambiguous use of '\(program[n].name.value)'", at: k.site))
+      case .elidedCallOperator(let n):
+        s.add(.init(.error, "ambiguous use of '\(Name(program[n].style))'", at: k.site))
+      }
       return s
     }
   }
@@ -638,7 +685,7 @@ internal struct Solver {
 
   /// Assumes that `n` refers to `r`.
   private mutating func assume(_ n: NameExpression.ID, boundTo r: DeclarationReference) {
-    bindings[n] = r
+    bindings[.name(n)] = r
   }
 
   /// Assumes that `t` is assigned to `u`.

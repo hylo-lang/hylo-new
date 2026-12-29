@@ -1,0 +1,14 @@
+//! no-std
+
+struct A {}
+
+struct F {
+  fun postfix()() -> Void { () }
+  fun postfix()(x: A) -> Void { () }
+}
+
+fun test(f: F, a: A) {
+  f()
+  f(a)
+  f(z: a)
+}

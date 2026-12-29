@@ -134,15 +134,6 @@ public struct TypeStore: Sendable {
     }
   }
 
-  /// Returns `true` iff `n` is the type of an entity callable with the given style.
-  public func isCallable<T: TypeIdentity>(_ n: T, _ style: Call.Style) -> Bool {
-    if let w = seenAsTermAbstraction(n) {
-      return self[w].style == style
-    } else {
-      return false
-    }
-  }
-
   /// Returns `true` iff `n` is the type of an entity callable with the given style and labels.
   public func isCallable<T: TypeIdentity, S: Collection<String?>>(
     _ n: T, _ style: Call.Style, withLabels labels: S

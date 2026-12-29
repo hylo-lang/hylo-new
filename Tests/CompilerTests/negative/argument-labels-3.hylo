@@ -1,0 +1,19 @@
+//! no-std
+
+// Call operators are not resolved for static members but they can be qualified explicitly.
+
+struct F {
+  memberwise init
+  static fun postfix()(foo bar: Void) -> Void { () }
+}
+
+struct G {
+  static fun postfix()(foo bar: Void) -> Void { () }
+}
+
+public fun main() {
+  F()
+  F(foo: ())
+  F.postfix()(foo: ())
+  G()
+}

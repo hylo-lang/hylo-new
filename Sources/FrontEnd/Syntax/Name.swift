@@ -100,6 +100,16 @@ public struct Name: Hashable, Sendable {
     self.introducer = introducer
   }
 
+  /// Creates an instance naming a call operator for the given style of application.
+  internal init(_ style: Call.Style) {
+    switch style {
+    case .parenthesized:
+      self.init(identifier: "()", notation: .postfix)
+    case .bracketed:
+      self.init(identifier: "[]", notation: .postfix)
+    }
+  }
+
   /// `true` iff `self` has no argument labels, operator notation, or introducer.
   public var isSimple: Bool {
     labels.isEmpty && (notation == .none) && (introducer == .none)
