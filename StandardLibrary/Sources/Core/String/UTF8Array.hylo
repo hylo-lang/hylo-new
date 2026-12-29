@@ -1,5 +1,5 @@
 /// A collection of UTF-8 code units representing a character string.
-public struct UTF8Array is Deinitializable & Movable {
+public struct UTF8Array is Movable {
 
   /// The UTF8 code units in the collection.
   ///
@@ -32,17 +32,17 @@ public struct UTF8Array is Deinitializable & Movable {
   ///                 least significant byte
   ///                                      ↓
   /// ┌────┬────┬────┬────┬────┬────┬────┬────┐
-  /// | 00 | 00 | 74 | 75 | 6C | 61 | 53 | 05 |
+  /// | 00 | 00 | 74 | 75 | 6C | 61 | 53 | 14 |
   /// └────┴────┴────┴────┴────┴────┴────┴────┘
   ///
   /// The canonical empty string has all bits equal to 0.
   var units: Int
 
-  /// The header of the out-of-line buffer of an `UTF8Array`.
+  /// The header of the out-of-line payload of an `UTF8Array`.
   ///
   /// If the contents of a string `s` is stored out-of-line, then `s.units` with its two lowest
   /// bits unset stores the address pointing to an instance of this data structure.
-  struct Buffer {
+  struct Header {
 
     /// The number of references on the buffer if owned, or `UInt.max`
     var references: Atomic<UInt>
@@ -52,6 +52,9 @@ public struct UTF8Array is Deinitializable & Movable {
 
     /// The capacity of the buffer.
     var capacity: Int
+
+    /// Creates an instance with the given properties.
+    memberwise init
 
   }
 
@@ -63,52 +66,202 @@ public struct UTF8Array is Deinitializable & Movable {
     &self.units = 0
   }
 
+  /// Returns `true` iff `self` contains no element.
+  public fun empty() -> Bool {
+    self.count() == 0
+  }
+
   /// Returns the number of elements in `self`.
   public fun count() -> Int {
-    if self.is_inline() {
-      return (self.units & 0xff) >> 2
+    if self.payload_is_inline() {
+      (self.units & 0xff) >> 2
     } else {
-      let p = Pointer<UTF8Array.Buffer>(bit_pattern: self.units & ~0b11)
-      return p.unsafe[].count.copy()
+      self.header().unsafe[].count.copy()
+    }
+  }
+
+  /// Returns the number of elements that `self` can contain without allocating new storage.
+  public fun capacity() -> Int {
+    if self.payload_is_inline() { 7 } else { self.header().unsafe[].capacity - 1 }
+  }
+
+  /// Reserves enough space to store `minimum_capacity` units without allocating new storage.
+  public fun reserve(capacity minimum_capacity: Int) inout {
+    if minimum_capacity > self.capacity() {
+      &self.uniquify(capacity: minimum_capacity)
+    }
+  }
+
+  /// Adds `unit` at the end of `self`.
+  ///
+  /// - Requires: `unit` is different from zero.
+  public fun append(unit: sink UInt8) inout {
+    precondition(unit != (0 as UInt8))
+
+    let k = self.capacity()
+    let n = self.count()
+
+    if (n >= k) || !(&self.payload_is_uniquely_referenced()) {
+      &self.uniquify(capacity: k << 1)
+    }
+
+    if self.payload_is_inline() {
+      let p = n + 1
+      let u = Int(truncating_or_extending: unit)
+      &self.units = (self.units & ~0xff) | (u << (p * 8)) | (p << 2)
+    } else {
+      let header = self.header()
+      let payload = header.advanced(by: 1).cast[to: UInt8]
+      payload.advanced(by: n).unsafe_initialize_pointee(unit)
+      payload.advanced(by: n + 1).unsafe_initialize_pointee(0 as UInt8)
+      &Pointer.unsafe_pointee@inout[header].count += 1
     }
   }
 
   /// Projects a pointer to a null-terminated string formed with the contents of `self`.
   public subscript null_terminated() -> Pointer<UInt8> {
     // If the contents is inline, then copy the code units into a local buffer and project it.
-    if self.is_inline() {
+    if self.payload_is_inline() {
       var buffer: UInt64 = 0
       let b = Builtin.address(of: buffer)
-      let n = self.count()
       var i = 0
-
-      while i < n {
+      while i < 7 {
         let byte = Builtin.advanced_by_bytes_word(b, i.value)
         set x = byte as* set UInt8
         &i += 1
         &x = UInt8(truncating_or_extending: self.units >> (i * 8))
       }
 
-      let result = Pointer<UInt8>(value: b)
-      yield result
+      yield Pointer<UInt8>(value: b)
       _ = buffer
     }
 
-    // Otherwise, projects the out-of-line buffer.
+    // Otherwise, projects the out-of-line payload.
     else {
       let header = Pointer<UInt8>(bit_pattern: self.units & ~0b11)
-      yield header.advanced(by: Metatype<UTF8Array.Buffer>.size())
+      yield header.advanced(by: Metatype<UTF8Array.Header>.size())
     }
   }
 
   /// Returns `true` if the payload of `self` is stored inline.
-  fun is_inline() -> Bool {
+  fun payload_is_inline() -> Bool {
     (self.units & 0b10) == 0
   }
 
-  /// Returns `true` if `self` is stored out-of-line and shared.
-  fun is_shared() -> Bool {
+  /// Returns `true` if the payload of `self` is stored out-of-line and shared.
+  fun payload_is_shared() -> Bool {
     (self.units & 0b11) == 0b10
+  }
+
+  /// Returns `true` if `self` is the only reference to its payload.
+  ///
+  /// - Note: `self` is taken `inout` to guarantee that no other mutating access may modify the
+  ///   reference counter when `self` is indeed a unique reference.
+  fun payload_is_uniquely_referenced() inout -> Bool {
+    if self.payload_is_shared() {
+      self.header().unsafe[].references.load() == (1 as UInt)
+    } else {
+      self.payload_is_inline()
+    }
+  }
+
+  /// The header of `self`'s out-of-line payload.
+  ///
+  /// - Requires: `self.payload_is_inline()` is `false`.
+  fun header() -> Pointer<UTF8Array.Header> {
+    Pointer<UTF8Array.Header>(bit_pattern: self.units & ~0b11)
+  }
+
+  /// Increases the reference counter of `self`'s out-of-line payload.
+  ///
+  /// This method has no effect if `self.payload_is_shared()` is `false`.
+  fun retain() {
+    if self.payload_is_shared() {
+      let h = self.header()
+      _ = Pointer.unsafe_pointee@inout[h].references.increment(through: UInt.max())
+    }
+  }
+
+  /// Decrements the reference counter of `self`'s out-of-line payload, deinitializing it if `self`
+  /// is a unique reference on it.
+  ///
+  /// This method has no effect if `self.payload_is_shared()` is `false`.
+  fun release() inout {
+    if self.payload_is_shared() {
+      let h = self.header()
+      let r = Pointer.unsafe_pointee@inout[h].references.decrement(by: 1 as UInt)
+      if r == (0 as UInt) { aligned_free(h.cast[to: UInt8]) }
+    }
+  }
+
+  /// Reserves enough space to store `minimum_capacity` units without allocating new storage and
+  /// ensures that `self` is the only reference to its payload.
+  ///
+  /// This method ensures that `&self.payload_is_uniquely_referenced()` returns `true` after it
+  /// returns, even if `self.capacity()` is greater than or equal to `minimum_capacity`. This
+  /// postcondition is not upheld by `reserve(minimum_capacity:)`.
+  fun uniquify(capacity minimum_capacity: Int) inout {
+    // Is the payload inline?
+    if self.payload_is_inline() {
+      // Can we fit the requested capacity in the inline buffer?
+      if minimum_capacity < 8 { return }
+
+      // Nope, new storage is required.
+      let new_storage = self.new_storage(
+        capacity: if minimum_capacity < 16 { 16 } else { minimum_capacity.copy() },
+        copying_from: self.null_terminated[], count: self.count())
+      &self.units = Int(bit_pattern: new_storage) | 0b10
+    }
+
+    // The payload is out-of-line; new storage is required.
+    else {
+      let header = self.header()
+      let k = header.unsafe[].capacity
+      if (minimum_capacity < k) && &self.payload_is_uniquely_referenced() { return }
+
+      let new_storage = self.new_storage(
+        capacity: if minimum_capacity < k { k.copy() } else { minimum_capacity.copy() },
+        copying_from: header.advanced(by: 1).cast[to: UInt8],
+        count: header.unsafe[].count)
+
+      // Decrement the reference counter if necessary.
+      &self.release()
+
+      &self.units = Int(bit_pattern: new_storage) | 0b10
+    }
+  }
+
+  /// Returns a pointer to a heap-allocated buffer containing of capacity `k` initialized with a
+  /// copy of `self`'s contents.
+  ///
+  /// The result is a pointer to an instance of `UTF8Array.Header` immediately followed by a tail
+  /// buffer of `k` elements. The first `n` elements of this buffer are copies of the elements `n`
+  /// first elements in `self`. The element at position `n` is initialized to 0. Other positions
+  /// are left uninitialized.
+  ///
+  /// - Requires: `n` is less than `k - 1`.
+  fun new_storage(
+    capacity k: Int, copying_from source: Pointer<UInt8>, count n: Int
+  ) -> Pointer<UInt8> {
+    let a = Metatype<UTF8Array.Header>.alignment()
+    let s = Metatype<UTF8Array.Header>.size()
+
+    sink let new_storage = aligned_alloc(byte_count: s + k, alignment: a)
+    set new_header = new_storage.value as* set UTF8Array.Header
+    &new_header = UTF8Array.Header(
+      references: .new(1 as UInt), count: n.copy(), capacity: k.copy())
+
+    new_storage.advanced(by: s).unsafe_initialize_pointee(copying_from: source, count: n)
+    new_storage.advanced(by: s + n + 1).unsafe_initialize_pointee(0 as UInt8)
+    return new_storage
+  }
+
+}
+
+public given UTF8Array is Deinitializable {
+
+  public fun deinit() sink {
+    &self.release()
   }
 
 }
@@ -116,11 +269,31 @@ public struct UTF8Array is Deinitializable & Movable {
 public given UTF8Array is Copyable {
 
   public fun copy() -> UTF8Array {
-    // Trivial if the payload is not shared.
-    if !self.is_shared() { return UTF8Array(units: self.units.copy()) }
+    self.retain()
+    return UTF8Array(units: self.units.copy())
+  }
 
-    // Otherwise, we must increase the reference counter.
-    fatal_error()
+}
+
+public given UTF8Array is Equatable {
+
+  public fun infix==(other: UTF8Array) -> Bool {
+    // Trivial if the two instances have the same representation.
+    if self.units == other.units { return true }
+
+    // Otherwise, we must compare elementwise
+    let n = self.count()
+    if other.count() != n { return false }
+
+    var i = 0
+    let p = self.null_terminated[]
+    let q = other.null_terminated[]
+    while i < n {
+      if p.advanced(by: i).unsafe[] != q.advanced(by: i).unsafe[] { return false }
+      &i += 1
+    }
+
+    return true
   }
 
 }
