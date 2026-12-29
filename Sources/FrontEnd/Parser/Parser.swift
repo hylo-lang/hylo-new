@@ -1042,17 +1042,36 @@ public struct Parser {
 
   /// Parses the label and identifier of a parameter declaration.
   private mutating func parseLabelAndIdentifier() throws -> (Parsed<String>?, Parsed<String>) {
-    switch (take(if: \.isArgumentLabel), take(.name)) {
-    case (let x, .some(let y)):
-      let identifier = Parsed<String>(y)
-      return (x.map({ (t) in (t.tag == .underscore) ? identifier : Parsed(t) }), identifier)
+    // Parse what may be a label or a name.
+    let first = try take(if: \.isArgumentLabel) ?? expected("parameter declaration")
+    let label = Parsed<String>(first)
 
-    case (.some(let n), .none):
-      if n.isKeyword { report(.init("'\(n.text)' is not a valid identifier", at: n.site)) }
-      return (nil, Parsed<String>(n))
+    // Parse what a name, if there is one.
+    if let second = take(oneOf: [.name, .underscore]) {
+      let name = Parsed<String>(second)
 
-    case (nil, nil):
-      throw expected("parameter declaration")
+      // TODO: We should retire `_ name`
+      if first.tag == .underscore {
+        if second.tag == .underscore { report(invalidIdentifier(second)) }
+        return (name, name)
+      }
+
+      // `label _`
+      else if second.tag == .underscore {
+        if first.isKeyword { report(invalidIdentifier(first)) }
+        return (label, label)
+      }
+
+      // `label name`
+      else {
+        return (label, name)
+      }
+    }
+
+    // No label.
+    else {
+      if first.isKeyword { report(invalidIdentifier(first)) }
+      return (nil, label)
     }
   }
 
@@ -1698,7 +1717,7 @@ public struct Parser {
         label = nil
         ascription = .init(file.insert(NameExpression(Parsed(identifier, at: n.site))))
       } else {
-        throw ParseError("'\(n.text)' is not a valid identifier", at: n.site)
+        throw invalidIdentifier(n)
       }
     }
 
@@ -2931,6 +2950,11 @@ public struct Parser {
   /// Returns a parse error reporting a failure to parse a tuple member index.
   private func illegalTupleMemberIndex(_ i: Token) -> ParseError {
     .init("cannot parse '\(i.text)' as a tuple member index", at: i.site)
+  }
+
+  /// Returns a parse error reporting that `i` is not a valid identifier.
+  private func invalidIdentifier(_ i: Token) -> ParseError {
+    .init("'\(i.text)' is not a valid identifier", at: i.site)
   }
 
   /// Reports `e` and returns `v`.
