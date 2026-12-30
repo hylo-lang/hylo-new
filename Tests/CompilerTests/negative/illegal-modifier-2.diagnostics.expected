@@ -1,0 +1,3 @@
+negative/illegal-modifier-2.hylo:6.3-9: error: illegal access modifiers on trait requirements
+  public fun f()
+  ~~~~~~
