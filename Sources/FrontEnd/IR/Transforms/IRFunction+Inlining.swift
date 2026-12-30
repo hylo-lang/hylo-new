@@ -34,12 +34,12 @@ extension IRFunction {
   internal func upholdInliningRequirements(in m: Module.ID, using typer: inout Typer) -> Bool {
     // Nothing to do unless inlining is mandated and the function is exposed.
     if typer.program.inliningPolicy(of: name) != .always { return true }
-    if typer.program.isPrivate(name, in: m) { return true }
+    if typer.program.isPrivate(name) { return true }
 
     var success = true
     for i in instructions() {
       if let s = at(i) as? IRApply, case .function(let f, _) = s.callee {
-        if typer.program.isPrivate(f, in: m) {
+        if typer.program.isPrivate(f) {
           let a = typer.program.span(s.anchor)
           let d = Diagnostic(.error, "use of non-exposed function in inlined function", at: a)
           typer.program[m].addDiagnostic(d)

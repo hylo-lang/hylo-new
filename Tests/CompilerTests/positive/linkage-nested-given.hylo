@@ -1,0 +1,14 @@
+// This test checks that the linkage of nested givens is configured properly.
+
+fun duplicate<T is Copyable>(x: sink T) -> {T, T} {
+  // The following initialization moves `x`, requiring an instance of `Movable<T>`. This instance
+  // is obtained via the nested given in `Copyable` that represents its refinement and is compiled
+  // in the standard library. The test fails if it can't be linked.
+  sink let a = x
+  return (a.copy(), a)
+}
+
+public fun main() {
+  let (x, y) = duplicate((2, 3))
+  precondition((x.0 + y.1) == 5)
+}

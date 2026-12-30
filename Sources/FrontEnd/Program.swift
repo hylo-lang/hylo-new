@@ -108,7 +108,6 @@ public struct Program: Sendable {
     // Generate raw IR from the syntax tree.
     var emitter = IREmitter(insertingIn: m, of: consume self)
     emitter.incorporateTopLevelDeclarations()
-    emitter.implementSynthesizedFunctions()
     self = emitter.release()
   }
 
@@ -481,73 +480,85 @@ public struct Program: Sendable {
   }
 
   /// Returns `true` if the contents of `d` is visible in all modules.
-  ///
-  /// The result is `true` if `d` is annotated with `@exposed` or `d` and all the scopes enclosing
-  /// it are public. Note that the scope of an extension is always public.
-  public func isExposed<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
-    // Is `d` explicitly exposed?
-    if (annotation("exposed", appliedTo: d) != nil) { return true }
+  public func isExposed<T: SyntaxIdentity>(_ n: T) -> Bool {
+    annotation("exposed", appliedTo: n) != nil
+  }
 
-    // Otherwise, `d` and its enclosing scopes must be public.
-    if !self[d].is(.public) { return false }
-    var p = parent(containing: d)
-    while let a = p.node, isPublicScope(a) {
+  /// Returns `true` iff `n` delineates a public scope.
+  public func isPublic<T: SyntaxIdentity>(_ n: T) -> Bool {
+    if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
+      return true
+    } else {
+      return tag(of: n) == ExtensionDeclaration.self
+    }
+  }
+
+  /// Returns `true` if `d` and all its enclosing scopes are public.
+  /// Note that the scope introduced by an extension is always public.
+  public func isPublicToModuleBoundary<T: SyntaxIdentity>(_ n: T) -> Bool {
+    // `n` should be public itself.
+    if !isPublic(n) { return false }
+
+    // All scopes containing `n` should be public.
+    var p = parent(containing: n)
+    while let a = p.node, isPublic(a) {
       p = parent(containing: a)
     }
     return p.isFile
   }
 
-  /// Returns `true` iff `n` delineates a public scope.
-  public func isPublicScope<T: SyntaxIdentity>(_ n: T) -> Bool {
-    if tag(of: n) == ExtensionDeclaration.self {
-      return true
-    } else if let d = self[n] as? (any ModifiableDeclaration), d.is(.public) {
-      return true
-    } else {
-      return false
-    }
-  }
-
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate(_ d: DeclarationIdentity, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: DeclarationIdentity) -> Bool {
     switch tag(of: d) {
     case BindingDeclaration.self:
-      return isPrivate(castUnchecked(d, to: BindingDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: BindingDeclaration.self))
     case ConformanceDeclaration.self:
-      return isPrivate(castUnchecked(d, to: ConformanceDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: ConformanceDeclaration.self))
     case EnumDeclaration.self:
-      return isPrivate(castUnchecked(d, to: EnumDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: EnumDeclaration.self))
     case FunctionDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionDeclaration.self))
     case FunctionBundleDeclaration.self:
-      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: FunctionBundleDeclaration.self))
     case VariantDeclaration.self:
-      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!, in: m)
+      return isPrivate(parent(containing: d, as: FunctionBundleDeclaration.self)!)
     case StructDeclaration.self:
-      return isPrivate(castUnchecked(d, to: StructDeclaration.self), in: m)
+      return isPrivate(castUnchecked(d, to: StructDeclaration.self))
     default:
-      return false
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
     }
   }
 
-  /// Returns `true` iff `d` declares symbols that will not appear in the ABI of `m`.
-  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID, in m: Module.ID) -> Bool {
-    (d.module == m) && !isExposed(d)
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate<T: ModifiableDeclaration>(_ d: T.ID) -> Bool {
+    !isExposed(d) && !isPublicToModuleBoundary(d)
   }
 
-  /// Returns `true` iff `f` will not appear in the ABI of `m`.
-  public func isPrivate(_ f: IRFunction.Name, in m: Module.ID) -> Bool {
+  /// Returns `true` iff `d` will not appear in the ABI of its module.
+  public func isPrivate(_ d: ConformanceDeclaration.ID) -> Bool {
+    if self[d].isAdjunct {
+      let p = castToDeclaration(parent(containing: d).node!)!
+      return isPrivate(p)
+    } else if let p = parent(containing: d, as: TraitDeclaration.self) {
+      return isPrivate(p)
+    } else {
+      return !isExposed(d) && !isPublicToModuleBoundary(d)
+    }
+  }
+
+  /// Returns `true` iff `f` will not appear in the ABI of its module.
+  public func isPrivate(_ f: IRFunction.Name) -> Bool {
     switch f {
     case .lowered(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .initializer(let d):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .synthesized(let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .implementation(_, let d, _):
-      return isPrivate(d, in: m)
+      return isPrivate(d)
     case .existentialized(let g):
-      return isPrivate(g, in: m)
+      return isPrivate(g)
     case .typeWitnessConstructor, .applied, .slide, .plateau:
       return true
     }
@@ -1953,6 +1964,9 @@ extension Program {
     /// `Hylo.Equatable`.
     case equatable = "Equatable"
 
+    /// `Hylo.Equatable.infix==`.
+    case equatableEquals = "Equatable.infix==(other:)"
+
     /// `Hylo.Copyable`
     case copyable = "Copyable"
 
@@ -2035,16 +2049,6 @@ extension Program {
   ) -> DeclarationIdentity {
     standardLibraryDeclarations[n]
       ?? fatalError("corrupt standard library: '\(n.rawValue)' is missing")
-  }
-
-  /// Returns the declaration of the given standard library assuming it is represented by `T`.
-  ///
-  /// The source files of the standard library must have been loaded but the module many not
-  /// necessarily be type checked already.
-  public func standardLibraryDeclaration<T: Declaration>(
-    _ n: StandardLibraryEntity, as: T.Type
-  ) -> T.ID {
-    castUnchecked(standardLibraryDeclaration(n), to: T.self)
   }
 
   /// The standard library declaration of `Movable.take_value`'s variant corresponding to `k`.

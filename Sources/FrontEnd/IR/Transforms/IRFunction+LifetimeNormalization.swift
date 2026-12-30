@@ -333,11 +333,10 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRApply.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    let t = f.result(of: s.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
+    let t = f.resultAsTermAbstraction(of: s.callee, in: program)!
 
     passArgument(.set, s.result, insertingDeinitializationBefore: i.erased, in: &f)
-    for (p, v) in zip(program.types[u].inputs, s.arguments) {
+    for (p, v) in zip(program.types[t].inputs, s.arguments) {
       passArgument(p.access, v, insertingDeinitializationBefore: i.erased, in: &f)
     }
 
@@ -467,7 +466,7 @@ private struct Transfer: AbstractTransferFunction {
     // Emit the move.
     program.withEmitter(insertingIn: module) { (emitter) in
       emitter.lowering(after: i.erased, in: &f) { (e) in
-        e._emitMove([k], s.source, to: s.target)
+        e._emitMove(k, s.source, to: s.target)
       }
     }
 
@@ -522,10 +521,9 @@ private struct Transfer: AbstractTransferFunction {
     _ i: IRProject.ID, from f: inout IRFunction
   ) -> AnyInstructionIdentity? {
     let s = f.at(i)
-    let t = f.result(of: s.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
+    let t = f.resultAsTermAbstraction(of: s.callee, in: program)!
 
-    for (p, v) in zip(program.types[u].inputs, s.arguments) {
+    for (p, v) in zip(program.types[t].inputs, s.arguments) {
       applyParameterPrecondition(p.access, v, insertingDeinitializationBefore: i.erased, in: &f)
     }
 
@@ -543,9 +541,8 @@ private struct Transfer: AbstractTransferFunction {
 
     closeProjection(place, openedWith: opener.access, closedBy: i.erased, in: &f)
 
-    let t = f.result(of: opener.callee)!.type
-    let u = program.types.seenAsTermAbstraction(t)!
-    for (p, v) in zip(program.types[u].inputs, opener.arguments) {
+    let t = f.resultAsTermAbstraction(of: opener.callee, in: program)!
+    for (p, v) in zip(program.types[t].inputs, opener.arguments) {
       applyParameterPostcondition(p.access, v)
     }
 

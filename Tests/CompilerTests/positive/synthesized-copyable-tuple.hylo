@@ -2,5 +2,14 @@
 fun copy<T is Copyable>(k: let T) -> T { k.copy() }
 
 public fun main() {
-  var k = copy(())
+  // Empty tuple.
+  _ = copy(())
+
+  // Buffer.
+  let a = copy((1, 2))
+  precondition(a.1 == 2)
+
+  // Heterogeneous tuple of 4 elements with 2 distinct types.
+  let b = copy((1, false, 2, true))
+  precondition(b.3)
 }

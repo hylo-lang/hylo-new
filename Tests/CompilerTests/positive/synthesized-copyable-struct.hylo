@@ -46,9 +46,12 @@ struct NonTrivial is Deinitializable & Movable & Copyable {
   memberwise init
 }
 
-struct Thing is Deinitializable & Movable & Copyable {
+struct Thing is Deinitializable & Movable {
   var z: Int
   memberwise init
+}
+
+given thing_copyable: Thing is Copyable {
   fun copy() -> Self { .new(z: self.z.copy()) }
 }
 
