@@ -868,11 +868,11 @@ public struct Typer {
   private func hasDefinition(_ d: DeclarationIdentity) -> Bool {
     switch program.tag(of: d) {
     case BindingDeclaration.self:
-      return program[program.castUnchecked(d, to: BindingDeclaration.self)].initializer != nil
+      return program[d, as: BindingDeclaration.self]!.initializer != nil
     case FunctionDeclaration.self:
-      return program[program.castUnchecked(d, to: FunctionDeclaration.self)].body != nil
+      return program[d, as: FunctionDeclaration.self]!.body != nil
     case VariantDeclaration.self:
-      return program[program.castUnchecked(d, to: VariantDeclaration.self)].body != nil
+      return program[d, as: VariantDeclaration.self]!.body != nil
     default:
       return false
     }
