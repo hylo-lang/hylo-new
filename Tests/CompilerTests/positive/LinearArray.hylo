@@ -265,10 +265,10 @@ public given <T is Copyable & Deinitializable> => LinearArray<T> is Copyable {
 }
 
 
-extension <T is Equatable> LinearArray<T> {
+public given <T is Equatable> => LinearArray<T> is Equatable {
 
   /// Returns `true` if the elements of `self` and `rhs` contain the same elements.
-  public fun elementsEqual(rhs: Self) -> Bool {
+  public fun infix==(rhs: Self) -> Bool {
     if self.length != rhs.length { return false }
     var i = 0
     var l = self.base.copy()
@@ -282,18 +282,11 @@ extension <T is Equatable> LinearArray<T> {
     return true
   }
 
-}
-
-/* Currently blocked on https://github.com/hylo-lang/hylo-new/issues/777
-public given <T is Equatable> => LinearArray<T> is Equatable {
-
-  /// Returns `true` if the elements of `self` and `rhs` contain the same elements.
-  public fun infix==(rhs: Self) -> Bool { self.elementsEqual(rhs) }
+  public fun infix!=(rhs: Self) -> Bool { return !(self == rhs) }
 
 }
-*/
 
-/// Allocates `size` bytes of uninitialized storage.
+/// Allocates and returns `size` bytes of uninitialized storage.
 @extern_c_indirect("c_malloc_indirect")
 public fun malloc(size: Int) -> Pointer<Never> // TODO use MemoryAddress
 
@@ -312,11 +305,11 @@ fun main() -> Int32 {
   var ys = xs.appending(4)
   precondition(&ys.pop_last() == 4)
   var zs = ys.copy()
-//  precondition(zs.elementsEqual(ys))
+  precondition(zs == ys)
   precondition(&zs.pop_last() == 3)
-//  precondition(zs != ys)
+  precondition(zs != ys)
   zs.append(5)
-//  precondition(zs != ys)
+  precondition(zs != ys)
 
   zs.drop_last()
   precondition(&zs.pop_last() == 2)
