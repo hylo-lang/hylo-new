@@ -316,16 +316,14 @@ public struct Interpreter {
         return register(address)
       }
       let address = memory.allocate(x.source.storageType).asTypedAddress(x.source.storageType)
-      switch x.source.initializer {
-      case .typeWitness(let type):
-        // TODO: pass a real access using `memory.beginAccess(to: )` once
-        // runtime memory safety is implemented.
+      if case .witness(let type) = x.source.name {
         try memory.store(
           .typeWitness(TypeWitnessValue(type)), at: Access(to: address, effect: .set)
         )
         globals[x.source.name] = address
         return register(address)
-      case .function(_): unimplemented("lazy globals are not supported yet.")
+      } else {
+        unimplemented("lazy globals are not supported yet.")
       }
     case let x as IRLoad:
       let v = try load(from: x.source)
