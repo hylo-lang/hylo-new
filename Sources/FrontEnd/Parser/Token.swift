@@ -42,6 +42,7 @@ public struct Token: Hashable, Sendable {
     case trait
     case `true`
     case type
+    case unsafe
     case `var`
     case `where`
     case `while`

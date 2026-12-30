@@ -159,7 +159,7 @@ final class LexerTests: XCTestCase {
     let input: SourceFile = """
       auto break case continue else enum extension false fun given if import infix init inout let
       match module postfix prefix public return set sink static struct subscript trait true type
-      var where while yield
+      unsafe var where while yield
       """
     var scanner = Lexer(tokenizing: input)
     try assertNext(from: &scanner, is: .auto)
@@ -192,6 +192,7 @@ final class LexerTests: XCTestCase {
     try assertNext(from: &scanner, is: .trait)
     try assertNext(from: &scanner, is: .true)
     try assertNext(from: &scanner, is: .type)
+    try assertNext(from: &scanner, is: .unsafe)
     try assertNext(from: &scanner, is: .var)
     try assertNext(from: &scanner, is: .where)
     try assertNext(from: &scanner, is: .while)

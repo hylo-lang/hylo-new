@@ -189,6 +189,7 @@ public struct Lexer: IteratorProtocol, Sequence {
     case "trait": tag = .trait
     case "true": tag = .true
     case "type": tag = .type
+    case "unsafe": tag = .unsafe
     case "var": tag = .var
     case "where": tag = .where
     case "while": tag = .while

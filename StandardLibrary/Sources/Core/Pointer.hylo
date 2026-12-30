@@ -11,7 +11,7 @@ public struct Pointer<Pointee> is Deinitializable {
   ///
   /// - Requires: `self` points to a complete object of type `Pointee`.
   @inline(always)
-  public subscript unsafe() auto -> Pointee {
+  public subscript `unsafe`() auto -> Pointee {
     /// - Requires: while this projection is active, no `sink`, `set` or `inout` projection that
     ///   includes the pointee is active.
     let { yield (self.value as* (let Pointee)) }
