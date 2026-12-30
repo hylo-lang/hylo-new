@@ -81,6 +81,23 @@ fun unsafe_move<T is Movable>(
   unsafe_move(count, pointees_from: source, to_earlier_or_disjoint: destination)
 }
 
+extension<T> Pointer<T> {
+
+  /// Creates an instance pointing to newly allocated storage sufficient for storing `n` contiguous
+  /// instances of `T`.
+  init(allocating_space_for n: Int) {
+    precondition(n >= 0)
+    if n == 0 {
+      &self = .null()
+    }
+    else {
+      self.init(
+        type_punning: malloc((n - 1) * Metatype<T>.stride() + Metatype<T>.size()))
+    }
+  }
+
+}
+
 /// A dynamically-sized array of possibly-noncopyable `T`s.
 public struct LinearArray<T> {
 
@@ -148,9 +165,7 @@ extension <T is Movable> LinearArray<T> {
     if self.length == self.capacity {
       sink let new_capacity = if self.capacity == 0 { 1 } else { self.capacity.copy() } * 2
 
-      sink let new_base = Pointer<T>(
-        type_punning: malloc(
-          (new_capacity - 1) * Metatype<T>.stride() + Metatype<T>.size()))
+      sink let new_base = Pointer<T>(allocating_space_for: new_capacity)
 
       unsafe_move(self.length, pointees_from: self.base, to_disjoint: new_base)
       self.unsafe_free_storage()
@@ -170,9 +185,7 @@ extension <T is Copyable & Deinitializable> LinearArray<T> {
   fun appending(x: sink T) -> Self {
     sink let new_capacity = self.length + 1
 
-    sink let new_base = Pointer<T>(
-      type_punning: malloc(
-        (new_capacity - 1) * Metatype<T>.stride() + Metatype<T>.size()))
+    sink let new_base = Pointer<T>(allocating_space_for: new_capacity)
 
     unsafe_copy(self.length, pointees_from: self.base, to_disjoint: new_base)
     new_base.advanced(by: self.length).unsafe_initialize_pointee(x)
@@ -253,16 +266,10 @@ fun main() -> Int32 {
 
   var ys = xs.appending(4)
   precondition(&ys.pop_last() == 4)
+  precondition(&ys.pop_last() == 3)
 
   precondition(&xs.pop_last() == 3)
   precondition(&xs.pop_last() == 2)
   precondition(&xs.pop_last() == 1)
-/*
-  var zs = xs.append(5).0 // use the sink variant
-  precondition(zs.length == 1)
-
-  var qs: LinearArray<Int>
-  &qs.append(9) // use the set variant?
- */
   return 0
 }
