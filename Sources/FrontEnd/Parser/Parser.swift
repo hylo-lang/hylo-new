@@ -2548,7 +2548,7 @@ public struct Parser {
   {
     let notation = try parseOperatorNotation()
     if whitespaceBeforeNextToken() {
-      report(.init("illegal space between after operator notation", at: .empty(at: position)))
+      report(.init("illegal space after operator notation", at: .empty(at: position)))
     }
 
     // Accept `postfix()` and `postfix[]`.
@@ -2566,16 +2566,18 @@ public struct Parser {
     let rhs: Token
 
     if let l = take(.leftParenthesis) {
+      if !next(is: .rightParenthesis) { report(expected("')")) }
       lhs = l
-      rhs = try take(.rightParenthesis) ?? expected("')")
+      rhs = take(.rightParenthesis) ?? l
     } else if let l = take(.leftBracket) {
+      if !next(is: .rightBracket) { report(expected("')")) }
       lhs = l
-      rhs = try take(.rightBracket) ?? expected("']")
+      rhs = take(.rightBracket) ?? l
     } else {
       return nil
     }
 
-    if lhs.site.end != rhs.site.start {
+    if (lhs.site.end != rhs.site.start) && (lhs != rhs) {
       report(.init("illegal space in operator name", at: .empty(at: lhs.site.end)))
     }
 

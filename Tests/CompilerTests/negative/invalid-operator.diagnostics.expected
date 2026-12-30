@@ -1,0 +1,9 @@
+negative/invalid-operator.hylo:4.12: error: illegal space after operator notation
+  fun infix + () {}
+           ^
+negative/invalid-operator.hylo:5.15: error: illegal space in operator name
+  fun postfix( ) () {}
+              ^
+negative/invalid-operator.hylo:6.21: error: expected ')
+  subscript postfix[ () -> Void {}
+                    ^
