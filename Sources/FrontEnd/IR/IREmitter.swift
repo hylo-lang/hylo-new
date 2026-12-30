@@ -831,6 +831,8 @@ internal struct IREmitter {
       lower(store: program.castUnchecked(e, to: TupleLiteral.self), to: target)
     case TupleMember.self:
       lower(store: program.castUnchecked(e, to: TupleMember.self), to: target)
+    case UnsafeExpression.self:
+      lower(store: program.castUnchecked(e, to: UnsafeExpression.self), to: target)
     default:
       program.unexpected(e)
     }
@@ -1065,6 +1067,13 @@ internal struct IREmitter {
   private mutating func lower(store e: TupleMember.ID, to target: IRValue) {
     let v = lowered(lvalue: e)
     lowering(e, { $0._emitMove([.inout, .set], v, to: target) })
+  }
+
+  /// Implements `lower(store:to:)` for usnafe expressions.
+  private mutating func lower(store e: UnsafeExpression.ID, to target: IRValue) {
+    var u = insertionContext.innermostUnsafe.exchange(with: e)
+    defer { swap(&u, &insertionContext.innermostUnsafe) }
+    lower(store: program[e].value, to: target)
   }
 
   /// The notional value of a lowered callee as a possibly partially applied IR function together
@@ -1471,6 +1480,13 @@ internal struct IREmitter {
       ? f.value
       : lowering(program[e].callee, { $0._type_apply(f.value, to: f.typeArguments) })
 
+    if inUnsafeFunction(f.value) {
+      if !isInsertionContextUnsafe() {
+        let s = program.spanForDiagnostic(about: program[e].callee)
+        report(program.unsafeOperationInSafeContext(at: s))
+      }
+    }
+
     // There's at least one operand per argument, more if the callee accepts using parameters.
     var arguments = f.arguments
     arguments.reserveCapacity(arguments.count + program[e].arguments.count)
@@ -1514,6 +1530,8 @@ internal struct IREmitter {
       return lowered(lvalue: program.castUnchecked(e, to: StaticCall.self))
     case TupleMember.self:
       return lowered(lvalue: program.castUnchecked(e, to: TupleMember.self))
+    case UnsafeExpression.self:
+      return lowered(lvalue: program.castUnchecked(e, to: UnsafeExpression.self))
     default:
       return loweredAsTemporary(e)
     }
@@ -1608,6 +1626,13 @@ internal struct IREmitter {
     let v = lowered(lvalue: program[e].parent)
     let i = program[e].member.value
     return lowering(e, { $0._subfield(v, at: [i]) })
+  }
+
+  /// Implements `lower(lvalue:)` for unsafe expressions.
+  private mutating func lowered(lvalue e: UnsafeExpression.ID) -> IRValue {
+    var u = insertionContext.innermostUnsafe.exchange(with: e)
+    defer { swap(&u, &insertionContext.innermostUnsafe) }
+    return lowered(lvalue: program[e].value)
   }
 
   /// Returns the value denoted by `e`, which applies a built-in constructor `f` for converting
@@ -2062,8 +2087,11 @@ internal struct IREmitter {
     /// The region in the source code to which inserted instructions are associated.
     var anchor: Anchor? = nil
 
-    /// The head and exit of the innermost loop.
+    /// The head and exit of the innermost loop, if any.
     var innermostLoop: LoopLabels? = nil
+
+    /// The innermost enclosing unsafe expression, if any.
+    var innermostUnsafe: UnsafeExpression.ID? = nil
 
   }
 
@@ -2785,6 +2813,44 @@ internal struct IREmitter {
 
   // MARK: Helpers
 
+  /// Returns `true` iff unsafe operations can be applied in the current insertion context.
+  ///
+  /// Calls to unsafe operation can be legally emitted only if the emitter is lowering an unsafe
+  /// expression or the body of an unsafe function.
+  private func isInsertionContextUnsafe() -> Bool {
+    if insertionContext.innermostUnsafe == nil {
+      return (insertionContext.function?.name).map(isUnsafe(_:)) ?? false
+    } else {
+      return true
+    }
+  }
+
+  /// Returns `true` iff `v` is a reference to the declaration of an unsafe function.
+  private func inUnsafeFunction(_ v: IRValue) -> Bool {
+    if case .function(let n, _) = v {
+      return isUnsafe(n)
+    } else {
+      return false
+    }
+  }
+
+  /// Reutrns `true` iff `n` identifies an unsafe function.
+  private func isUnsafe(_ n: IRFunction.Name) -> Bool {
+    guard let d = n.declaration else { return false }
+
+    switch program.tag(of: d) {
+    case FunctionDeclaration.self:
+      return program[d, as: FunctionDeclaration.self]!.is(.unsafe)
+
+    case VariantDeclaration.self:
+      let p = program.parent(containing: d, as: FunctionBundleDeclaration.self)!
+      return program[p].is(.unsafe)
+
+    default:
+      return false
+    }
+  }
+
   /// Configures `self` to emit new instructions at `p`.
   internal mutating func setInsertionPoint(_ p: InsertionPoint) {
     insertionContext.point = p
@@ -3277,7 +3343,7 @@ internal struct IREmitter {
       // Check whether we're applying the function being lowered recursively, which may happen if
       // `s` is the receiver of a function implementing `Deinitializable.deinit` for the witness
       // that's been resolved.
-      if let i = implementation?.target, currentFunction.name.isLoweredForm(of: i) {
+      if let i = implementation?.target, currentFunction.name.declaration == i {
         // Use memberwise deinitialization for structs and enums, so that one can write a custom
         // deinitializer that does not have to explicitly consume its receiver. In other cases,
         // complain about infinite recursion.

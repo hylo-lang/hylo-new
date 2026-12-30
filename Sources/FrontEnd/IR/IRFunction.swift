@@ -42,27 +42,27 @@ public struct IRFunction: Sendable {
     /// The identity of a plateau resulting from subscript decomposition.
     indirect case plateau(IRFunction.Name, Int)
 
-    /// Returns `true` iff `self` is the name of a function that implements `d` in Hylo IR.
-    public func isLoweredForm(of d: DeclarationIdentity) -> Bool {
+    /// Returns the declaration that the function identified by `self` implements.
+    internal var declaration: DeclarationIdentity? {
       switch self {
       case .lowered(let x):
-        return d == x
+        return x
       case .initializer(let x):
-        return d == x
+        return .init(x)
       case .synthesized(let x, _):
-        return d == x
+        return x
       case .implementation(let x, _, _):
-        return d == x
+        return x
       case .typeWitnessConstructor:
-        return false
+        return nil
       case .existentialized(let n):
-        return n.isLoweredForm(of: d)
+        return n.declaration
       case .applied:
-        return false
+        return nil
       case .slide(let n, _):
-        return n.isLoweredForm(of: d)
+        return n.declaration
       case .plateau(let n, _):
-        return n.isLoweredForm(of: d)
+        return n.declaration
       }
     }
 

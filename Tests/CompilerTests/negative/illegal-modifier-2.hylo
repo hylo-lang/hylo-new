@@ -2,4 +2,5 @@
 
 trait P {
   public fun f()
+  unsafe fun g()
 }

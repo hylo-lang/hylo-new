@@ -1,3 +1,6 @@
 negative/illegal-modifier-2.hylo:4.3-9: error: declaration cannot be marked 'public'
   public fun f()
   ~~~~~~
+negative/illegal-modifier-2.hylo:5.3-9: error: declaration cannot be marked 'unsafe'
+  unsafe fun g()
+  ~~~~~~
