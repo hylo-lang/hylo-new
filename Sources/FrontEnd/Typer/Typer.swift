@@ -1560,8 +1560,9 @@ public struct Typer {
 
     if let t = program.types.select(head, \Bundle.shape) {
       let u = program.types.variant(program[d].effect.value, of: t).erased
-      program[d.module].setType(u, for: d)
-      return program.types.introduce(context, into: u)
+      let v = program.types.introduce(context, into: u)
+      program[d.module].setType(v, for: d)
+      return v
     } else {
       assert(bundle[.hasError])
       program[d.module].setType(.error, for: d)
