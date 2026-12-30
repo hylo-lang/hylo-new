@@ -8,6 +8,12 @@ extension Optional {
     return self!
   }
 
+  /// Returns the value wrapped in `self` and assigns `self` to `newValue`.
+  public mutating func exchange(with newValue: Wrapped) -> Wrapped? {
+    defer { self = newValue }
+    return self
+  }
+
   /// If `self` is `nil`, wraps and returns `newValue`; otherwise, returns the wrapped value.
   ///
   /// - Seealso: `orAssign`.
