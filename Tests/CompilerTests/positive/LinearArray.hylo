@@ -1,6 +1,3 @@
-// Workaround for bug addressed by https://github.com/hylo-lang/hylo-new/pull/742
-given Int is Deinitializable {}
-
 /// Deinitializes the `count` contiguously stored `T` instances that start at `p`.
 fun unsafe_deinitialize<T is Deinitializable>(
    count: Int, pointees_starting_at p: Pointer<T>
@@ -38,7 +35,7 @@ fun unsafe_move<T is Movable>(
 /// storage starting at `destination`.
 ///
 /// - Requires: `destination..<destination+count` does not overlap `source..<source + count`.
-fun unsafe_copy<T is Copyable>(
+fun unsafe_copy<T is Copyable & Movable>(
   count: Int, pointees_from source: Pointer<T>,
   to_disjoint destination: Pointer<T>
 ) {
@@ -147,8 +144,7 @@ extension <T is Movable> LinearArray<T> {
   ///
   /// - Complexity: amortized O(1). If `length == capacity` the existing elements will be moved to
   ///   new storage.
-  fun append(x: sink T) auto {
-    inout {
+  fun append(x: sink T) inout {
     if self.length == self.capacity {
       sink let new_capacity = if self.capacity == 0 { 1 } else { self.capacity.copy() } * 2
 
@@ -165,20 +161,13 @@ extension <T is Movable> LinearArray<T> {
 
     self.base.advanced(by: self.length).unsafe_initialize_pointee(x)
     self.length += 1
-    }
   }
 
 }
 
 extension <T is Copyable & Deinitializable> LinearArray<T> {
 
-  /*
-  fun append(x: sink T) sink -> Self {
-    &self.append@inout(x)
-    return self
-  }
-*/
-  fun append(x: sink T) -> Self {
+  fun appending(x: sink T) -> Self {
     sink let new_capacity = self.length + 1
 
     sink let new_base = Pointer<T>(
@@ -186,9 +175,11 @@ extension <T is Copyable & Deinitializable> LinearArray<T> {
         (new_capacity - 1) * Metatype<T>.stride() + Metatype<T>.size()))
 
     unsafe_copy(self.length, pointees_from: self.base, to_disjoint: new_base)
+    new_base.advanced(by: self.length).unsafe_initialize_pointee(x)
 
     return Self(unsafely_adopting: new_base, length: new_capacity, capacity: new_capacity)
   }
+
 }
 
 extension <T is Deinitializable> LinearArray<T>  {
@@ -254,13 +245,13 @@ public fun malloc(size: Int) -> Pointer<Never> // TODO use MemoryAddress
 @extern_c_indirect("c_free_indirect")
 public fun unsafe_free(pointer: Pointer<Never>) // TODO use MemoryAddress
 
-fun main() {
+fun main() -> Int32 {
   var xs = LinearArray<Int>()
   &xs.append(1)
   &xs.append(2)
   &xs.append(3)
 
-  var ys = xs.append@let(4) // Use the `let` variant
+  var ys = xs.appending(4)
   precondition(&ys.pop_last() == 4)
 
   precondition(&xs.pop_last() == 3)
@@ -273,4 +264,5 @@ fun main() {
   var qs: LinearArray<Int>
   &qs.append(9) // use the set variant?
  */
+  return 0
 }
