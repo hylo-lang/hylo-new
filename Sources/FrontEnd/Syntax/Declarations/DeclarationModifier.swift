@@ -59,12 +59,17 @@ public enum DeclarationModifier: UInt8, Sendable {
     isAccessModifier
   }
 
-  /// Returns `true` iff `self` can be applied on an initializer declaration.
+  /// Returns `true` iff `self` can be applied to an initializer declaration.
   public var isApplicableToInitializer: Bool {
-    isAccessModifier
+    isAccessModifier || (self == .unsafe)
   }
 
-  /// Returns `true` iff `self` can be applied on a type declaration.
+  /// Returns `true` iff `self` can be applied to a trait requirement.
+  public var isApplicableToTraitRequirement: Bool {
+    self == .static
+  }
+
+  /// Returns `true` iff `self` can be applied to a type declaration.
   public var isApplicableToTypeDeclaration: Bool {
     isAccessModifier
   }

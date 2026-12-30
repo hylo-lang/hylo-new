@@ -613,13 +613,19 @@ public struct Parser {
     // Parse the return type ascription, which must be present if we're constructing a subscript.
     let output = try parseReturnTypeAscription(introducedBy: introducer.value, in: &file)
 
+    // Report invalid modifiers applied to trait requirements.
+    var modifiers = prologue.modifiers
+    if context.isTraitBody {
+      modifiers = sanitize(modifiers, accepting: \.isApplicableToTraitRequirement)
+    }
+
     // Are we parsing a bundle declaration?
     if effect.value == .auto {
       let b = try parseBundleBody(introducedBy: introducer.value, in: &file)
       let n = file.insert(
         FunctionBundleDeclaration(
           annotations: prologue.annotations,
-          modifiers: prologue.modifiers,
+          modifiers: modifiers,
           introducer: introducer,
           identifier: asBundleIdentifier(identifier),
           contextParameters: contextParameters,
@@ -638,7 +644,7 @@ public struct Parser {
       let n = file.insert(
         FunctionDeclaration(
           annotations: prologue.annotations,
-          modifiers: prologue.modifiers,
+          modifiers: modifiers,
           introducer: introducer,
           identifier: identifier,
           contextParameters: contextParameters,
