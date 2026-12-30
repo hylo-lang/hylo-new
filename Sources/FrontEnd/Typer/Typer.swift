@@ -670,6 +670,11 @@ public struct Typer {
       if let s = program.singleReturn(of: b) {
         check(s, requiring: a.output)
       } else {
+        // Subscripts require a non-empty body.
+        if b.isEmpty && (a.style == .bracketed) {
+          let s = program.spanForDiagnostic(about: d)
+          report(.init(.error, "subscript body cannot be empty", at: s))
+        }
         for s in b { check(s) }
       }
     } else if program.requiresDefinition(d) {
