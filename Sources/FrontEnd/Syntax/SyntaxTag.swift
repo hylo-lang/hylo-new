@@ -69,6 +69,7 @@ public struct SyntaxTag: Sendable {
     TupleLiteral.self,
     TupleMember.self,
     TupleTypeExpression.self,
+    UnsafeExpression.self,
     WildcardLiteral.self,
 
     // Patterns

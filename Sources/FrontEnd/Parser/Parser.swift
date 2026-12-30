@@ -100,7 +100,13 @@ public struct Parser {
     in file: inout Module.SourceContainer
   ) throws -> DeclarationIdentity {
     let prologue = try parseDeclarationPrologue(in: &file)
+    return try parseDeclaration(after: prologue, in: &file)
+  }
 
+  /// Parses a declaration following `prologue`.
+  private mutating func parseDeclaration(
+    after prologue: DeclarationPrologue, in file: inout Module.SourceContainer
+  ) throws -> DeclarationIdentity {
     guard let head = peek() else { throw expected("declaration") }
     switch head.tag {
     case .inout, .let, .set, .sink, .var:
@@ -242,56 +248,55 @@ public struct Parser {
   /// Parses a sequence of declaration modifiers.
   private mutating func parseDeclarationModifiers() -> [Parsed<DeclarationModifier>] {
     var modifiers: [Parsed<DeclarationModifier>] = []
-    while let m = parseOptionalDeclarationModifier() {
-      append(m)
-    }
-    return modifiers
-
-    func append(_ m: Parsed<DeclarationModifier>) {
+    outer: while let m = parseOptionalDeclarationModifier(after: modifiers.last) {
       for i in 0 ..< modifiers.count {
         if modifiers[i].value == m.value {
           report(.init("duplicate modifier", at: m.site))
-          return
+          continue outer
         } else if !m.value.canOccurWith(modifiers[i].value) {
           report(.init("'\(m.value)' is incompatible with '\(modifiers[i].value)'", at: m.site))
-          return
+          continue outer
         } else if !m.value.canOccurAfter(modifiers[i].value) {
           report(.init("'\(m.value)' should occur before '\(modifiers[i].value)'", at: m.site))
           modifiers.insert(m, at: i)
-          return
+          continue outer
         }
       }
       modifiers.append(m)
     }
+
+    return modifiers
   }
 
-  /// Parses a declaration modifier if the next token denotes one.
-  ///
-  ///     declaration-modifier ::= (one of)
-  ///       static private internal public indirect
-  ///
-  private mutating func parseOptionalDeclarationModifier() -> Parsed<DeclarationModifier>? {
+  /// Parses a declaration modifier if possible, where `last` is the last modifier that was parsed.
+  private mutating func parseOptionalDeclarationModifier(
+    after last: Parsed<DeclarationModifier>?
+  ) -> Parsed<DeclarationModifier>? {
+    // Because `unsafe` may be at the start of an expression, we cannot commit to parsing a modifer
+    // unless we've already consumed other modifiers.
+    if next(is: .unsafe) && (last == nil) {
+      var backup = self
+      let m = parseExpressibleByTokenTag(DeclarationModifier.self)!
+      if next(is: .fun) || next(is: .subscript) || next(is: .`init`) {
+        return m
+      } else {
+        swap(&self, &backup)
+        return nil
+      }
+    }
+
     // Hard keywords.
     if let m = parseExpressibleByTokenTag(DeclarationModifier.self) {
       return m
     }
 
-    // Contextual keywords.
-    else if let t = peek(), t.tag == .name {
-      switch t.text {
-      case "indirect" where context.isTypeBody:
-        _ = take()
-        return .init(.indirect, at: t.site)
-
-      default:
-        return nil
-      }
+    // Soft keywords.
+    if context.isTypeBody, let m = take(contextual: "indirect") {
+      return .init(.indirect, at: m.site)
     }
 
     // Nothing to parse.
-    else {
-      return nil
-    }
+    return nil
   }
 
   /// Parses a binding declaration.
@@ -308,10 +313,11 @@ public struct Parser {
 
     // No annotations allowed on binding declarations.
     _ = sanitize(prologue.annotations, accepting: { _ in false })
+    let modifiers = sanitize(prologue.modifiers, accepting: \.isApplicableToBinding)
 
     return file.insert(
       BindingDeclaration(
-        modifiers: prologue.modifiers, role: role, pattern: b, initializer: i,
+        modifiers: modifiers, role: role, pattern: b, initializer: i,
         site: span(from: file[b].site.start)))
   }
 
@@ -1353,7 +1359,25 @@ public struct Parser {
   private mutating func parseExpression(
     in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
-    try parseInfixExpression(in: &file)
+    try parseUnsafeExpression(in: &file)
+  }
+
+  /// Parses an infix expression optionally prefixed by an unsafe marker.
+  private mutating func parseUnsafeExpression(
+    in file: inout Module.SourceContainer
+  ) throws -> ExpressionIdentity {
+    if let m = take(.unsafe) {
+      let valid = !statementDelimiterBeforeNextToken()
+      let e = try parseInfixExpression(in: &file)
+
+      // Marker should be on the same line.
+      if !valid { report(separatorAfterUnsafeMarker(m)) }
+      return .init(
+        file.insert(UnsafeExpression(marker: m, value: e, site: span(from: m)))
+      )
+    } else {
+      return try parseInfixExpression(in: &file)
+    }
   }
 
   /// Parses the root of infix expression having an operator that binds at least as tightly as `p`.
@@ -1361,8 +1385,8 @@ public struct Parser {
     minimumPrecedence p: PrecedenceGroup = .min,
     in file: inout Module.SourceContainer
   ) throws -> ExpressionIdentity {
-    let s = position
     var l = try parseConversionExpression(in: &file)
+    let s = file[l].site.start
 
     // Can we parse a term operator?
     while p < .max {
@@ -2368,10 +2392,8 @@ public struct Parser {
       return try .init(parseWhileStatement(in: &file))
     case .yield:
       return try .init(parseYieldStatement(in: &file))
-    case _ where head.isDeclarationHead:
-      return try .init(parseDeclaration(in: &file))
     default:
-      return try parseAssignmentOrExpression(in: &file)
+      return try parseDeclarationOrExpression(in: &file)
     }
   }
 
@@ -2462,21 +2484,24 @@ public struct Parser {
     return file.insert(Yield(introducer: i, value: v, site: span(from: i)))
   }
 
-  /// Parses an assignment or an expression.
-  ///
-  ///     assignment-statement ::=
-  ///       expression '=' expression
-  ///
-  private mutating func parseAssignmentOrExpression(
+  /// Parses a declaration, an assignment, or an expression.
+  private mutating func parseDeclarationOrExpression(
     in file: inout Module.SourceContainer
   ) throws -> StatementIdentity {
+    // An unsafe modifier is not consumed unless it is part of a larger prologue or it precedes a
+    // function or subscript introducer.
+    let prologue = try parseDeclarationPrologue(in: &file)
+    if !prologue.isEmpty || (!next(is: .unsafe) && next(satisfies: \.isDeclarationHead)) {
+      return try .init(parseDeclaration(after: prologue, in: &file))
+    }
+
+    // Parse an expression or an assignment.
     let l = try parseExpression(in: &file)
+
     if let a = take(.assign) {
       if !whitespacesAround(a.site) { report(inconsistentWhitespaces(around: a.site)) }
       let r = try parseExpression(in: &file)
-      let n = file.insert(
-        Assignment(lhs: l, rhs: r, site: file[l].site.extended(upTo: position.index)))
-      return .init(n)
+      return .init(file.insert(Assignment(lhs: l, rhs: r, site: span(from: file[l].site.start))))
     } else {
       return .init(l)
     }
@@ -2924,6 +2949,11 @@ public struct Parser {
     .init("infix operator '\(o.text)' requires whitespaces on both sides", at: o)
   }
 
+  /// Returns a parse error reporting an invalid statement separator after an unsafe marker.
+  private func separatorAfterUnsafeMarker(_ m: Token) -> ParseError {
+    .init("'unsafe' marker must be on the same line as the marked expression", at: m.site)
+  }
+
   /// Returns a parse error reporting an unary operator separated from its operand.
   private func separatedUnaryOperator(_ o: SourceSpan) -> ParseError {
     .init("unary operator '\(o.text)' cannot be separated from its operand", at: o)
@@ -3113,6 +3143,7 @@ extension DeclarationModifier: ExpressibleByTokenTag {
     case .static: self = .static
     case .module: self = .module
     case .public: self = .public
+    case .unsafe: self = .unsafe
     default: return nil
     }
   }
@@ -3140,6 +3171,11 @@ fileprivate struct DeclarationPrologue {
 
   /// The prefixing modifiers.
   fileprivate let modifiers: [Parsed<DeclarationModifier>]
+
+  /// `true` iff `self` contains no annotation and no modifier.
+  fileprivate var isEmpty: Bool {
+    annotations.isEmpty && modifiers.isEmpty
+  }
 
   /// Returns `true` iff `self` contains a modifier with the given value.
   fileprivate func contains(_ m: DeclarationModifier) -> Bool {
