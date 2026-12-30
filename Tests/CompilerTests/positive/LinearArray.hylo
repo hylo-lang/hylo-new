@@ -190,7 +190,7 @@ extension <T is Copyable & Deinitializable> LinearArray<T> {
     unsafe_copy(self.length, pointees_from: self.base, to_disjoint: new_base)
     new_base.advanced(by: self.length).unsafe_initialize_pointee(x)
 
-    return Self(unsafely_adopting: new_base, length: new_capacity, capacity: new_capacity)
+    return Self(unsafely_adopting: &new_base, length: new_capacity, capacity: new_capacity)
   }
 
 }
@@ -209,7 +209,7 @@ extension <T is Deinitializable> LinearArray<T>  {
 extension <T is Movable> LinearArray<T> {
 
   /// Removes and returns the last element.
-  fun pop_last() inout -> T {
+  public fun pop_last() inout -> T {
     precondition(self.length > 0)
     self.length -= 1
     return self.base.advanced(by: self.length).unsafe_move_pointee()
@@ -217,20 +217,20 @@ extension <T is Movable> LinearArray<T> {
 
 }
 
-given <T is Deinitializable> => LinearArray<T> is Deinitializable {
+public given <T is Deinitializable> => LinearArray<T> is Deinitializable {
 
   /// Destroys `self`.
-  fun deinit() sink {
+  public fun deinit() sink {
     unsafe_deinitialize(self.length, pointees_starting_at: self.base.copy())
     self.unsafe_free_storage()
   }
 
 }
 
-given <T is Deinitializable> => LinearArray<T> is Movable {
+public given <T is Deinitializable> => LinearArray<T> is Movable {
 
   /// Moves the value from `source` into `self`.
-  fun take_value(from source: sink Self) auto {
+  public fun take_value(from source: sink Self) auto {
     set {
       // Initialization.
       &self.base = source.base
@@ -247,6 +247,51 @@ given <T is Deinitializable> => LinearArray<T> is Movable {
   }
 
 }
+
+public given <T is Copyable & Deinitializable> => LinearArray<T> is Copyable {
+
+  /// Returns an instance equal to `self`.
+  public fun copy() -> Self {
+    if self.length == 0 {
+      return Self()
+    }
+    else {
+      sink let new_base = Pointer<T>(allocating_space_for: self.length)
+      unsafe_copy(self.length, pointees_from: self.base, to_disjoint: new_base)
+      return Self(unsafely_adopting: &new_base, length: self.length, capacity: self.length)
+    }
+  }
+
+}
+
+
+extension <T is Equatable> LinearArray<T> {
+
+  /// Returns `true` if the elements of `self` and `rhs` contain the same elements.
+  public fun elementsEqual(rhs: Self) -> Bool {
+    if self.length != rhs.length { return false }
+    var i = 0
+    var l = self.base.copy()
+    var r = rhs.base.copy()
+    while i < self.length {
+      if l.unsafe[] != r.unsafe[] { return false }
+      &i += 1
+      &l = l.advanced(by: 1)
+      &r = r.advanced(by: 1)
+    }
+    return true
+  }
+
+}
+
+/* Currently blocked on https://github.com/hylo-lang/hylo-new/issues/777
+public given <T is Equatable> => LinearArray<T> is Equatable {
+
+  /// Returns `true` if the elements of `self` and `rhs` contain the same elements.
+  public fun infix==(rhs: Self) -> Bool { self.elementsEqual(rhs) }
+
+}
+*/
 
 /// Allocates `size` bytes of uninitialized storage.
 @extern_c_indirect("c_malloc_indirect")
@@ -266,6 +311,16 @@ fun main() -> Int32 {
 
   var ys = xs.appending(4)
   precondition(&ys.pop_last() == 4)
+  var zs = ys.copy()
+//  precondition(zs.elementsEqual(ys))
+  precondition(&zs.pop_last() == 3)
+//  precondition(zs != ys)
+  zs.append(5)
+//  precondition(zs != ys)
+
+  zs.drop_last()
+  precondition(&zs.pop_last() == 2)
+
   precondition(&ys.pop_last() == 3)
 
   precondition(&xs.pop_last() == 3)
