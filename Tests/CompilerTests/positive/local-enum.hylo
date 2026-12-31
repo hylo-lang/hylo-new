@@ -1,0 +1,6 @@
+//! stage:typing no-std
+
+public fun main() {
+  enum E { case a }
+  let e = E.a
+}
