@@ -1,3 +1,14 @@
+/// A map from a character to its corresponding escape symbol.
+private let escapes: [Character: Character] = [
+  #"0"#: "\0",
+  #"t"#: "\t",
+  #"n"#: "\n",
+  #"r"#: "\r",
+  #"""#: "\"",
+  #"'"#: "\'",
+  #"\"#: "\\",
+]
+
 extension StringProtocol {
 
   /// `self` with each line prefixed by two spaces.
@@ -32,6 +43,26 @@ extension StringProtocol {
   /// Returns `self` with unix-style line endings.
   public func normalizedLineEndings() -> String {
     String(self).replacing("\r\n", with: "\n")  // Windows
+  }
+
+  /// `self` in which escaped sequences have been replaced by the characters that they represent.
+  public var unescaped: String {
+    let escape: Character = "\\"
+    var result = ""
+    var rest = startIndex
+    while let i = self[rest...].firstIndex(of: escape) {
+      let j = index(after: i)
+      if (j != endIndex), let e = escapes[self[j]] {
+        result.append(contentsOf: self[rest ..< i])
+        result.append(e)
+        rest = index(after: j)
+      } else {
+        result.append(contentsOf: self[rest ..< j])
+        rest = j
+      }
+    }
+    result.append(contentsOf: self[rest ..< endIndex])
+    return result
   }
 
 }
@@ -82,6 +113,15 @@ extension String.StringInterpolation {
     list: L, joinedBy separator: String = ", "
   ) {
     appendLiteral(list.descriptions(joinedBy: separator))
+  }
+
+}
+
+extension Character {
+
+  /// Returns `true` iff `self` is the escape character.
+  fileprivate var isEscape: Bool {
+    self == "\\"
   }
 
 }

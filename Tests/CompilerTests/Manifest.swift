@@ -112,22 +112,21 @@ struct Manifest {
   mutating func readArtifactExpectations(forTestAt root: URL, stage: Stage) throws {
     for tag in CompilerTests.ArtifactTag.allTextual {
       self.artifactExpectations[tag] = try Self.readFromDisk(
-        forTestAt: root, tag: tag, minimumStage: tag.minimumStage, stage: stage)
+        forTestAt: root, tag: tag, stage: stage)
     }
   }
 
   /// Reads the `tag`-specific expectation for a test case at `root`.
   static func readFromDisk(
-    forTestAt root: URL, tag: CompilerTests.ArtifactTag, minimumStage: Manifest.Stage,
-    stage: Manifest.Stage
+    forTestAt root: URL, tag: CompilerTests.ArtifactTag, stage: Manifest.Stage
   ) throws -> String? {
     let r = try? String(
       contentsOf: root.deletingPathExtension().appendingPathExtension("\(tag).expected"),
       encoding: .utf8)
 
-    if stage < minimumStage && r != nil {
+    if stage < tag.minimumStage && r != nil {
       throw TestFailure.invalidTestDescription(
-        "\(tag) assertion requires stage:\(minimumStage) or higher but was \(stage).")
+        "\(tag) assertion requires stage: \(tag.minimumStage) or higher but was \(stage).")
     }
 
     return r

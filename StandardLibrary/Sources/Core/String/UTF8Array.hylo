@@ -1,0 +1,106 @@
+/// A collection of UTF-8 code units representing a character string.
+public struct UTF8Array is Deinitializable {
+
+  /// The UTF8 code units in the collection.
+  ///
+  /// The two least significant bits of `units` encode the representation discriminator:
+  ///
+  /// ┌──────────────────────╥─────┬─────┐
+  /// │ Form                 ║ b01 │ b00 │
+  /// ├──────────────────────╫─────┼─────┤
+  /// │ inline, owned        ║  0  │  0  │
+  /// │ out-of-line, owned   ║  1  │  0  │
+  /// │ out-of-line, unowned ║  1  │  1  │
+  /// └──────────────────────╨─────┴─────┘
+  ///
+  /// b01 indicates whether the payload of the array is stored out-of-line. If it is, `units` with
+  /// b01 and b00 unset stores a pointer to the out-of-line payload, which is a buffer storing a
+  /// header followed by a contiguous array of bytes containing the units themselves, followed by
+  /// a null terminator. The buffer is aligned at minimum 4 bytes (justifying why b01 and b0 are
+  /// available). The header is a pair of `Int`s whose first and second elements are the number of
+  /// units in the array and its capacity, respectively.
+  ///
+  /// If the payload is inline, the number of units in the view is stored in the 6 highest bits of
+  /// `units`'s least significant byte and the units themselves are stored in the bytes 1 to 7, in
+  /// reverse order. For example, the inline UTF-8 view of "Salut" is as follows (hexadecimal):
+  ///
+  ///                 least significant byte
+  ///                                      ↓
+  /// ┌────┬────┬────┬────┬────┬────┬────┬────┐
+  /// | 00 | 00 | 74 | 75 | 6C | 61 | 53 | 05 |
+  /// └────┴────┴────┴────┴────┴────┴────┴────┘
+  ///
+  /// b00 indicates if the view owns its storage, in which case it is responsible for deallocating
+  /// out-of-line storage. An unowned, out-of-line payload corresponds to a static allocation.
+  ///
+  /// The canonical empty string has all bits equal to 0.
+  var units: Int
+
+  /// The header of the out-of-line buffer of an `UTF8Array`.
+  ///
+  /// If the contents of a string `s` is stored out-of-line, then `s.units` with its two lowest
+  /// bits unset stores the address pointing to an instance of this data structure.
+  struct Buffer {
+
+    /// The number of elements in the buffer.
+    var count: Int
+
+    /// The capacity of the buffer.
+    var capacity: Int
+
+  }
+
+  /// Creates an empty arrayy.
+  public init() {
+    &self.units = 0
+  }
+
+  /// Returns the number of elements in `self`.
+  public fun count() -> Int {
+    if self.is_inline() {
+      return (self.units & 0xff) >> 2
+    } else {
+      let p = Pointer<UTF8Array.Buffer>(bit_pattern: self.units & ~0b11)
+      return p.unsafe[].count.copy()
+    }
+  }
+
+  /// Projects a pointer to a null-terminated string formed with the contents of `self`.
+  public subscript null_terminated() -> Pointer<UInt8> {
+    // If the contents is inline, then copy the code units into a local buffer and project it.
+    if self.is_inline() {
+      var buffer: UInt64 = 0
+      let b = Builtin.address(of: buffer)
+      let n = self.count()
+      var i = 0
+
+      while i < n {
+        let byte = Builtin.advanced_by_bytes_word(b, i.value)
+        set x = byte as* set UInt8
+        &i += 1
+        &x = UInt8(truncating_or_extending: self.units >> (i * 8))
+      }
+
+      let result = Pointer<UInt8>(value: b)
+      yield result
+      _ = buffer
+    }
+
+    // Otherwise, projects the out-of-line buffer.
+    else {
+      let p = Pointer<UInt8>(bit_pattern: self.units & ~0b11)
+      yield p.advanced(by: Metatype<UTF8Array.Buffer>.size())
+    }
+  }
+
+  /// Returns `true` if the payload of `self` is stored inline.
+  fun is_inline() -> Bool {
+    (self.units & 0b10) == 0
+  }
+
+  /// Returns `true` if `self` does not own its payload.
+  fun is_unowned() -> Bool {
+    (self.units & 0b01) != 0
+  }
+
+}

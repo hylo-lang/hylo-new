@@ -1,0 +1,6 @@
+/// Writes `message` terminated by a newline to the standard output.
+public fun print(s: String) {
+  _ = fwrite(s.utf8.null_terminated[], 1, s.utf8.count(), standard_output)
+  _ = fwrite("\n".utf8.null_terminated[], 1, 1, standard_output)
+  _ = fflush(standard_output)
+}
