@@ -272,8 +272,8 @@ public struct Parser {
   private mutating func parseOptionalDeclarationModifier(
     after last: Parsed<DeclarationModifier>?
   ) -> Parsed<DeclarationModifier>? {
-    // Because `unsafe` may be at the start of an expression, we cannot commit to parsing a modifer
-    // unless we've already consumed other modifiers.
+    // Because `unsafe` may be at the start of an expression, we cannot commit to parsing a
+    // modifier unless we've already consumed other modifiers.
     if next(is: .unsafe) && (last == nil) {
       var backup = self
       let m = parseExpressibleByTokenTag(DeclarationModifier.self)!

@@ -1069,7 +1069,7 @@ internal struct IREmitter {
     lowering(e, { $0._emitMove([.inout, .set], v, to: target) })
   }
 
-  /// Implements `lower(store:to:)` for usnafe expressions.
+  /// Implements `lower(store:to:)` for unsafe expressions.
   private mutating func lower(store e: UnsafeExpression.ID, to target: IRValue) {
     var u = insertionContext.innermostUnsafe.exchange(with: e)
     defer { swap(&u, &insertionContext.innermostUnsafe) }
@@ -2834,7 +2834,7 @@ internal struct IREmitter {
     }
   }
 
-  /// Reutrns `true` iff `n` identifies an unsafe function.
+  /// Returns `true` iff `n` identifies an unsafe function.
   private func isUnsafe(_ n: IRFunction.Name) -> Bool {
     guard let d = n.declaration else { return false }
 
