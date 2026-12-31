@@ -365,7 +365,7 @@ internal struct MemberConstraint: Constraint {
   internal let member: NameExpression.ID
 
   /// The role of the member in the syntax tree.
-  internal let role: SyntaxRole
+  internal let usage: SyntaxUsage
 
   /// The qualification of the member.
   internal private(set) var qualification: AnyTypeIdentity

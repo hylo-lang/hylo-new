@@ -1984,7 +1984,7 @@ public struct Typer {
   private struct InferenceContext {
 
     /// The way in which the tree is used.
-    let role: SyntaxRole
+    let usage: SyntaxUsage
 
     /// The type expected to be inferred given the context.
     let expectedType: AnyTypeIdentity?
@@ -1993,16 +1993,16 @@ public struct Typer {
     var obligations: Obligations
 
     /// Creates a context with the given properties.
-    init(expectedType: AnyTypeIdentity? = nil, role: SyntaxRole = .unspecified) {
+    init(expectedType: AnyTypeIdentity? = nil, role: SyntaxUsage = .unspecified) {
       self.expectedType = expectedType
-      self.role = role
+      self.usage = role
       self.obligations = .init()
     }
 
     /// Calls `action` with an inference context having the given properties and extending the
     /// obligations of `self`.
     mutating func withSubcontext<T>(
-      expectedType: AnyTypeIdentity? = nil, role: SyntaxRole = .unspecified,
+      expectedType: AnyTypeIdentity? = nil, role: SyntaxUsage = .unspecified,
       _ action: (inout Self) -> T
     ) -> T {
       var s = InferenceContext(expectedType: expectedType, role: role)
@@ -2172,7 +2172,7 @@ public struct Typer {
       _ = context.withSubcontext(expectedType: u) { (ctx) in inferredType(of: q, in: &ctx) }
     }
 
-    let r = SyntaxRole(program[e].style, labels: program[e].labels)
+    let r = SyntaxUsage(program[e].style, labels: program[e].labels)
     let f = context.withSubcontext(role: r) { (ctx) in
       inferredType(of: callee, in: &ctx)
     }
@@ -2198,7 +2198,7 @@ public struct Typer {
     of e: Conversion.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
     let h = context.expectedType.map({ (m) in demand(Metatype(inhabitant: m)).erased })
-    let target = context.withSubcontext(expectedType: h, role: .ascription) { (ctx) in
+    let target = context.withSubcontext(expectedType: h, role: .init(.ascription)) { (ctx) in
       inferredType(of: program[e].target, in: &ctx)
     }
 
@@ -2396,7 +2396,7 @@ public struct Typer {
     let environment = declaredEnvironmentType(of: underlying)
     let inputs = program[underlying].parameters.enumerated().map { (i, p) in
       let expected = qs?.dropFirst(i).first
-      return context.withSubcontext(expectedType: expected, role: .ascription) { (sc) in
+      return context.withSubcontext(expectedType: expected, role: .init(.ascription)) { (sc) in
         inferredType(of: p, in: &sc)
       }
     }
@@ -2479,11 +2479,10 @@ public struct Typer {
 
     // If the expression is used as a callee, account for the label of the elided `self` parameter
     // of the underlying initializer.
-    let role: SyntaxRole
-    if case .function(let ls) = context.role {
-      role = .function(labels: Array("self" as Optional, prependedTo: ls))
+    let usage: SyntaxUsage = if case .function(let ls) = context.usage.role {
+      .init(.function(labels: Array("self" as Optional, prependedTo: ls)))
     } else {
-      role = .unspecified
+      .unspecified
     }
 
     let q = program[e].qualification
@@ -2499,7 +2498,7 @@ public struct Typer {
 
     context.obligations.assume(
       MemberConstraint(
-        member: program[e].target, role: role, qualification: s, type: u, site: site))
+        member: program[e].target, usage: usage, qualification: s, type: u, site: site))
     context.obligations.assume(program[e].target, hasType: u, at: site)
 
     let v = fresh().erased
@@ -2690,7 +2689,7 @@ public struct Typer {
   private mutating func inferredType(
     of e: WildcardLiteral.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
-    switch context.role {
+    switch context.usage.role {
     case .ascription:
       if let t = context.expectedType, program.types.tag(of: t) == Metatype.self {
         return context.obligations.assume(e, hasType: t, at: program[e].site)
@@ -2754,7 +2753,7 @@ public struct Typer {
   private mutating func inferredType(
     of d: ParameterDeclaration.ID, in context: inout InferenceContext
   ) -> Parameter {
-    assert(context.role == .ascription)
+    assert(context.usage.role == .ascription)
 
     // Did we already infer the type of the parameter?
     if let t = tentativeType(of: d) ?? program[d.module].type(assignedTo: d) {
@@ -2856,8 +2855,8 @@ public struct Typer {
     }
   }
 
-  /// Either binds `s` to declarations in `candidates` suitable for `role` and returns the inferred
-  /// type of `s`, or returns a diagnostic anchored at `site` if there isn't any viable candidate.
+  /// Binds `s` to declarations in `candidates` suitable for `usage` and returns the inferred type
+  /// of `s`, or returns a diagnostic anchored at `site` if there isn't any viable candidate.
   ///
   /// If binding succeeds, `o` is extended with either an assignment mapping `s` to a declaration
   /// reference or an overload constraint mapping `s` to one of the viable candidates. If binding
@@ -2866,7 +2865,7 @@ public struct Typer {
   /// - Requires: `candidates` is not empty.
   internal mutating func assume(
     _ s: OverloadConstraint.Subject, boundTo candidates: consuming [NameResolutionCandidate],
-    for role: SyntaxRole, at site: SourceSpan, in o: inout Obligations
+    for role: SyntaxUsage, at site: SourceSpan, in o: inout Obligations
   ) -> Either<AnyTypeIdentity, Diagnostic> {
     assert(!candidates.isEmpty)
 
@@ -2889,14 +2888,14 @@ public struct Typer {
     }
   }
 
-  /// Narrows the overloaded candidates in `cs` to keep those suitable for the given `role`,
+  /// Narrows the overloaded candidates in `cs` to keep those suitable for the given `usage`,
   /// returning a diagnostic iff no candidate survived.
   ///
   /// - Note: No filtering is applied if `cs` contains less than two elements.
   private func filterInPlace(
-    _ cs: inout [NameResolutionCandidate], for role: SyntaxRole, at site: SourceSpan
+    _ cs: inout [NameResolutionCandidate], for role: SyntaxUsage, at site: SourceSpan
   ) -> Diagnostic? {
-    switch role {
+    switch role.role {
     case _ where cs.count <= 1:
       return nil
     case .ascription, .unspecified:
@@ -3296,7 +3295,7 @@ public struct Typer {
   private mutating func evaluatePartialTypeAscription(
     _ e: ExpressionIdentity, in context: inout InferenceContext
   ) -> (result: AnyTypeIdentity, isPartial: Bool) {
-    let t = context.withSubcontext(role: .ascription) { (ctx) in
+    let t = context.withSubcontext(role: .init(.ascription)) { (ctx) in
       inferredType(of: e, in: &ctx)
     }
 
@@ -4036,7 +4035,7 @@ public struct Typer {
       if q.isVariable || program.types.isMetatype(q, of: \.isVariable) {
         let t = fresh().erased
         let k = MemberConstraint(
-          member: e, role: context.role, qualification: q, type: t, site: site)
+          member: e, usage: context.usage, qualification: q, type: t, site: site)
         context.obligations.assume(k)
         return context.obligations.assume(e, hasType: t, at: site)
       }
@@ -4079,7 +4078,7 @@ public struct Typer {
 
     // Bind `e` to the candidates that we have identified, bailing out if none is viable.
     let typeOrDiagnostic = assume(
-      .name(e), boundTo: candidates, for: context.role, at: site, in: &context.obligations)
+      .name(e), boundTo: candidates, for: context.usage, at: site, in: &context.obligations)
 
     switch typeOrDiagnostic {
     case .left(let t):

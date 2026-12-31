@@ -410,7 +410,7 @@ internal struct Solver {
     }
 
     var o = Obligations()
-    let r = SyntaxRole(program[k.origin].style, labels: program[k.origin].labels)
+    let r = SyntaxUsage(program[k.origin].style, labels: program[k.origin].labels)
     let m = OverloadConstraint.Subject.elidedCallOperator(call: k.origin)
 
     switch typer.assume(m, boundTo: candidates, for: r, at: k.site, in: &o) {
@@ -563,7 +563,7 @@ internal struct Solver {
       }
     }
 
-    switch typer.assume(.name(k.member), boundTo: candidates, for: k.role, at: k.site, in: &o) {
+    switch typer.assume(.name(k.member), boundTo: candidates, for: k.usage, at: k.site, in: &o) {
     case .left(let t):
       bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
       var subgoals = [schedule(EqualityConstraint(lhs: t, rhs: k.type, site: k.site))]
