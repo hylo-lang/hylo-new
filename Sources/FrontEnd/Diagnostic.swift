@@ -315,6 +315,11 @@ extension Program {
     undefinedSymbol(n.value, memberOf: t, at: n.site)
   }
 
+  /// Returns an error reporting the use of an unsafe operation in a safe context.
+  internal func unsafeOperationInSafeContext(at site: SourceSpan) -> Diagnostic {
+    .init(.error, "use of unsafe operation requires unsafe context", at: site)
+  }
+
   /// Returns an error diagnosing about an unused value.
   internal func unusedValue<T: SyntaxIdentity>(
     _ n: T, instanceOf t: AnyTypeIdentity, level: Diagnostic.Level

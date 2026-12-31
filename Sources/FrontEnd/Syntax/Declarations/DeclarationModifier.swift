@@ -16,26 +16,37 @@ public enum DeclarationModifier: UInt8, Sendable {
   /// Introduces an entity visible beyond the module boundary.
   case `public`
 
+  /// Introduces an unsafe declaration.
+  case unsafe
+
   /// Returns `true` iff `self` can appear after `other` in sources.
   public func canOccurAfter(_ other: DeclarationModifier) -> Bool {
     switch self {
     case .indirect, .static:
-      return true
-    default:
+      return other != .unsafe
+    case .module, .public:
       return false
+    case .unsafe:
+      return true
     }
   }
 
   /// Returns `true` iff `self` and `other` can be applied on the same declaration.
   public func canOccurWith(_ other: DeclarationModifier) -> Bool {
+    // Avoid dealing with symmetric cases.
+    if other.rawValue < self.rawValue { return other.canOccurWith(self) }
+
     switch self {
     case .indirect:
-      return (other != self) && (other != .static)
+      return (other != .static) && (other != .unsafe)
     case .static:
-      return (other != self) && (other != .indirect)
-    default:
-      assert(isAccessModifier)
-      return !other.isAccessModifier
+      return true
+    case .module:
+      return other != .public
+    case .public:
+      return true
+    case .unsafe:
+      return true
     }
   }
 
@@ -49,6 +60,11 @@ public enum DeclarationModifier: UInt8, Sendable {
     }
   }
 
+  /// Returns `true` iff `self` can be applied to a binding declaration.
+  public var isApplicableToBinding: Bool {
+    self != .unsafe
+  }
+
   /// Returns `true` iff `self` can be applied to a conformance declaration.
   public var isApplicableToConformance: Bool {
     isAccessModifier
@@ -59,12 +75,17 @@ public enum DeclarationModifier: UInt8, Sendable {
     isAccessModifier
   }
 
-  /// Returns `true` iff `self` can be applied on an initializer declaration.
+  /// Returns `true` iff `self` can be applied to an initializer declaration.
   public var isApplicableToInitializer: Bool {
-    isAccessModifier
+    isAccessModifier || (self == .unsafe)
   }
 
-  /// Returns `true` iff `self` can be applied on a type declaration.
+  /// Returns `true` iff `self` can be applied to a trait requirement.
+  public var isApplicableToTraitRequirement: Bool {
+    self == .static
+  }
+
+  /// Returns `true` iff `self` can be applied to a type declaration.
   public var isApplicableToTypeDeclaration: Bool {
     isAccessModifier
   }

@@ -1,0 +1,6 @@
+//! no-std
+
+trait P {
+  public fun f()
+  unsafe fun g()
+}

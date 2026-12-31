@@ -1,0 +1,3 @@
+negative/illegal-unsafe-2.hylo:10.7-11: error: use of unsafe operation requires unsafe context
+  _ = zero()
+      ~~~~

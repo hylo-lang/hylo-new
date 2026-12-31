@@ -1,0 +1,11 @@
+unsafe fun zero() -> Int { 0 }
+
+unsafe fun f() -> Int {
+  // No need to utter `unsafe` in an unsafe function.
+  zero()
+}
+
+public fun main() {
+  // `unsafe` required in an ordinary function.
+  _ = zero()
+}

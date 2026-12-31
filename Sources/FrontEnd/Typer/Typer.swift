@@ -636,7 +636,7 @@ public struct Typer {
 
     check(program[d].contextParameters)
     check(program[d].parameters)
-    check(body: program[d].body, of: .init(d), expectingOutputType: a.output)
+    check(body: program[d].body, of: .init(d), instanceOf: a)
     checkCaptures(of: d)
     checkExternCIndirect(d)
 
@@ -663,14 +663,18 @@ public struct Typer {
   /// Type checks `body` as the definition of `d`, which declares a function or susbscript that
   /// outputs an instance of `r`.
   private mutating func check(
-    body: [StatementIdentity]?, of d: DeclarationIdentity,
-    expectingOutputType r: AnyTypeIdentity
+    body: [StatementIdentity]?, of d: DeclarationIdentity, instanceOf a: Arrow
   ) {
     if let b = body {
       // Is the function single-expression bodied?
       if let s = program.singleReturn(of: b) {
-        check(s, requiring: r)
+        check(s, requiring: a.output)
       } else {
+        // Subscripts require a non-empty body.
+        if b.isEmpty && (a.style == .bracketed) {
+          let s = program.spanForDiagnostic(about: d)
+          report(.init(.error, "subscript body cannot be empty", at: s))
+        }
         for s in b { check(s) }
       }
     } else if program.requiresDefinition(d) {
@@ -749,12 +753,7 @@ public struct Typer {
   /// Type checks `d`.
   private mutating func check(_ d: TraitDeclaration.ID) {
     _ = declaredType(of: d)
-    for m in program[d].members {
-      check(m)
-      if let a = program.modifiers(m).first(where: { (x) in x.value.isAccessModifier }) {
-        report(.init(.error, "cannot apply access modifiers on trait requirements", at: a.site))
-      }
-    }
+    for m in program[d].members { check(m) }
     checkUniqueDeclaration(d, of: program[d].identifier.value)
   }
 
@@ -770,7 +769,7 @@ public struct Typer {
     let t = declaredType(of: d)
 
     if let a = program.types[program.types.head(t)] as? Arrow {
-      check(body: program[d].body, of: .init(d), expectingOutputType: a.output)
+      check(body: program[d].body, of: .init(d), instanceOf: a)
     } else {
       assert(t[.hasError])
     }
@@ -874,11 +873,11 @@ public struct Typer {
   private func hasDefinition(_ d: DeclarationIdentity) -> Bool {
     switch program.tag(of: d) {
     case BindingDeclaration.self:
-      return program[program.castUnchecked(d, to: BindingDeclaration.self)].initializer != nil
+      return program[d, as: BindingDeclaration.self]!.initializer != nil
     case FunctionDeclaration.self:
-      return program[program.castUnchecked(d, to: FunctionDeclaration.self)].body != nil
+      return program[d, as: FunctionDeclaration.self]!.body != nil
     case VariantDeclaration.self:
-      return program[program.castUnchecked(d, to: VariantDeclaration.self)].body != nil
+      return program[d, as: VariantDeclaration.self]!.body != nil
     default:
       return false
     }
@@ -1560,8 +1559,9 @@ public struct Typer {
 
     if let t = program.types.select(head, \Bundle.shape) {
       let u = program.types.variant(program[d].effect.value, of: t).erased
-      program[d.module].setType(u, for: d)
-      return program.types.introduce(context, into: u)
+      let v = program.types.introduce(context, into: u)
+      program[d.module].setType(v, for: d)
+      return v
     } else {
       assert(bundle[.hasError])
       program[d.module].setType(.error, for: d)
@@ -2058,6 +2058,8 @@ public struct Typer {
       return inferredType(of: castUnchecked(e, to: TupleMember.self), in: &context)
     case TupleTypeExpression.self:
       return inferredType(of: castUnchecked(e, to: TupleTypeExpression.self), in: &context)
+    case UnsafeExpression.self:
+      return inferredType(of: castUnchecked(e, to: UnsafeExpression.self), in: &context)
     case WildcardLiteral.self:
       return inferredType(of: castUnchecked(e, to: WildcardLiteral.self), in: &context)
     default:
@@ -2684,6 +2686,14 @@ public struct Typer {
     let t = program.types.demand(any: Tuple(s))
     let u = demand(Metatype(inhabitant: t)).erased
     return context.obligations.assume(e, hasType: u, at: program[e].site)
+  }
+
+  /// Returns the inferred type of `e`.
+  private mutating func inferredType(
+    of e: UnsafeExpression.ID, in context: inout InferenceContext
+  ) -> AnyTypeIdentity {
+    let t = inferredType(of: program[e].value, in: &context)
+    return context.obligations.assume(e, hasType: t, at: program[e].site)
   }
 
   /// Returns the inferred type of `e`.

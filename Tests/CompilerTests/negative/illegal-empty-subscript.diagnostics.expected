@@ -1,0 +1,3 @@
+negative/illegal-empty-subscript.hylo:3.11-14: error: subscript body cannot be empty
+subscript foo() -> Void {}
+          ~~~

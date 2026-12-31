@@ -1,0 +1,44 @@
+trait P {}
+
+given Bool is P {}
+
+unsafe fun foo<T is P>(x: T) {}
+
+unsafe subscript cow<T>(x: T) -> T { x }
+
+unsafe subscript zap<T>(x: auto T) auto -> T {
+  let { yield x }
+}
+
+struct A is Deinitializable {
+  memberwise init
+  unsafe init(x: Bool) {}
+  unsafe fun foo() {}
+  static unsafe fun foo() {}
+}
+
+extension A {
+  unsafe fun bar() {}
+}
+
+let a = A()
+
+public fun main() {
+  var b = true
+
+  unsafe foo(true)          // OK
+
+  foo(b)                    // free function
+  foo<Bool>(b)              // .. with explicit type arguments
+
+  let _ = cow[b]            // subscript
+  let _ = zap[b]            // variant in bundle
+  let _ = zap@let[b]        // .. with explicit selection
+
+  _ = A(b)                  // initializer
+  _ = A.new(b)              // constructor
+
+  a.foo()                   // member
+  A.foo()                   // .. static
+  a.bar()                   // .. in extension
+}

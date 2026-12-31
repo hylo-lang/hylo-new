@@ -42,6 +42,7 @@ public struct Token: Hashable, Sendable {
     case trait
     case `true`
     case type
+    case unsafe
     case `var`
     case `where`
     case `while`
@@ -135,7 +136,7 @@ public struct Token: Hashable, Sendable {
   /// `true` iff `self` is a declaration modifier.
   public var isDeclarationModifier: Bool {
     switch tag {
-    case .static, .module, .public:
+    case .static, .module, .public, .unsafe:
       return true
     default:
       return false

@@ -235,7 +235,12 @@ public struct Program: Sendable {
 
   /// Projects the node identified by `n`.
   public subscript<T: SyntaxIdentity>(n: T) -> any Syntax {
-    get { modules.values[n.module][n] }
+    modules.values[n.module][n]
+  }
+
+  /// Projects the node identified by `n` iff it is an instance of `U`.
+  public subscript<T: SyntaxIdentity, U: Syntax>(n: T, as _: U.Type) -> U? {
+    modules.values[n.module][n] as? U
   }
 
   /// Projects the node identified by `n`.

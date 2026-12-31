@@ -1,0 +1,30 @@
+negative/illegal-unsafe-1.hylo:31.3-6: error: use of unsafe operation requires unsafe context
+  foo(b)                    // free function
+  ~~~
+negative/illegal-unsafe-1.hylo:32.3-12: error: use of unsafe operation requires unsafe context
+  foo<Bool>(b)              // .. with explicit type arguments
+  ~~~~~~~~~
+negative/illegal-unsafe-1.hylo:34.11-14: error: use of unsafe operation requires unsafe context
+  let _ = cow[b]            // subscript
+          ~~~
+negative/illegal-unsafe-1.hylo:35.11-14: error: use of unsafe operation requires unsafe context
+  let _ = zap[b]            // variant in bundle
+          ~~~
+negative/illegal-unsafe-1.hylo:36.11-18: error: use of unsafe operation requires unsafe context
+  let _ = zap@let[b]        // .. with explicit selection
+          ~~~~~~~
+negative/illegal-unsafe-1.hylo:38.7-8: error: use of unsafe operation requires unsafe context
+  _ = A(b)                  // initializer
+      ^
+negative/illegal-unsafe-1.hylo:39.7-12: error: use of unsafe operation requires unsafe context
+  _ = A.new(b)              // constructor
+      ~~~~~
+negative/illegal-unsafe-1.hylo:41.3-8: error: use of unsafe operation requires unsafe context
+  a.foo()                   // member
+  ~~~~~
+negative/illegal-unsafe-1.hylo:42.3-8: error: use of unsafe operation requires unsafe context
+  A.foo()                   // .. static
+  ~~~~~
+negative/illegal-unsafe-1.hylo:43.3-8: error: use of unsafe operation requires unsafe context
+  a.bar()                   // .. in extension
+  ~~~~~

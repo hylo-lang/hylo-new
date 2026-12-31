@@ -4,7 +4,7 @@ public struct BoxAddress is Deinitializable {
 
   public memberwise init
 
-  public subscript unsafe() let -> UInt32 {
+  public subscript `unsafe`() let -> UInt32 {
     let v = self.value as* let UInt32
     yield v
     precondition(v == (42 as UInt32))
@@ -15,5 +15,5 @@ public struct BoxAddress is Deinitializable {
 public fun main() {
   let x = 42 as UInt32
   let b = BoxAddress(value: Builtin.address(of: x))
-  precondition(b.unsafe[] == (42 as UInt32))
+  precondition(b.`unsafe`[] == (42 as UInt32))
 }
