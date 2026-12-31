@@ -77,25 +77,31 @@ public struct Module: Sendable {
 
       while let w = work.popLast() {
         switch tag(of: w) {
-        case If.self:
-          let n = self[w] as! If
-
-          if let s = (self[n.success] as! Block).statements.uniqueElement {
+        case Block.self:
+          if let s = (self[w] as! Block).statements.uniqueElement {
             work.append(s.erased)
           } else {
             return false
           }
 
-          if tag(of: n.failure) == If.self {
-            work.append(n.failure.erased)
-          } else if let s = (self[n.failure] as! Block).statements.uniqueElement {
-            work.append(s.erased)
-          } else {
-            return false
+        case If.self:
+          let n = self[w] as! If
+          work.append(n.success.erased)
+          work.append(n.failure.erased)
+
+        case PatternMatch.self:
+          let n = self[w] as! PatternMatch
+          for c in n.branches {
+            let b = self[(self[c] as! PatternMatchCase).body] as! Block
+            if let s = b.statements.uniqueElement {
+              work.append(s.erased)
+            } else {
+              return false
+            }
           }
 
         case let t:
-          return t.value is any Expression.Type
+          if !(t.value is any Expression.Type) { return false }
         }
       }
 
