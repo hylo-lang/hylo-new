@@ -2167,6 +2167,7 @@ public struct Typer {
   private mutating func inferredType(
     calleeOf e: Call.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
+    let expectedOutput = context.usage.expectedType
     let callee = program[e].callee
     let site = program.spanForDiagnostic(about: callee)
 
@@ -2174,16 +2175,16 @@ public struct Typer {
     // expected type so that `f` in a call of the form `.f(x)` can be resolved as a member of the
     // call's expected type. The callee itself has no expected type; only its qualification.
     if let q = program.implicitQualification(of: callee) {
-      let t = if let x = context.usage.expectedType { x } else {
-        context.obligations.assume(e, hasType: fresh().erased, at: site)
-      }
+      let t = expectedOutput ?? context.obligations.assume(e, hasType: fresh().erased, at: site)
       let u = program.types.demand(Metatype(inhabitant: t)).erased
       _ = context.withUsage(.unspecified, expecting: u) { (ctx) in
         inferredType(of: q, in: &ctx)
       }
     }
 
-    let r = SyntaxUsage(.callee(program[e].style, labels: program[e].labels))
+    // We can't guess the expected type of the callee but we can specify its result.
+    let r = SyntaxUsage(
+      .callee(program[e].style, labels: program[e].labels, output: expectedOutput))
     let f = context.withUsage(r, { (ctx) in inferredType(of: callee, in: &ctx) })
 
     // Is the callee referring to a sugared constructor?
@@ -2488,8 +2489,8 @@ public struct Typer {
 
     // If the expression is used as a callee, account for the label of the elided `self` parameter
     // of the underlying initializer.
-    let usage: SyntaxUsage = if case .callee(.parenthesized, let ls) = context.usage.role {
-      .init(.callee(.parenthesized, labels: Array("self" as Optional, prependedTo: ls)))
+    let usage: SyntaxUsage = if case .callee(.parenthesized, let l, let u) = context.usage.role {
+      .init(.callee(.parenthesized, labels: Array("self", prependedTo: l), output: u))
     } else {
       .unspecified
     }
@@ -2911,7 +2912,7 @@ public struct Typer {
       return nil
     case .ascription, .unspecified:
       return nil
-    case .callee(let style, let labels):
+    case .callee(let style, let labels, _):
       return filterInPlace(&cs, callable: style, withLabels: labels, at: site)
     }
   }
