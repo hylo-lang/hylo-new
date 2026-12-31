@@ -1984,31 +1984,39 @@ public struct Typer {
   private struct InferenceContext {
 
     /// The way in which the tree is used.
-    let usage: SyntaxUsage
-
-    /// The type expected to be inferred given the context.
-    let expectedType: AnyTypeIdentity?
+    private(set) var usage: SyntaxUsage
 
     /// A set of formulae about the type being inferred.
     var obligations: Obligations
 
-    /// Creates a context with the given properties.
-    init(expectedType: AnyTypeIdentity? = nil, role: SyntaxUsage = .unspecified) {
-      self.expectedType = expectedType
-      self.usage = role
+    /// Creates a context surrounding an expression occurring with given `usage`.
+    init(usage: SyntaxUsage = .unspecified) {
+      self.usage = usage
       self.obligations = .init()
     }
 
-    /// Calls `action` with an inference context having the given properties and extending the
-    /// obligations of `self`.
-    mutating func withSubcontext<T>(
-      expectedType: AnyTypeIdentity? = nil, role: SyntaxUsage = .unspecified,
-      _ action: (inout Self) -> T
+    /// Creates a context surrounding an instance of `t` used in unspecified way.
+    init(expectedType t: AnyTypeIdentity?) {
+      self.usage = .init(.unspecified, expecting: t)
+      self.obligations = .init()
+    }
+
+    /// Returns the result of `action` applied on a copy of `self` in which `u` describes how the
+    /// syntax tree whose type is being inferred is used.
+    mutating func withUsage<T>(_ u: SyntaxUsage, _ action: (inout Self) -> T) -> T {
+      var u = u
+      swap(&self.usage, &u)
+      let r = action(&self)
+      swap(&self.usage, &u)
+      return r
+    }
+
+    /// Returns the result of `action` applied on a copy of `self` in which `t` is the expected
+    /// type of the syntax tree whose type is being inferred is used.
+    mutating func withUsage<T>(
+      _ r: SyntaxUsage.Role, expecting t: AnyTypeIdentity?, _ action: (inout Self) -> T
     ) -> T {
-      var s = InferenceContext(expectedType: expectedType, role: role)
-      swap(&self.obligations, &s.obligations)
-      defer { swap(&self.obligations, &s.obligations) }
-      return action(&s)
+      withUsage(.init(r, expecting: t), action)
     }
 
   }
@@ -2109,7 +2117,7 @@ public struct Typer {
 
     var i: [CallConstraint.Argument] = []
     for a in program[e].arguments {
-      let t = context.withSubcontext { (ctx) in inferredType(of: a.value, in: &ctx) }
+      let t = context.withUsage(.unspecified) { (ctx) in inferredType(of: a.value, in: &ctx) }
       i.append(.init(label: a.label?.value, type: t))
     }
 
@@ -2166,14 +2174,17 @@ public struct Typer {
     // expected type so that `f` in a call of the form `.f(x)` can be resolved as a member of the
     // call's expected type. The callee itself has no expected type; only its qualification.
     if let q = program.implicitQualification(of: callee) {
-      let t =
-        context.expectedType ?? context.obligations.assume(e, hasType: fresh().erased, at: site)
+      let t = if let x = context.usage.expectedType { x } else {
+        context.obligations.assume(e, hasType: fresh().erased, at: site)
+      }
       let u = program.types.demand(Metatype(inhabitant: t)).erased
-      _ = context.withSubcontext(expectedType: u) { (ctx) in inferredType(of: q, in: &ctx) }
+      _ = context.withUsage(.unspecified, expecting: u) { (ctx) in
+        inferredType(of: q, in: &ctx)
+      }
     }
 
     let r = SyntaxUsage(program[e].style, labels: program[e].labels)
-    let f = context.withSubcontext(role: r) { (ctx) in
+    let f = context.withUsage(r) { (ctx) in
       inferredType(of: callee, in: &ctx)
     }
 
@@ -2184,9 +2195,7 @@ public struct Typer {
         in: program.parent(containing: e))
       let x = program[e].replacing(callee: n)
       program[e.module].replace(.init(e), with: x)
-      return context.withSubcontext(role: r) { (ctx) in
-        inferredType(of: n, in: &ctx)
-      }
+      return context.withUsage(r, { (ctx) in inferredType(of: n, in: &ctx) })
     }
 
     // Otherwise, returns the inferred type as-is.
@@ -2197,15 +2206,15 @@ public struct Typer {
   private mutating func inferredType(
     of e: Conversion.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
-    let h = context.expectedType.map({ (m) in demand(Metatype(inhabitant: m)).erased })
-    let target = context.withSubcontext(expectedType: h, role: .init(.ascription)) { (ctx) in
+    let h = context.usage.expectedType.map({ (m) in demand(Metatype(inhabitant: m)).erased })
+    let target = context.withUsage(.init(.ascription, expecting: h)) { (ctx) in
       inferredType(of: program[e].target, in: &ctx)
     }
 
     // The right-hand side denotes a type?
     if let rhs = (program.types[target] as? Metatype)?.inhabitant {
       // The right-hand side injects an expected type for the left-hand side.
-      let lhs = context.withSubcontext(expectedType: rhs) { (ctx) in
+      let lhs = context.withUsage(.unspecified, expecting: rhs) { (ctx) in
         inferredType(of: program[e].source, in: &ctx)
       }
 
@@ -2284,7 +2293,7 @@ public struct Typer {
       let t0 = inferredType(of: e0, in: &context)
       let t1 = inferredType(of: e1, in: &context)
 
-      let t = context.expectedType ?? fresh().erased
+      let t = context.usage.expectedType ?? fresh().erased
       context.obligations.assume(CoercionConstraint(on: e0, from: t0, to: t, at: program[e0].site))
       context.obligations.assume(CoercionConstraint(on: e1, from: t1, to: t, at: program[e1].site))
       return context.obligations.assume(e, hasType: t, at: site)
@@ -2305,7 +2314,7 @@ public struct Typer {
     // callee (see `inferredType(calleeOf:in:)`). In that case, we must reuse what was inferred.
     if let t = context.obligations.syntaxToType[e.erased] {
       return t
-    } else if let t = context.expectedType {
+    } else if let t = context.usage.expectedType {
       return context.obligations.assume(e, hasType: t, at: program[e].site)
     } else {
       report(.init(.error, "no context to resolve implicit qualification", at: program[e].site))
@@ -2354,8 +2363,8 @@ public struct Typer {
           style: .parenthesized,
           site: program[e].site))
 
-      let qualification = context.expectedType ?? standardLibraryType(T.defaultType)
-      return context.withSubcontext(expectedType: qualification) { (ctx) in
+      let qualification = context.usage.expectedType ?? standardLibraryType(T.defaultType)
+      return context.withUsage(.unspecified, expecting: qualification) { (ctx) in
         inferredType(of: c, in: &ctx)
       }
     }
@@ -2380,7 +2389,8 @@ public struct Typer {
     assert(program[underlying].contextParameters.isEmpty)
     assert(program[underlying].body != nil)
 
-    let hint = context.expectedType.flatMap { (h) -> (context: ContextClause, head: Arrow)? in
+    typealias Hint = (context: ContextClause, head: Arrow)
+    let hint = context.usage.expectedType.flatMap { (h) -> Hint? in
       let (c, b) = program.types.contextAndHead(h)
       if let a = program.types[b] as? Arrow {
         return (c, a)
@@ -2396,10 +2406,11 @@ public struct Typer {
     let environment = declaredEnvironmentType(of: underlying)
     let inputs = program[underlying].parameters.enumerated().map { (i, p) in
       let expected = qs?.dropFirst(i).first
-      return context.withSubcontext(expectedType: expected, role: .init(.ascription)) { (sc) in
-        inferredType(of: p, in: &sc)
+      return context.withUsage(.init(.ascription, expecting: expected)) { (ctx) in
+        inferredType(of: p, in: &ctx)
       }
     }
+
     let output = inferredType(returnValueOf: e, hint: hint?.head.output, in: &context)
     let inferred = demand(
       Arrow(
@@ -2436,8 +2447,8 @@ public struct Typer {
     }
 
     if let s = finder.result, let v = program[s].value {
-      return context.withSubcontext(expectedType: hint) { (sc) in
-        inferredType(of: v, in: &sc)
+      return context.withUsage(.unspecified, expecting: hint) { (ctx) in
+        inferredType(of: v, in: &ctx)
       }
     } else {
       return .void
@@ -2486,7 +2497,7 @@ public struct Typer {
     }
 
     let q = program[e].qualification
-    let s = context.withSubcontext { (ctx) in inferredType(of: q, in: &ctx) }
+    let s = context.withUsage(.unspecified, { (ctx) in inferredType(of: q, in: &ctx) })
 
     // Is the qualification ill-typed? The error has already been diagnosed.
     if s == .error {
@@ -2520,12 +2531,12 @@ public struct Typer {
     }
 
     // The type of the expression is `Void` if any of the cases isn't single-expression bodied.
-    let expected: AnyTypeIdentity? = isStatement ? .void : context.expectedType
+    let expected: AnyTypeIdentity? = isStatement ? .void : context.usage.expectedType
     var required: AnyTypeIdentity? = isStatement ? .void : nil
 
     for b in program[e].branches {
       ascribe(.auto, scrutinee, to: program[b].pattern)
-      context.withSubcontext(expectedType: expected) { (ctx) in
+      context.withUsage(.unspecified, expecting: expected) { (ctx) in
         let branch = inferredType(of: b, requiring: required, in: &ctx)
         required.wrapIfEmpty(branch)
       }
@@ -2586,7 +2597,7 @@ public struct Typer {
       return context.obligations.assume(e, hasType: .error, at: program[e].site)
     }
 
-    let o = context.expectedType ?? fresh().erased
+    let o = context.usage.expectedType ?? fresh().erased
     let i = program[e].arguments.map { (a) in
       evaluatePartialTypeAscription(a, in: &context).result
     }
@@ -2646,12 +2657,12 @@ public struct Typer {
 
     /// Returns the inferred type of `e`, possibly expected to have type `h`.
     func type(of e: ExpressionIdentity, expecting h: AnyTypeIdentity?) -> AnyTypeIdentity {
-      context.withSubcontext(expectedType: h, { (ctx) in inferredType(of: e, in: &ctx) })
+      context.withUsage(.unspecified, expecting: h, { (ctx) in inferredType(of: e, in: &ctx) })
     }
 
     /// Returns the elements of `context.expectedType` if it is a tuple.
     func expectedTupleElements() -> Tuple? {
-      if let t = context.expectedType {
+      if let t = context.usage.expectedType {
         return program.types[t] as? Tuple
       } else {
         return nil
@@ -2663,7 +2674,7 @@ public struct Typer {
   private mutating func inferredType(
     of e: TupleMember.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
-    let parent = context.withSubcontext { (ctx) in
+    let parent = context.withUsage(.unspecified) { (ctx) in
       inferredType(of: program[e].parent, in: &ctx)
     }
 
@@ -2691,7 +2702,7 @@ public struct Typer {
   ) -> AnyTypeIdentity {
     switch context.usage.role {
     case .ascription:
-      if let t = context.expectedType, program.types.tag(of: t) == Metatype.self {
+      if let t = context.usage.expectedType, program.types.tag(of: t) == Metatype.self {
         return context.obligations.assume(e, hasType: t, at: program[e].site)
       } else {
         let t = fresh().erased
@@ -2700,7 +2711,7 @@ public struct Typer {
       }
 
     default:
-      let t = context.expectedType ?? fresh().erased
+      let t = context.usage.expectedType ?? fresh().erased
       return context.obligations.assume(e, hasType: t, at: program[e].site)
     }
   }
@@ -2740,7 +2751,9 @@ public struct Typer {
     // Slow path: infer a type from the ascription and (if necessary) the initializer.
     let (p, isPartial) = evaluatePartialTypeAscription(a, in: &context)
     if isPartial, let i = program[d].initializer {
-      let v = context.withSubcontext(expectedType: p, { (s) in inferredType(of: i, in: &s) })
+      let v = context.withUsage(.unspecified, expecting: p) { (ctx) in
+        inferredType(of: i, in: &ctx)
+      }
       if v != .error {
         context.obligations.assume(CoercionConstraint(on: i, from: v, to: p, at: program[i].site))
       }
@@ -2771,8 +2784,8 @@ public struct Typer {
     }
 
     // Is there a suitable expected type?
-    else if let t = context.expectedType, let u = program.types.cast(t, to: RemoteType.self) {
-      inferred = u
+    else if let t = program.types.flatCast(context.usage.expectedType, to: RemoteType.self) {
+      inferred = t
     }
 
     // Use a fresh unification variable.
@@ -2803,7 +2816,7 @@ public struct Typer {
   private mutating func inferredType(
     of q: ExpressionIdentity, qualifyingNameOccurringIn context: inout InferenceContext
   ) -> AnyTypeIdentity {
-    let expected = context.expectedType.flatMap { (t) in
+    let expected = context.usage.expectedType.flatMap { (t) in
       if program.tag(of: q) == ImplicitQualification.self {
         return program.types.demand(Metatype(inhabitant: t)).erased
       } else {
@@ -2811,7 +2824,7 @@ public struct Typer {
       }
     }
 
-    return context.withSubcontext(expectedType: expected) { (ctx) in
+    return context.withUsage(.unspecified, expecting: expected) { (ctx) in
       inferredType(of: q, in: &ctx)
     }
   }
@@ -3295,7 +3308,7 @@ public struct Typer {
   private mutating func evaluatePartialTypeAscription(
     _ e: ExpressionIdentity, in context: inout InferenceContext
   ) -> (result: AnyTypeIdentity, isPartial: Bool) {
-    let t = context.withSubcontext(role: .init(.ascription)) { (ctx) in
+    let t = context.withUsage(.init(.ascription)) { (ctx) in
       inferredType(of: e, in: &ctx)
     }
 

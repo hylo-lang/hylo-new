@@ -415,6 +415,11 @@ public struct TypeStore: Sendable {
     return .init(uncheckedFrom: n.erased)
   }
 
+  /// Returns `n` if it identifies a tree of type `U`; otherwise, returns `nil`.
+  public func flatCast<T: TypeIdentity, U: TypeTree>(_ n: T?, to: U.Type) -> U.ID? {
+    n.flatMap({ (m) in cast(m, to: U.self) })
+  }
+
   /// Returns the shape of the term abstraction that `n` identifies, if any.
   ///
   /// The result is non-`nil` iff `n` sans context identifies either an arrow or a bundle. For

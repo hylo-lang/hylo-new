@@ -28,7 +28,7 @@ internal struct SyntaxUsage: Equatable {
   internal let expectedType: AnyTypeIdentity?
 
   /// Creates an instance with the given properties.
-  internal init(_ role: Role, expectedType: AnyTypeIdentity? = nil) {
+  internal init(_ role: Role, expecting expectedType: AnyTypeIdentity? = nil) {
     self.role = role
     self.expectedType = expectedType
   }
@@ -38,13 +38,13 @@ internal struct SyntaxUsage: Equatable {
   internal init(_ style: Call.Style, labels: [String?], output: AnyTypeIdentity? = nil) {
     switch style {
     case .parenthesized:
-      self.init(.function(labels: labels), expectedType: output)
+      self.init(.function(labels: labels), expecting: output)
     case .bracketed:
-      self.init(.subscript(labels: labels), expectedType: output)
+      self.init(.subscript(labels: labels), expecting: output)
     }
   }
 
   /// An unspecified usage.
-  static let unspecified = SyntaxUsage(.unspecified, expectedType: nil)
+  static let unspecified = SyntaxUsage(.unspecified, expecting: nil)
 
 }
