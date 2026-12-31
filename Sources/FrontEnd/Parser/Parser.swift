@@ -248,7 +248,7 @@ public struct Parser {
   /// Parses a sequence of declaration modifiers.
   private mutating func parseDeclarationModifiers() -> [Parsed<DeclarationModifier>] {
     var modifiers: [Parsed<DeclarationModifier>] = []
-    outer: while let m = parseOptionalDeclarationModifier(after: modifiers.last) {
+    outer: while let m = parseOptionalDeclarationModifier() {
       for i in 0 ..< modifiers.count {
         if modifiers[i].value == m.value {
           report(.init("duplicate modifier", at: m.site))
@@ -268,23 +268,8 @@ public struct Parser {
     return modifiers
   }
 
-  /// Parses a declaration modifier if possible, where `last` is the last modifier that was parsed.
-  private mutating func parseOptionalDeclarationModifier(
-    after last: Parsed<DeclarationModifier>?
-  ) -> Parsed<DeclarationModifier>? {
-    // Because `unsafe` may be at the start of an expression, we cannot commit to parsing a
-    // modifier unless we've already consumed other modifiers.
-    if next(is: .unsafe) && (last == nil) {
-      var backup = self
-      let m = parseExpressibleByTokenTag(DeclarationModifier.self)!
-      if next(is: .fun) || next(is: .subscript) || next(is: .`init`) {
-        return m
-      } else {
-        swap(&self, &backup)
-        return nil
-      }
-    }
-
+  /// Parses a declaration modifier if possible.
+  private mutating func parseOptionalDeclarationModifier() -> Parsed<DeclarationModifier>? {
     // Hard keywords.
     if let m = parseExpressibleByTokenTag(DeclarationModifier.self) {
       return m
@@ -2488,11 +2473,8 @@ public struct Parser {
   private mutating func parseDeclarationOrExpression(
     in file: inout Module.SourceContainer
   ) throws -> StatementIdentity {
-    // An unsafe modifier is not consumed unless it is part of a larger prologue or it precedes a
-    // function or subscript introducer.
-    let prologue = try parseDeclarationPrologue(in: &file)
-    if !prologue.isEmpty || (!next(is: .unsafe) && next(satisfies: \.isDeclarationHead)) {
-      return try .init(parseDeclaration(after: prologue, in: &file))
+    if nextIsDeclaration() {
+      return try .init(parseDeclaration(in: &file))
     }
 
     // Parse an expression or an assignment.
@@ -2705,6 +2687,24 @@ public struct Parser {
   /// Returns `true` iff the next token satisfies `predicate`, without consuming that token.
   private mutating func next(satisfies predicate: (Token) -> Bool) -> Bool {
     peek().map(predicate) ?? false
+  }
+
+  /// Returns `true` iff the next token is at the beginning of a declaration, assuming the parser is
+  /// at the start of a statement.
+  private mutating func nextIsDeclaration() -> Bool {
+    // `unsafe` may also mark an expression.
+    if next(is: .unsafe) {
+      return peekSecond()?.isDeclarationHead ?? false
+    } else {
+      return next(satisfies: \.isDeclarationHead)
+    }
+  }
+
+  /// Returns the token after the next one without consuming any token.
+  private mutating func peekSecond() -> Token? {
+    if peek() == nil { return nil }
+    var remainder = tokens
+    return remainder.next()
   }
 
   /// Returns the next token without consuming it.
@@ -3171,11 +3171,6 @@ fileprivate struct DeclarationPrologue {
 
   /// The prefixing modifiers.
   fileprivate let modifiers: [Parsed<DeclarationModifier>]
-
-  /// `true` iff `self` contains no annotation and no modifier.
-  fileprivate var isEmpty: Bool {
-    annotations.isEmpty && modifiers.isEmpty
-  }
 
   /// Returns `true` iff `self` contains a modifier with the given value.
   fileprivate func contains(_ m: DeclarationModifier) -> Bool {

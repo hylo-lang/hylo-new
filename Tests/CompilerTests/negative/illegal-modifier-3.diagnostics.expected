@@ -1,0 +1,6 @@
+negative/illegal-modifier-3.hylo:3.1-7: error: declaration cannot be marked 'unsafe'
+unsafe let x: Void = ()
+~~~~~~
+negative/illegal-modifier-3.hylo:6.10-16: error: 'public' should occur before 'unsafe'
+  unsafe public fun f() {}
+         ~~~~~~
