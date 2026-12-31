@@ -44,7 +44,7 @@ internal struct Obligations {
   }
 
   /// Assumes that `n` refers to `r`.
-  internal mutating func assume(_ n: NameExpression.ID, boundTo r: DeclarationReference) {
+  internal mutating func assume(_ n: OverloadConstraint.Subject, boundTo r: DeclarationReference) {
     bindings[n] = r
   }
 

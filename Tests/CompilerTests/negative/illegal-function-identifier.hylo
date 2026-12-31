@@ -1,0 +1,6 @@
+//! no-std
+
+struct F {
+  fun postfix[]() -> Void { () }
+  subscript postfix()() -> Void { () }
+}

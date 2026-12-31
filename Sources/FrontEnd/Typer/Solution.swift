@@ -1,7 +1,9 @@
 import OrderedCollections
 
 /// A table mapping a name component to its declaration.
-internal typealias BindingTable = OrderedDictionary<NameExpression.ID, DeclarationReference>
+internal typealias BindingTable = OrderedDictionary<
+  OverloadConstraint.Subject, DeclarationReference
+>
 
 /// The solution of a type constraint system.
 internal struct Solution {

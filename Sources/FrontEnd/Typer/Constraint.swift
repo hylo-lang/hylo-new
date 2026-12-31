@@ -248,11 +248,6 @@ internal struct CallConstraint: Constraint {
   /// The site from which the constraint originates.
   internal let site: SourceSpan
 
-  /// The expected labels of `callee`.
-  internal var labels: some Sequence<String?> {
-    arguments.lazy.map(\.label)
-  }
-
   /// Applies `transform` on constituent types of `self`.
   internal mutating func update(_ transform: (AnyTypeIdentity) -> AnyTypeIdentity) {
     callee = transform(callee)
@@ -433,8 +428,27 @@ extension TupleMemberConstraint: Showable {
 /// A constraint stating that a name expression refers to a declaration in an overload set.
 internal struct OverloadConstraint: Constraint {
 
+  /// The identity of an overloaded expression.
+  internal enum Subject: Hashable {
+
+    /// A name expression.
+    case name(NameExpression.ID)
+
+    /// A call operator.
+    case elidedCallOperator(call: Call.ID)
+
+    /// Returns the identity of the syntax tree with which `self` has been constructed.
+    internal var identity: ExpressionIdentity {
+      switch self {
+      case .name(let n): .init(n)
+      case .elidedCallOperator(let n): .init(n)
+      }
+    }
+
+  }
+
   /// The overloaded expression.
-  internal let name: NameExpression.ID
+  internal let subject: Subject
 
   /// The type of the overloaded expression.
   internal private(set) var type: AnyTypeIdentity
@@ -455,7 +469,7 @@ internal struct OverloadConstraint: Constraint {
     let cs = candidates.lazy.map { (c) in
       "(\(program.show(c.reference)) : \(program.show(c.type)))"
     }
-    return "(\(program.show(name)) : \(program.show(type))) \u{21A6} {\(list: cs)}"
+    return "(\(program.show(subject)) : \(program.show(type))) \u{21A6} {\(list: cs)}"
   }
 
 }
@@ -465,7 +479,21 @@ extension OverloadConstraint: Showable {
   /// Returns a textual representation of `self` using `printer`.
   internal func show(using printer: inout TreePrinter) -> String {
     let cs = candidates.map({ (c) in "(\(printer.show(c.reference)) : \(printer.show(c.type)))" })
-    return "(\(printer.show(name)) : \(printer.show(type))) \u{21A6} {\(list: cs)}"
+    return "(\(printer.show(subject)) : \(printer.show(type))) \u{21A6} {\(list: cs)}"
+  }
+
+}
+
+extension OverloadConstraint.Subject: Showable {
+
+  /// Returns a textual representation of `self` using `printer`.
+  internal func show(using printer: inout TreePrinter) -> String {
+    switch self {
+    case .name(let n):
+      return printer.show(n)
+    case .elidedCallOperator(let n):
+      return Name(printer.program[n].style).description
+    }
   }
 
 }

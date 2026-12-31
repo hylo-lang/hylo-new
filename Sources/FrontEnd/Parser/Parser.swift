@@ -595,6 +595,16 @@ public struct Parser {
     let introducer = try parseFunctionIntroducer()
     let identifier = try parseFunctionIdentifier()
 
+    // Make sure the name of the function is consistent with its type.
+    switch identifier.value {
+    case .operator(.postfix, "()") where introducer.value != .fun:
+      report(illegalCallOperator(identifier, mustName: "function"))
+    case .operator(.postfix, "[]") where introducer.value != .subscript:
+      report(illegalCallOperator(identifier, mustName: "subscript"))
+    default:
+      break
+    }
+
     // Parse the captures and parameters, e.g., `[...]<T is P>(x: T)`
     let captures = try parseOptionalCaptureList(in: &file) ?? .empty(at: position)
     let (contextParameters, parameters) = try parseParameterClauses(in: &file)
@@ -2555,14 +2565,44 @@ public struct Parser {
   private mutating func parseOperatorIdentifier()
     throws -> Parsed<(notation: OperatorNotation, identifier: String)>
   {
-    let n = try parseOperatorNotation()
-    let i = try parseOperator()
-
-    if n.site.end != i.start {
-      report(.init("illegal space between after operator notation", at: i))
+    let notation = try parseOperatorNotation()
+    if whitespaceBeforeNextToken() {
+      report(.init("illegal space after operator notation", at: .empty(at: position)))
     }
 
-    return .init((n.value, String(i.text)), at: n.site.extended(toCover: i))
+    // Accept `postfix()` and `postfix[]`.
+    if notation.value == .postfix, let n = try parseOptionalCallOperatorIdentifier() {
+      return .init((notation.value, n.value), at: notation.site.extended(toCover: n.site))
+    } else {
+      let n = try parseOperator()
+      return .init((notation.value, String(n.text)), at: notation.site.extended(toCover: n))
+    }
+  }
+
+  /// Parses the identifier of a call operator if the next token is a left parenthesis or bracket.
+  private mutating func parseOptionalCallOperatorIdentifier() throws -> Parsed<String>? {
+    let lhs: Token
+    let rhs: Token
+
+    if let l = take(.leftParenthesis) {
+      if !next(is: .rightParenthesis) { report(expected("')")) }
+      lhs = l
+      rhs = take(.rightParenthesis) ?? l
+    } else if let l = take(.leftBracket) {
+      if !next(is: .rightBracket) { report(expected("')")) }
+      lhs = l
+      rhs = take(.rightBracket) ?? l
+    } else {
+      return nil
+    }
+
+    if (lhs.site.end != rhs.site.start) && (lhs != rhs) {
+      report(.init("illegal space in operator name", at: .empty(at: lhs.site.end)))
+    }
+
+    return Parsed(
+      lhs.tag == .leftParenthesis ? "()" : "[]",
+      at: lhs.site.extended(toCover: rhs.site))
   }
 
   /// Parses an operator notation.
@@ -2930,6 +2970,13 @@ public struct Parser {
     assignment
     """
     return .init(m, at:  site)
+  }
+
+  /// Returns a parse error indicating that `identifier` should name `expected`.
+  internal func illegalCallOperator(
+    _ identifier: Parsed<FunctionIdentifier>, mustName expected: String
+  ) -> ParseError {
+    .init("\(identifier) can only name a \(expected)", at: identifier.site)
   }
 
   /// Returns a parse error reporting inconsistent whitespaces surrounding an infix operator.

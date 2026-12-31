@@ -1,0 +1,6 @@
+negative/illegal-function-identifier.hylo:4.7-16: error: postfix[] can only name a subscript
+  fun postfix[]() -> Void { () }
+      ~~~~~~~~~
+negative/illegal-function-identifier.hylo:5.13-22: error: postfix() can only name a function
+  subscript postfix()() -> Void { () }
+            ~~~~~~~~~

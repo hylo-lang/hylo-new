@@ -1,0 +1,9 @@
+negative/argument-labels-2.hylo:13.3-10: error: no candidate matches the argument list
+  f(z: a)
+  ~~~~~~~
+negative/argument-labels-2.hylo:6.7-16: note: incompatible labels: found '()', expected '(z:)'
+  fun postfix()() -> Void { () }
+      ~~~~~~~~~
+negative/argument-labels-2.hylo:7.7-16: note: incompatible labels: found '(_:)', expected '(z:)'
+  fun postfix()(x: A) -> Void { () }
+      ~~~~~~~~~

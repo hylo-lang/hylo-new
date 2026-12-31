@@ -1,0 +1,19 @@
+//! stage:typing no-std
+
+fun check<T>(x: T) {}
+
+struct A {}
+
+struct B { memberwise init }
+
+struct F {
+  memberwise init
+  fun postfix()(a: A) -> B { B() }
+}
+
+fun foo() -> F { F() }
+
+fun test(f: F, a: A) {
+  check<B>(f(a))
+  check<B>(foo()(a))
+}

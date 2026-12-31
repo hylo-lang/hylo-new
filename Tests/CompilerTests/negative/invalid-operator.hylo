@@ -1,0 +1,7 @@
+//! no-std
+
+struct A {
+  fun infix + () {}
+  fun postfix( ) () {}
+  subscript postfix[ () -> Void {}
+}

@@ -328,7 +328,7 @@ public struct Typer {
       }
     }
 
-    /// Nothing to do if the function has no body; missing definitions are diagnosed elsewhere.
+    // Nothing to do if the function has no body; missing definitions are diagnosed elsewhere.
     guard let body = program[d].body else { return captures }
 
     // Visit the syntax tree to collect all captures.
@@ -2182,7 +2182,8 @@ public struct Typer {
       let n = program[e.module].insert(
         NameExpression(qualification: callee, name: .init("new", at: site), site: site),
         in: program.parent(containing: e))
-      program[e.module].replace(.init(e), with: program[e].replacing(callee: .init(n)))
+      let x = program[e].replacing(callee: n)
+      program[e.module].replace(.init(e), with: x)
       return context.withSubcontext(role: r) { (ctx) in
         inferredType(of: n, in: &ctx)
       }
@@ -2855,28 +2856,16 @@ public struct Typer {
     }
   }
 
-  /// Returns the declaration to which `e` refers in `context`, if any.
-  private func declaration(
-    referredToBy e: ExpressionIdentity, in context: InferenceContext
-  ) -> DeclarationReference? {
-    if let n = program.cast(e, to: NameExpression.self) {
-      return context.obligations.bindings[n]
-    } else {
-      return nil
-    }
-  }
-
-  /// Either binds `n` to declarations in `candidates` suitable for the given `role` and returns
-  /// the inferred type of `n`, or returns a diagnostic reported at `site` if there isn't any
-  /// viable candidate.
+  /// Either binds `s` to declarations in `candidates` suitable for `role` and returns the inferred
+  /// type of `s`, or returns a diagnostic anchored at `site` if there isn't any viable candidate.
   ///
-  /// If binding succeeds, `o` is extended with either a assignment mapping `n` to a declaration
-  /// reference or an overload constraint mapping `n` to one of the viable candidates. If binding
+  /// If binding succeeds, `o` is extended with either an assignment mapping `s` to a declaration
+  /// reference or an overload constraint mapping `s` to one of the viable candidates. If binding
   /// failed, `o` is left unchanged and a diagnostic is returned.
   ///
   /// - Requires: `candidates` is not empty.
   internal mutating func assume(
-    _ n: NameExpression.ID, boundTo candidates: consuming [NameResolutionCandidate],
+    _ s: OverloadConstraint.Subject, boundTo candidates: consuming [NameResolutionCandidate],
     for role: SyntaxRole, at site: SourceSpan, in o: inout Obligations
   ) -> Either<AnyTypeIdentity, Diagnostic> {
     assert(!candidates.isEmpty)
@@ -2888,14 +2877,14 @@ public struct Typer {
 
     // There is only one candidate left?
     else if candidates.count == 1 {
-      o.assume(n, boundTo: candidates[0].reference)
+      o.assume(s, boundTo: candidates[0].reference)
       return .left(candidates[0].type)
     }
 
     // Otherwise, create an overload set.
     else {
       let t = fresh().erased
-      o.assume(OverloadConstraint(name: n, type: t, candidates: candidates, site: site))
+      o.assume(OverloadConstraint(subject: s, type: t, candidates: candidates, site: site))
       return .left(t)
     }
   }
@@ -3001,7 +2990,7 @@ public struct Typer {
     }
 
     for (n, r) in s.bindings {
-      program[n.module].bind(n, to: r)
+      commit(n, boundTo: r)
     }
 
     for (n, e) in s.elaborations {
@@ -3025,6 +3014,25 @@ public struct Typer {
     for (n, e) in s.argumentElaborations {
       let arguments = e.elements.map({ (b) in elaborate(b, in: n) })
       program[n.module].replace(.init(n), with: program[n].replacing(arguments: arguments))
+    }
+  }
+
+  /// Associates `n` with `r`, elaborating it if it names an elided call operator.
+  private mutating func commit(_ n: OverloadConstraint.Subject, boundTo r: DeclarationReference) {
+    switch n {
+    case .name(let e):
+      program[e.module].bind(e, to: r)
+
+    case .elidedCallOperator(let c):
+      let s = program[c].site
+      let f = program[c.module].insert(
+        NameExpression(
+          qualification: program[c].callee,
+          name: Parsed(Name(program[c].style), at: .empty(at: s.end)), site: s),
+        in: program.parent(containing: c))
+      let x = program[c].replacing(callee: f)
+      program[c.module].replace(.init(c), with: x)
+      program[f.module].bind(f, to: r)
     }
   }
 
@@ -4069,7 +4077,11 @@ public struct Typer {
       }
     }
 
-    switch assume(e, boundTo: candidates, for: context.role, at: site, in: &context.obligations) {
+    // Bind `e` to the candidates that we have identified, bailing out if none is viable.
+    let typeOrDiagnostic = assume(
+      .name(e), boundTo: candidates, for: context.role, at: site, in: &context.obligations)
+
+    switch typeOrDiagnostic {
     case .left(let t):
       return t
     case .right(let d):
@@ -4110,7 +4122,7 @@ public struct Typer {
   ) -> TraitDeclaration.ID? {
     if
       let n = program.cast(e, to: NameExpression.self),
-      case .some(.direct(let d)) = context.obligations.bindings[n]
+      case .some(.direct(let d)) = context.obligations.bindings[.name(n)]
     {
       return program.cast(d, to: TraitDeclaration.self)
     } else {

@@ -1,0 +1,9 @@
+negative/argument-labels-3.hylo:15.3-6: error: unused value of type 'F'
+  F()
+  ~~~
+negative/argument-labels-3.hylo:16.3-13: error: incompatible labels: found '(foo:)', expected '()'
+  F(foo: ())
+  ~~~~~~~~~~
+negative/argument-labels-3.hylo:18.3-4: error: type 'G' has no static member 'init'
+  G()
+  ^
