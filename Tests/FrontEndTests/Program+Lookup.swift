@@ -1,4 +1,5 @@
 @testable import FrontEnd
+import Utilities
 
 extension Program {
 
@@ -43,6 +44,12 @@ extension Program {
     _ t: T.Type, in m: Module.ID, debugNameMatching p: @escaping (String) -> Bool = { _ in true }
   ) -> T.ID? {
     findDeclaration(t, in: m, debugNameMatching: p).map({ (d) in T.ID(uncheckedFrom: d.erased) })
+  }
+
+  /// Returns the identity of a variable named `n` if a unique match is found. 
+  func uniqueVariable(in m: Module.ID, _ n: String) throws -> VariableDeclaration.ID? {
+    select(from: m, .and(.tag(VariableDeclaration.self), .name(.init(identifier: n))))
+      .uniqueElement.flatMap{ (d) in cast(d, to: VariableDeclaration.self) }
   }
 
 }
