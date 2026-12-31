@@ -1,0 +1,7 @@
+//! no-std
+
+unsafe let x: Void = ()
+
+public fun main() {
+  unsafe public fun f() {}
+}

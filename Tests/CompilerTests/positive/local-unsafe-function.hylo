@@ -1,0 +1,6 @@
+//! no-std
+
+public fun main() {
+  unsafe fun f() {}
+  unsafe f()
+}
