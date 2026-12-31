@@ -410,7 +410,7 @@ internal struct Solver {
     }
 
     var o = Obligations()
-    let r = SyntaxUsage(program[k.origin].style, labels: program[k.origin].labels)
+    let r = SyntaxUsage(.callee(program[k.origin].style, labels: program[k.origin].labels))
     let m = OverloadConstraint.Subject.elidedCallOperator(call: k.origin)
 
     switch typer.assume(m, boundTo: candidates, for: r, at: k.site, in: &o) {
