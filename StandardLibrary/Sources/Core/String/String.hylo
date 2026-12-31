@@ -1,6 +1,6 @@
 /// A Unicode string.
 @_symbol("String")
-public struct String is Deinitializable {
+public struct String is Deinitializable & Movable & Copyable {
 
   /// The contents of the string, encoded in UTF8.
   public var utf8: UTF8Array

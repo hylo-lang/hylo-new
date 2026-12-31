@@ -44,4 +44,15 @@ extension Atomic<UInt> {
     return UInt(value: o)
   }
 
+  /// Decrements the value of `self` by `amount` if `amount` if the result is greater than or equal
+  /// to 0; otherwise, leaves `self` unchanged.
+  /// The result is the value of `self` read from memory before the update.
+  ///
+  /// The operation is performed with sequentially consistent memory ordering.
+  public fun decrement(by amount: UInt) inout -> UInt {
+    let a = Builtin.address(of: self.value)
+    let o = Builtin.atomicrmw_usubcond_seqcst_word(a, amount.value)
+    return UInt(value: o)
+  }
+
 }

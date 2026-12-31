@@ -1,3 +1,39 @@
+fun test_equality() {
+  var xs = UTF8Array()
+  precondition(xs == xs)
+  &xs.reserve(capacity: 64)
+  precondition(xs == xs)
+
+  var ys = UTF8Array()
+  precondition(xs == ys)
+
+  &xs.append(0x61 as UInt8)
+  &ys.append(0x61 as UInt8)
+  precondition(xs == ys)
+
+  &ys.append(0x62 as UInt8)
+  precondition(xs != ys)
+  precondition(xs != "abc".utf8)
+
+  precondition("a".utf8 == "a".utf8)
+  precondition("abcdefghijklmnopqrstuvwxyz".utf8 == "abcdefghijklmnopqrstuvwxyz".utf8)
+
+  precondition("a".utf8 != "b".utf8)
+  precondition("abcdefghijklmnopqrstuvwxyz".utf8 != "zyxwvutsrqponmlkjihgfedcba".utf8)
+}
+
+fun test_copy() {
+  let small = "a".utf8
+  precondition(small == small.copy())
+
+  let large = "abcdefghijklmnopqrstuvwxyz".utf8
+  precondition(large == large.copy())
+
+  var with_shared_storage = "a".utf8
+  &with_shared_storage.reserve(capacity: 64)
+  precondition(with_shared_storage == with_shared_storage.copy())
+}
+
 public fun main() {
   let short = "abc"
   precondition(short.utf8.count() == 3)
