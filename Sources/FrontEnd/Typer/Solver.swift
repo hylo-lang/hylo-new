@@ -1,3 +1,4 @@
+import Algorithms
 import OrderedCollections
 import Utilities
 
@@ -28,6 +29,9 @@ internal struct Solver {
   /// The number of root goals.
   private let rootCount: Int
 
+  /// A table from syntax tree to its inferred type.
+  private let typeAssignments: Solution.TypeAssignments
+
   /// The type and term substitutions made by the solver.
   ///
   /// This map is monotonically extended during constraint solving to assign a type or term to each
@@ -40,15 +44,17 @@ internal struct Solver {
   /// This map is monotonically extended during constraint solving to assign a declaration to each
   /// unresolved name expression in the constraint system. A system is complete if it can be used
   /// to derive a complete name binding map w.r.t. its unresolved name expressions.
-  private var bindings: BindingTable
+  private var nameBindings: Solution.NameBindings
 
-  /// A mapping from an expression to its elaboration.
+  /// The elaborations made by the solver.
   ///
   /// This map is monotonically extended when inference determines that an expression should be
   /// coerced or desugared.
   private var elaborations: [(ExpressionIdentity, WitnessExpression)] = []
 
-  /// A table from call expression to its arguments after elaboration.
+  /// The argument elaborations made by the solver.
+  ///
+  /// This map is monotonically extended for each call constraint that the solver discharges.
   private var argumentElaborations: [(Call.ID, ParameterBindings)] = []
 
   /// The current indentation level for logging message, or `-1` if logging is disabled.
@@ -57,8 +63,9 @@ internal struct Solver {
   /// Creates an instance for discharging `obligations`, logging a trace of inference steps iff
   /// `loggingIsEnabled` is `true`.
   internal init(_ obligations: Obligations, withLoggingEnabled loggingIsEnabled: Bool) {
-    self.bindings = obligations.bindings
     self.rootCount = obligations.constraints.count
+    self.typeAssignments = obligations.typeAssignments
+    self.nameBindings = obligations.nameBindings
     self.indentation = loggingIsEnabled ? 0 : -1
     insert(fresh: obligations.constraints)
   }
@@ -129,6 +136,8 @@ internal struct Solver {
           o = me.solve(member: g)
         case is TupleMemberConstraint:
           o = me.solve(tupleMember: g)
+        case is DisjunctionConstraint:
+          return me.solve(disjunction: g).map(SolverStatus.terminated(_:)) ?? .canceled
         case is OverloadConstraint:
           return me.solve(overload: g).map(SolverStatus.terminated(_:)) ?? .canceled
         default:
@@ -277,6 +286,17 @@ internal struct Solver {
     }
   }
 
+  /// Returns the simplification of `k` as an equality between its operands.
+  private mutating func simplify(_ k: WideningConstraint) -> GoalOutcome {
+    let e = EqualityConstraint(lhs: k.lhs, rhs: k.rhs, site: k.site)
+    let s = schedule(e)
+    return .forward([s]) { (ss, _, tp, ds) in
+      let t = tp.program.types.reify(e.lhs, applying: ss)
+      let u = tp.program.types.reify(e.rhs, applying: ss)
+      ds.insert(tp.program.noConversion(from: t, to: u, at: e.site))
+    }
+  }
+
   /// Discharges `g`, which is a constructor conversion constraint.
   private mutating func solve(constructorConversion g: GoalIdentity) -> GoalOutcome {
     let k = goals[g] as! ConstructorConversionConstraint
@@ -299,17 +319,6 @@ internal struct Solver {
         let m = tp.program.format("cannot use value of type '%T' as a constructor", [t])
         ds.insert(.init(.error, m, at: k.site))
       }
-    }
-  }
-
-  /// Returns the simplification of `k` as an equality between its operands.
-  private mutating func simplify(_ k: WideningConstraint) -> GoalOutcome {
-    let e = EqualityConstraint(lhs: k.lhs, rhs: k.rhs, site: k.site)
-    let s = schedule(e)
-    return .forward([s]) { (ss, _, tp, ds) in
-      let t = tp.program.types.reify(e.lhs, applying: ss)
-      let u = tp.program.types.reify(e.rhs, applying: ss)
-      ds.insert(tp.program.noConversion(from: t, to: u, at: e.site))
     }
   }
 
@@ -410,12 +419,13 @@ internal struct Solver {
     }
 
     var o = Obligations()
-    let r = SyntaxRole(program[k.origin].style, labels: program[k.origin].labels)
+    let r = SyntaxUsage.Role.callee(program[k.origin].style, labels: program[k.origin].labels)
+    let u = SyntaxUsage(r, expecting: k.output)
     let m = OverloadConstraint.Subject.elidedCallOperator(call: k.origin)
 
-    switch typer.assume(m, boundTo: candidates, for: r, at: k.site, in: &o) {
+    switch typer.assume(m, boundTo: candidates, for: u, at: k.site, in: &o) {
     case .left(let t):
-      bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
+      nameBindings.merge(o.nameBindings, uniquingKeysWith: { (_, _) in unreachable() })
       let elaborated = CallConstraint(
         callee: t, arguments: k.arguments, output: k.output, origin: k.origin, site: k.site)
       var subgoals = [schedule(elaborated)]
@@ -563,9 +573,9 @@ internal struct Solver {
       }
     }
 
-    switch typer.assume(.name(k.member), boundTo: candidates, for: k.role, at: k.site, in: &o) {
+    switch typer.assume(.name(k.member), boundTo: candidates, for: k.usage, at: k.site, in: &o) {
     case .left(let t):
-      bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
+      nameBindings.merge(o.nameBindings, uniquingKeysWith: { (_, _) in unreachable() })
       var subgoals = [schedule(EqualityConstraint(lhs: t, rhs: k.type, site: k.site))]
       subgoals.append(contentsOf: o.constraints.map({ (c) in schedule(c) }))
       return delegate(subgoals)
@@ -607,51 +617,59 @@ internal struct Solver {
     }
   }
 
+  /// Discharges `g`, which is a disjunction.
+  private mutating func solve(disjunction g: GoalIdentity) -> Solution? {
+    let k = goals[g] as! DisjunctionConstraint
+
+    var explorations: [ExplorationResult<AnyTypeIdentity>] = []
+    for (i, choice) in k.candidates.uniqued().enumerated() {
+      let equality = EqualityConstraint(lhs: k.subject, rhs: choice, site: k.site)
+      log("- pick: \(program.show(equality))")
+
+      explore(choice: choice, updating: &explorations) { [best] (fork, typer, rhs) in
+        fork.current.penalties += i
+        let subgoal = fork.insert(fresh: equality)
+        fork.outcomes[g] = fork.delegate([subgoal])
+        return fork.solution(betterThanOrEqualTo: best, using: &typer)
+      }
+    }
+
+    // Choices in disjunctions have a total order.
+    return explorations.first?.1
+  }
+
   /// Discharges `g`, which is an overload constraint.
   private mutating func solve(overload g: GoalIdentity) -> Solution? {
     let k = goals[g] as! OverloadConstraint
 
-    var viable: [(choice: NameResolutionCandidate, solution: Solution)] = []
+    var explorations: [ExplorationResult<NameResolutionCandidate>] = []
     for choice in k.candidates {
       let equality = EqualityConstraint(lhs: k.type, rhs: choice.type, site: k.site)
       log("- pick: \(program.show(equality))")
 
-      let s = indenting { (me) in
-        var fork = Self(forking: me)
+      explore(choice: choice, updating: &explorations) { [best] (fork, typer, pick) in
         let subgoal = fork.insert(fresh: equality)
         fork.outcomes[g] = fork.delegate([subgoal])
-        fork.bindings[k.subject] = choice.reference
-        return fork.solution(betterThanOrEqualTo: me.best, using: &me.typer)
-      }
-
-      if let newSolution = s {
-        let newScore = SolutionScore(
-          errors: newSolution.diagnostics.elements.count, penalties: current.penalties)
-
-        if newScore < best {
-          best = newScore
-          viable = [(choice, newSolution)]
-        } else {
-          viable.append((choice, newSolution))
-        }
+        fork.nameBindings[k.subject] = choice.reference
+        return fork.solution(betterThanOrEqualTo: best, using: &typer)
       }
     }
 
     // No result if all choices led to solutions more expensive than the best found so far.
-    if viable.isEmpty {
+    if explorations.isEmpty {
       return nil
     }
 
     // Otherwise, identify the right choice.
     let scopeOfUse = program.parent(containing: k.subject.identity)
-    let least = viable.leastElement { (a, b) in
+    let least = explorations.leastElement { (a, b) in
       program.isPreferred(a.choice, over: b.choice, in: scopeOfUse)
     }
 
     if let (_, s) = least {
       return s
     } else {
-      var s = viable[0].solution
+      var s = explorations[0].solution
       switch k.subject {
       case .name(let n):
         s.add(.init(.error, "ambiguous use of '\(program[n].name.value)'", at: k.site))
@@ -662,25 +680,82 @@ internal struct Solver {
     }
   }
 
+  /// The result of exploring a particular choice while discharging a disjunction.
+  private typealias ExplorationResult<Choice> = (choice: Choice, solution: Solution)
+
+  /// Discharges the remaining constraints in a fork of `self`, updating `solutions` with the
+  /// result of this exploration.
+  ///
+  /// The current state of `self` is copied into a new solver that is passed to `solve` along with
+  /// `choice` and a projection of the typer being used by `self`. `solve` is meant to configure
+  /// the fork with constraints and penalties associated with `choice`. Once configured, the fork
+  /// is used to solve all remaining constraint. If a solution is produced, it is compared with the
+  /// contents of `solutions` to either replace this contents if a better solution or extend it if
+  /// the new solution is equivalent/incomparable to the others.
+  private mutating func explore<Choice>(
+    choice: Choice, updating solutions: inout [ExplorationResult<Choice>],
+    _ solve: (inout Self, inout Typer, Choice) -> Solution?
+  ) {
+    var fork = Self(forking: self)
+    if let s = fork.indenting({ (s) in solve(&s, &typer, choice) }) {
+      if s.score < best {
+        best = s.score
+        solutions = [(choice, s)]
+      } else {
+        solutions.append((choice, s))
+      }
+    }
+  }
+
   /// Creates a solution with the current state.
   private mutating func formSolution() -> Solution? {
     if current > best { return nil }
 
-    let ss = substitutions.optimized()
-    var ds = DiagnosticSet()
+    // Flatten the substitution table.
+    let optimizedSubstitutions = substitutions.optimized()
 
+    // Collect diagnostics for all outstanding failures.
+    var diagnostics = DiagnosticSet()
     for g in 0 ..< rootCount {
       if let f = outcomes.diagnosticBuilder(g) {
-        f(ss, outcomes, &typer, &ds)
+        f(optimizedSubstitutions, outcomes, &typer, &diagnostics)
       }
     }
 
+    // Failures to assign unification variables are diagnosed only once and only if no other
+    // diagnostic was reported by the solver.
+    var failureDiagnosed = diagnostics.containsError
+
+    // Reify the types inferred for all visited trees.
+    var reifiedTypeAssignments = Solution.TypeAssignments(minimumCapacity: typeAssignments.count)
+    for (n, t) in typeAssignments {
+      let u = program.types.reify(t, applying: optimizedSubstitutions, withVariables: .kept)
+      if u[.hasVariable] && !failureDiagnosed {
+        diagnostics.insert(program.notEnoughContext(n))
+        failureDiagnosed = true
+      }
+      reifiedTypeAssignments[n] = u
+    }
+
+    // Reify the types inferred for all elaborations.
+    var reifiedElaborations = Solution.Elaborations(minimumCapacity: elaborations.count)
+    for (n, e) in elaborations {
+      let w = program.types.reify(e, applying: optimizedSubstitutions, withVariables: .kept)
+      if w.hasVariable && !failureDiagnosed {
+        diagnostics.insert(program.notEnoughContext(n.erased))
+        failureDiagnosed = true
+      }
+      reifiedElaborations.append((n, w))
+    }
+
     return Solution(
-      substitutions: ss,
-      bindings: bindings,
-      elaborations: elaborations,
+      substitutions: optimizedSubstitutions,
+      typeAssignments: reifiedTypeAssignments,
+      nameBindings: nameBindings,
+      elaborations: reifiedElaborations,
       argumentElaborations: argumentElaborations,
-      diagnostics: ds)
+      diagnostics: diagnostics,
+      penalties: current.penalties)
   }
 
   /// Assumes that `t` is assigned to `u`.
@@ -897,51 +972,6 @@ extension [GoalOutcome] {
         f(substitutions, self, &typer, &ds)
       }
     }
-  }
-
-}
-
-/// A value measuring the correctness of a solution.
-private struct SolutionScore {
-
-  /// The raw value of the score.
-  private var rawValue: UInt64
-
-  /// Creates an instance with the given raw value.
-  private init(rawValue: UInt64) {
-    self.rawValue = rawValue
-  }
-
-  /// Creates an instance with the given properties.
-  fileprivate init(errors: Int, penalties: Int) {
-    assert(errors < UInt32.max && penalties < UInt32.max)
-    self.rawValue = UInt64(errors) << 32 | UInt64(penalties)
-  }
-
-  /// The number of unsatisfiable root goals.
-  fileprivate var errors: Int {
-    get { Int(truncatingIfNeeded: rawValue >> 32) }
-    set { self.rawValue = UInt64(newValue) << 32 | UInt64(penalties) }
-  }
-
-  /// The number of penalties associated with the solution.
-  fileprivate var penalties: Int {
-    get { Int(truncatingIfNeeded: rawValue & ((1 << 32) - 1)) }
-    set { self.rawValue = UInt64(errors) << 32 | UInt64(newValue) }
-  }
-
-  /// The best possible score.
-  fileprivate static var zero: SolutionScore { .init(rawValue: 0) }
-
-  /// The worst possible score.
-  fileprivate static var worst: SolutionScore { .init(rawValue: .max) }
-
-}
-
-extension SolutionScore: Comparable {
-
-  internal static func < (l: Self, r: Self) -> Bool {
-    l.rawValue < r.rawValue
   }
 
 }

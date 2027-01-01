@@ -365,7 +365,7 @@ internal struct MemberConstraint: Constraint {
   internal let member: NameExpression.ID
 
   /// The role of the member in the syntax tree.
-  internal let role: SyntaxRole
+  internal let usage: SyntaxUsage
 
   /// The qualification of the member.
   internal private(set) var qualification: AnyTypeIdentity
@@ -421,6 +421,42 @@ extension TupleMemberConstraint: Showable {
   /// Returns a textual representation of `self` using `printer`.
   internal func show(using printer: inout TreePrinter) -> String {
     "(\(printer.show(parent))).\(member) =:= \(printer.show(type))"
+  }
+
+}
+
+/// A constraint stating that a type is equal to one of different possibilities.
+internal struct DisjunctionConstraint: Constraint {
+
+  /// The type being constrained.
+  internal private(set) var subject: AnyTypeIdentity
+
+  /// The different possibilities to constrain the subject.
+  internal private(set) var candidates: [AnyTypeIdentity]
+
+  /// The site from which the constraint originates.
+  internal let site: SourceSpan
+
+  /// `true` iff `self` trivially holds and solving it will not enable any new deductions.
+  internal var isTrivial: Bool {
+    candidates.allSatisfy({ (r) in subject == r })
+  }
+
+  /// Applies `transform` on constituent types of `self`.
+  internal mutating func update(_ transform: (AnyTypeIdentity) -> AnyTypeIdentity) {
+    subject = transform(subject)
+    for i in 0 ..< candidates.count {
+      candidates[i] = transform(candidates[i])
+    }
+  }
+
+}
+
+extension DisjunctionConstraint: Showable {
+
+  /// Returns a textual representation of `self` using `printer`.
+  internal func show(using printer: inout TreePrinter) -> String {
+    "\(printer.show(subject)) \u{2208} {\(printer.show(candidates))}"
   }
 
 }

@@ -6,11 +6,11 @@ internal struct Obligations {
   /// A set of constraints to solve.
   internal private(set) var constraints: [any Constraint]
 
-  /// A table from syntax tree to its type.
-  internal private(set) var syntaxToType: OrderedDictionary<AnySyntaxIdentity, AnyTypeIdentity>
+  /// A table from syntax tree to its inferred type.
+  internal private(set) var typeAssignments: Solution.TypeAssignments
 
   /// A table from name component to its declaration.
-  internal private(set) var bindings: BindingTable
+  internal private(set) var nameBindings: Solution.NameBindings
 
   /// A set of callbacks to be applied once this set of obligations has been discharged.
   internal private(set) var callbacks: [(inout Typer) -> Void]
@@ -21,8 +21,8 @@ internal struct Obligations {
   /// Creates an empty set.
   internal init() {
     self.constraints = []
-    self.syntaxToType = [:]
-    self.bindings = [:]
+    self.typeAssignments = [:]
+    self.nameBindings = [:]
     self.callbacks = []
     self.isUnsatisfiable = false
   }
@@ -39,13 +39,13 @@ internal struct Obligations {
   }
 
   /// Assumes that `k` holds.
-  internal mutating func assume(_ k: any Constraint) {
+  internal mutating func assume<T: Constraint>(_ k: T) {
     if !k.isTrivial { constraints.append(k) }
   }
 
   /// Assumes that `n` refers to `r`.
   internal mutating func assume(_ n: OverloadConstraint.Subject, boundTo r: DeclarationReference) {
-    bindings[n] = r
+    nameBindings[n] = r
   }
 
   /// Assumes that `n` `n` has type `t` and returns `t`.
@@ -53,10 +53,10 @@ internal struct Obligations {
   internal mutating func assume<T: SyntaxIdentity>(
     _ n: T, hasType t: AnyTypeIdentity, at site: SourceSpan
   ) -> AnyTypeIdentity {
-    if let u = syntaxToType[n.erased] {
+    if let u = typeAssignments[n.erased] {
       assume(EqualityConstraint(lhs: t, rhs: u, site: site))
     } else {
-      syntaxToType[.init(n)] = t
+      typeAssignments[.init(n)] = t
     }
 
     if t[.hasError] { setUnsatisfiable() }
