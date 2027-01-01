@@ -29,6 +29,9 @@ internal struct Solver {
   /// The number of root goals.
   private let rootCount: Int
 
+  /// A table from syntax tree to its inferred type.
+  private let typeAssignments: Solution.TypeAssignments
+
   /// The type and term substitutions made by the solver.
   ///
   /// This map is monotonically extended during constraint solving to assign a type or term to each
@@ -41,15 +44,17 @@ internal struct Solver {
   /// This map is monotonically extended during constraint solving to assign a declaration to each
   /// unresolved name expression in the constraint system. A system is complete if it can be used
   /// to derive a complete name binding map w.r.t. its unresolved name expressions.
-  private var bindings: BindingTable
+  private var nameBindings: Solution.NameBindings
 
-  /// A mapping from an expression to its elaboration.
+  /// The elaborations made by the solver.
   ///
   /// This map is monotonically extended when inference determines that an expression should be
   /// coerced or desugared.
   private var elaborations: [(ExpressionIdentity, WitnessExpression)] = []
 
-  /// A table from call expression to its arguments after elaboration.
+  /// The argument elaborations made by the solver.
+  ///
+  /// This map is monotonically extended for each call constraint that the solver discharges.
   private var argumentElaborations: [(Call.ID, ParameterBindings)] = []
 
   /// The current indentation level for logging message, or `-1` if logging is disabled.
@@ -58,8 +63,9 @@ internal struct Solver {
   /// Creates an instance for discharging `obligations`, logging a trace of inference steps iff
   /// `loggingIsEnabled` is `true`.
   internal init(_ obligations: Obligations, withLoggingEnabled loggingIsEnabled: Bool) {
-    self.bindings = obligations.bindings
     self.rootCount = obligations.constraints.count
+    self.typeAssignments = obligations.typeAssignments
+    self.nameBindings = obligations.nameBindings
     self.indentation = loggingIsEnabled ? 0 : -1
     insert(fresh: obligations.constraints)
   }
@@ -419,7 +425,7 @@ internal struct Solver {
 
     switch typer.assume(m, boundTo: candidates, for: u, at: k.site, in: &o) {
     case .left(let t):
-      bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
+      nameBindings.merge(o.nameBindings, uniquingKeysWith: { (_, _) in unreachable() })
       let elaborated = CallConstraint(
         callee: t, arguments: k.arguments, output: k.output, origin: k.origin, site: k.site)
       var subgoals = [schedule(elaborated)]
@@ -569,7 +575,7 @@ internal struct Solver {
 
     switch typer.assume(.name(k.member), boundTo: candidates, for: k.usage, at: k.site, in: &o) {
     case .left(let t):
-      bindings.merge(o.bindings, uniquingKeysWith: { (_, _) in unreachable() })
+      nameBindings.merge(o.nameBindings, uniquingKeysWith: { (_, _) in unreachable() })
       var subgoals = [schedule(EqualityConstraint(lhs: t, rhs: k.type, site: k.site))]
       subgoals.append(contentsOf: o.constraints.map({ (c) in schedule(c) }))
       return delegate(subgoals)
@@ -644,7 +650,7 @@ internal struct Solver {
       explore(choice: choice, updating: &explorations) { [best] (fork, typer, pick) in
         let subgoal = fork.insert(fresh: equality)
         fork.outcomes[g] = fork.delegate([subgoal])
-        fork.bindings[k.subject] = choice.reference
+        fork.nameBindings[k.subject] = choice.reference
         return fork.solution(betterThanOrEqualTo: best, using: &typer)
       }
     }
@@ -705,21 +711,50 @@ internal struct Solver {
   private mutating func formSolution() -> Solution? {
     if current > best { return nil }
 
-    let ss = substitutions.optimized()
-    var ds = DiagnosticSet()
+    // Flatten the substitution table.
+    let optimizedSubstitutions = substitutions.optimized()
 
+    // Collect diagnostics for all outstanding failures.
+    var diagnostics = DiagnosticSet()
     for g in 0 ..< rootCount {
       if let f = outcomes.diagnosticBuilder(g) {
-        f(ss, outcomes, &typer, &ds)
+        f(optimizedSubstitutions, outcomes, &typer, &diagnostics)
       }
     }
 
+    // Failures to assign unification variables are diagnosed only once and only if no other
+    // diagnostic was reported by the solver.
+    var failureDiagnosed = diagnostics.containsError
+
+    // Reify the types inferred for all visited trees.
+    var reifiedTypeAssignments = Solution.TypeAssignments(minimumCapacity: typeAssignments.count)
+    for (n, t) in typeAssignments {
+      let u = program.types.reify(t, applying: optimizedSubstitutions, withVariables: .kept)
+      if u[.hasVariable] && !failureDiagnosed {
+        diagnostics.insert(program.notEnoughContext(n))
+        failureDiagnosed = true
+      }
+      reifiedTypeAssignments[n] = u
+    }
+
+    // Reify the types inferred for all elaborations.
+    var reifiedElaborations = Solution.Elaborations(minimumCapacity: elaborations.count)
+    for (n, e) in elaborations {
+      let w = program.types.reify(e, applying: optimizedSubstitutions, withVariables: .kept)
+      if w.hasVariable && !failureDiagnosed {
+        diagnostics.insert(program.notEnoughContext(n.erased))
+        failureDiagnosed = true
+      }
+      reifiedElaborations.append((n, w))
+    }
+
     return Solution(
-      substitutions: ss,
-      bindings: bindings,
-      elaborations: elaborations,
+      substitutions: optimizedSubstitutions,
+      typeAssignments: reifiedTypeAssignments,
+      nameBindings: nameBindings,
+      elaborations: reifiedElaborations,
       argumentElaborations: argumentElaborations,
-      diagnostics: ds,
+      diagnostics: diagnostics,
       penalties: current.penalties)
   }
 

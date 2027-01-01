@@ -2309,7 +2309,7 @@ public struct Typer {
   ) -> AnyTypeIdentity {
     // We may have already inferred the type of this tree if it occurs in the expression of some
     // callee (see `inferredType(calleeOf:in:)`). In that case, we must reuse what was inferred.
-    if let t = context.obligations.syntaxToType[e.erased] {
+    if let t = context.obligations.typeAssignments[e.erased] {
       return t
     } else if let t = context.usage.expectedType {
       return context.obligations.assume(e, hasType: t, at: program[e].site)
@@ -2620,7 +2620,7 @@ public struct Typer {
   private mutating func inferredType(
     of e: StaticCall.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
-    if let computed =  context.obligations.syntaxToType[e.erased] { return computed }
+    if let computed =  context.obligations.typeAssignments[e.erased] { return computed }
 
     // Abstraction is inferred in the same inference context.
     guard let abstraction = inferredType(of: program[e].callee, in: &context).unlessError else {
@@ -2880,7 +2880,7 @@ public struct Typer {
     _ e: ExpressionIdentity, in context: InferenceContext
   ) -> Bool {
     if program.tag(of: e) == NameExpression.self {
-      return program.types.tag(of: context.obligations.syntaxToType[e.erased]!) == Metatype.self
+      return program.types.tag(of: context.obligations.typeAssignments[e.erased]!) == Metatype.self
     } else if let n = program.cast(e, to: StaticCall.self) {
       return isTypeDeclarationReference(program[n].callee, in: context)
     } else {
@@ -2991,7 +2991,7 @@ public struct Typer {
     defer { o.callbacks.forEach({ (f) in f(&self) }) }
 
     if o.constraints.isEmpty {
-      let s = Solution(bindings: o.bindings)
+      let s = Solution(typeAssignments: o.typeAssignments, nameBindings: o.nameBindings)
       commit(s, to: o)
       return s
     } else {
@@ -3010,41 +3010,26 @@ public struct Typer {
 
   /// Stores the assignments made in `s` to solve `o` into the program.
   private mutating func commit(_ s: Solution, to o: Obligations) {
-    // Failures to assign unification variables are diagnosed only once and only if no other
-    // diagnostic was reported by the solver.
-    var inferenceFailureDiagnosed = s.diagnostics.containsError
-
     for d in s.diagnostics.elements { report(d) }
 
-    for (n, t) in o.syntaxToType {
-      var u = program.types.reify(t, applying: s.substitutions, withVariables: .kept)
-      if u[.hasVariable] && !inferenceFailureDiagnosed {
-        report(program.notEnoughContext(n))
-        inferenceFailureDiagnosed = true
-      }
-      u = program.types.substituteVariableForError(in: u)
+    for (n, t) in s.typeAssignments {
+      let u = program.types.substituteVariableForError(in: t)
       program[n.module].setType(u, for: n)
 
       // The unchecked cast is okay because type of an identity is irrelevant.
       cache.declarationToTentativeType[.init(uncheckedFrom: n)] = nil
     }
 
-    for (n, r) in s.bindings {
+    for (n, r) in s.nameBindings {
       commit(n, boundTo: r)
     }
 
     for (n, e) in s.elaborations {
-      var w = program.types.reify(e, applying: s.substitutions, withVariables: .kept)
-      if w.hasVariable && !inferenceFailureDiagnosed {
-        report(program.notEnoughContext(n.erased))
-        inferenceFailureDiagnosed = true
-      }
-
       let m = program[n.module].clone(n)
       if program.isScope(m) {
         program.reassignScopes(childrenOf: m)
       }
-      w = w.substituting(n, with: m)
+      let w = e.substituting(n, with: m)
 
       program[n.module].replace(n, with: SyntheticExpression(value: w, site: program[n].site))
       let u = program.types.substituteVariableForError(in: w.type)
@@ -4162,7 +4147,7 @@ public struct Typer {
   ) -> TraitDeclaration.ID? {
     if
       let n = program.cast(e, to: NameExpression.self),
-      case .some(.direct(let d)) = context.obligations.bindings[.name(n)]
+      case .some(.direct(let d)) = context.obligations.nameBindings[.name(n)]
     {
       return program.cast(d, to: TraitDeclaration.self)
     } else {

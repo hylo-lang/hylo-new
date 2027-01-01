@@ -1,22 +1,32 @@
 import OrderedCollections
 
-/// A table mapping a name component to its declaration.
-internal typealias BindingTable = OrderedDictionary<
-  OverloadConstraint.Subject, DeclarationReference
->
-
 /// The solution of a type constraint system.
 internal struct Solution {
+
+  /// A table from syntax tree to its inferred type.
+  internal typealias TypeAssignments = OrderedDictionary<AnySyntaxIdentity, AnyTypeIdentity>
+
+  /// A table from name component to its declaration.
+  internal typealias NameBindings = OrderedDictionary<
+    OverloadConstraint.Subject, DeclarationReference
+  >
+
+  /// A table from expression to its elaboration.
+  internal typealias Elaborations = [(ExpressionIdentity, WitnessExpression)]
 
   /// The type and term substitutions made by the solver.
   internal let substitutions: SubstitutionTable
 
+  /// The types inferred by the solver for each tree related to this solution.
+  internal let typeAssignments: TypeAssignments
+
   /// The name binding assumptions made by the solver.
-  internal let bindings: BindingTable
+  internal let nameBindings: NameBindings
 
-  internal let elaborations: [(ExpressionIdentity, WitnessExpression)]
+  /// The elaborations made by the solver.
+  internal let elaborations: Elaborations
 
-  /// A table from call expression to its arguments after elaboration.
+  /// The argument elaborations made by the solver.
   internal let argumentElaborations: [(Call.ID, ParameterBindings)]
 
   /// The diagnostics associated with the solution.
@@ -28,14 +38,16 @@ internal struct Solution {
   /// Creates an instance with the given properties.
   internal init(
     substitutions: SubstitutionTable = .init(),
-    bindings: BindingTable = .init(),
+    typeAssignments: OrderedDictionary<AnySyntaxIdentity, AnyTypeIdentity> = .init(),
+    nameBindings: NameBindings = .init(),
     elaborations: [(ExpressionIdentity, WitnessExpression)] = .init(),
     argumentElaborations: [(Call.ID, ParameterBindings)] = .init(),
     diagnostics: DiagnosticSet = .init(),
     penalties: Int = 0
   ) {
     self.substitutions = substitutions
-    self.bindings = bindings
+    self.typeAssignments = typeAssignments
+    self.nameBindings = nameBindings
     self.elaborations = elaborations
     self.argumentElaborations = argumentElaborations
     self.diagnostics = diagnostics
