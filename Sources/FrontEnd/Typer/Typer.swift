@@ -2115,19 +2115,20 @@ public struct Typer {
       return inferredType(bufferTypeExpression: e, element: t, in: &context)
     }
 
-    var i: [CallConstraint.Argument] = []
+    var inputs: [CallConstraint.Argument] = []
     for a in program[e].arguments {
-      let t = context.withUsage(.unspecified) { (ctx) in inferredType(of: a.value, in: &ctx) }
-      i.append(.init(label: a.label?.value, type: t))
+      let t = context.withUsage(.init(.argument)) { (ctx) in inferredType(of: a.value, in: &ctx) }
+      inputs.append(.init(label: a.label?.value, type: t))
     }
 
     // We cannot use the expected type to constrain the result of the callee. It would cause the
     // solver to commit prematurely in the presence of overloads.
-    let o = fresh().erased
-    let k = CallConstraint(callee: f, arguments: i, output: o, origin: e, site: program[e].site)
+    let output = fresh().erased
+    let k = CallConstraint(
+      callee: f, arguments: inputs, output: output, origin: e, site: program[e].site)
 
     context.obligations.assume(k)
-    return context.obligations.assume(e, hasType: o, at: program[e].site)
+    return context.obligations.assume(e, hasType: output, at: program[e].site)
   }
 
   /// Returns the inferred type of `e`, which is the expression of a buffer of `t`.
@@ -2183,9 +2184,9 @@ public struct Typer {
     }
 
     // We can't guess the expected type of the callee but we can specify its result.
-    let r = SyntaxUsage(
+    let u = SyntaxUsage(
       .callee(program[e].style, labels: program[e].labels, output: expectedOutput))
-    let f = context.withUsage(r, { (ctx) in inferredType(of: callee, in: &ctx) })
+    var f = context.withUsage(u, { (ctx) in inferredType(of: callee, in: &ctx) })
 
     // Is the callee referring to a sugared constructor?
     if (program[e].style == .parenthesized) && isTypeDeclarationReference(callee, in: context) {
@@ -2194,11 +2195,10 @@ public struct Typer {
         in: program.parent(containing: e))
       let x = program[e].replacing(callee: n)
       program[e.module].replace(.init(e), with: x)
-      return context.withUsage(r, { (ctx) in inferredType(of: n, in: &ctx) })
+      f = context.withUsage(u, { (ctx) in inferredType(of: n, in: &ctx) })
     }
 
-    // Otherwise, returns the inferred type as-is.
-    else { return f }
+    return f
   }
 
   /// Returns the inferred type of `e`'s callee.
@@ -2329,8 +2329,20 @@ public struct Typer {
     return context.obligations.assume(e, hasType: t, at: program[e].site)
   }
 
-  /// Returns the inferred type of a primitive literal `e`, ensuring `e` is elaborated to a call
-  /// to `.new(x: e)`, where `x` is the constructor label of `T`.
+  /// Returns the inferred type of `e`.
+  ///
+  /// An unelaborated literal expression is replaced with a call `.new(xxx: e)`, where `xxx` is the
+  /// label of the corresponding initializer (i.e., a requirement of `ExpressibleByXXXLiteral`) and
+  /// `e` is the value of the original literal. This expression is then type checked in a context
+  /// expecting an instance of some type `Q`, determined as follows:
+  ///
+  /// 1. if the inference context has an expected type, this type defines `Q`; otherwise
+  /// 2. if `e` is used as an argument, `Q` is defined as a fresh variable; otherwise
+  /// 3. the default type associated with `T` defines `Q`.
+  ///
+  /// In the second case, a disjunction is charged to constrain `Q` to either the default type in
+  /// priority or `Q` as a fallback. This strategy favors the default type but lets the solver use
+  /// a fresh variable if necessary.
   private mutating func inferredType<T: LiteralExpression>(
     of e: T.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
@@ -2340,33 +2352,55 @@ public struct Typer {
     }
 
     // Otherwise, elaborate to `.new(<Literal.conversionLabel>: e)`.
-    else {
-      let s = SourceSpan.empty(at: program[e].site.start)
-      let p = program.parent(containing: e)
+    let s = SourceSpan.empty(at: program[e].site.start)
+    let p = program.parent(containing: e)
 
-      let literal = program[e.module].insert(program[e], in: p)
-      let literalType = standardLibraryType(T.literalType)
-      program[e.module].setType(literalType, for: literal)
+    // A copy is necessary to reuse the identity of `e`.
+    let clone = program[e.module].insert(program[e], in: p)
+    let t = standardLibraryType(T.literalType)
+    program[e.module].setType(t, for: clone)
 
-      let q = program[e.module].insert(
-        ImplicitQualification(site: s), in: p)
-      let n = program[e.module].insert(
-        NameExpression(qualification: nil, name: .init("init", at: s), site: s), in: p)
-      let m = program[e.module].insert(
-        New(qualification: .init(q), target: n, site: s), in: p)
-      let c = program[e.module].replace(
-        .init(e),
-        with: Call(
-          callee: .init(m),
-          arguments: [.init(label: Parsed(T.constructorLabel, at: s), value: .init(literal))],
-          style: .parenthesized,
-          site: program[e].site))
+    let q = program[e.module].insert(
+      ImplicitQualification(site: s), in: p)
+    let n = program[e.module].insert(
+      NameExpression(qualification: nil, name: .init("init", at: s), site: s), in: p)
+    let m = program[e.module].insert(
+      New(qualification: .init(q), target: n, site: s), in: p)
+    let c = program[e.module].replace(
+      .init(e),
+      with: Call(
+        callee: .init(m),
+        arguments: [.init(label: Parsed(T.constructorLabel, at: s), value: .init(clone))],
+        style: .parenthesized,
+        site: program[e].site))
 
-      let qualification = context.usage.expectedType ?? standardLibraryType(T.defaultType)
-      return context.withUsage(.unspecified, expecting: qualification) { (ctx) in
-        inferredType(of: c, in: &ctx)
-      }
+    // Determine the type `T` serving to resolve `T.new`.
+    let preferred = standardLibraryType(T.defaultType)
+    let expected: AnyTypeIdentity
+    let addDisjunction: Bool
+    if let t = context.usage.expectedType {
+      expected = t
+      addDisjunction = false
+    } else if context.usage.role != .argument {
+      expected = preferred
+      addDisjunction = false
+    } else {
+      expected = fresh().erased
+      addDisjunction = true
     }
+
+    let inferred = context.withUsage(.unspecified, expecting: expected) { (ctx) in
+      inferredType(of: c, in: &ctx)
+    }
+
+    // Add a disjunction to default falling back to the literal's default type in case the solver
+    // gets stuck with the fresh variable.
+    if addDisjunction {
+      context.obligations.assume(
+        DisjunctionConstraint(subject: expected, candidates: [preferred, inferred], site: s))
+    }
+
+    return inferred
   }
 
   /// Returns the inferred type of `e`.
@@ -2489,10 +2523,10 @@ public struct Typer {
 
     // If the expression is used as a callee, account for the label of the elided `self` parameter
     // of the underlying initializer.
-    let usage: SyntaxUsage = if case .callee(.parenthesized, let l, let u) = context.usage.role {
-      .init(.callee(.parenthesized, labels: Array("self", prependedTo: l), output: u))
+    let usage = if case .callee(.parenthesized, let l, let t) = context.usage.role {
+      SyntaxUsage(.callee(.parenthesized, labels: Array("self", prependedTo: l), output: t))
     } else {
-      .unspecified
+      context.usage
     }
 
     let q = program[e].qualification
@@ -2505,13 +2539,12 @@ public struct Typer {
     }
 
     let u = fresh().erased
-
     context.obligations.assume(
       MemberConstraint(
         member: program[e].target, usage: usage, qualification: s, type: u, site: site))
     context.obligations.assume(program[e].target, hasType: u, at: site)
 
-    let v = fresh().erased
+    let v = context.usage.expectedType ?? fresh().erased
     context.obligations.assume(ConstructorConversionConstraint(lhs: u, rhs: v, site: site))
     return context.obligations.assume(e, hasType: v, at: site)
   }
@@ -2910,7 +2943,7 @@ public struct Typer {
     switch role.role {
     case _ where cs.count <= 1:
       return nil
-    case .ascription, .unspecified:
+    case .unspecified, .ascription, .argument:
       return nil
     case .callee(let style, let labels, _):
       return filterInPlace(&cs, callable: style, withLabels: labels, at: site)

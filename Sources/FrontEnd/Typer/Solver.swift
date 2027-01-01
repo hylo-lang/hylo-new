@@ -1,3 +1,4 @@
+import Algorithms
 import OrderedCollections
 import Utilities
 
@@ -129,6 +130,8 @@ internal struct Solver {
           o = me.solve(member: g)
         case is TupleMemberConstraint:
           o = me.solve(tupleMember: g)
+        case is DisjunctionConstraint:
+          return me.solve(disjunction: g).map(SolverStatus.terminated(_:)) ?? .canceled
         case is OverloadConstraint:
           return me.solve(overload: g).map(SolverStatus.terminated(_:)) ?? .canceled
         default:
@@ -609,6 +612,27 @@ internal struct Solver {
       let n = Parsed(Name(identifier: "\(k.member.value)"), at: k.member.site)
       ds.insert(tp.program.undefinedSymbol(n, memberOf: t))
     }
+  }
+
+  /// Discharges `g`, which is a disjunction.
+  private mutating func solve(disjunction g: GoalIdentity) -> Solution? {
+    let k = goals[g] as! DisjunctionConstraint
+
+    var explorations: [ExplorationResult<AnyTypeIdentity>] = []
+    for (i, choice) in k.candidates.uniqued().enumerated() {
+      let equality = EqualityConstraint(lhs: k.subject, rhs: choice, site: k.site)
+      log("- pick: \(program.show(equality))")
+
+      explore(choice: choice, updating: &explorations) { [best] (fork, typer, rhs) in
+        fork.current.penalties += i
+        let subgoal = fork.insert(fresh: equality)
+        fork.outcomes[g] = fork.delegate([subgoal])
+        return fork.solution(betterThanOrEqualTo: best, using: &typer)
+      }
+    }
+
+    // Choices in disjunctions have a total order.
+    return explorations.first?.1
   }
 
   /// Discharges `g`, which is an overload constraint.
