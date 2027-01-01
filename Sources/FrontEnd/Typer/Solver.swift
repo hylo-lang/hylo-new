@@ -615,44 +615,34 @@ internal struct Solver {
   private mutating func solve(overload g: GoalIdentity) -> Solution? {
     let k = goals[g] as! OverloadConstraint
 
-    var viable: [(choice: NameResolutionCandidate, solution: Solution)] = []
+    var explorations: [ExplorationResult<NameResolutionCandidate>] = []
     for choice in k.candidates {
       let equality = EqualityConstraint(lhs: k.type, rhs: choice.type, site: k.site)
       log("- pick: \(program.show(equality))")
 
-      let s = indenting { (me) in
-        var fork = Self(forking: me)
+      explore(choice: choice, updating: &explorations) { [best] (fork, typer, pick) in
         let subgoal = fork.insert(fresh: equality)
         fork.outcomes[g] = fork.delegate([subgoal])
         fork.bindings[k.subject] = choice.reference
-        return fork.solution(betterThanOrEqualTo: me.best, using: &me.typer)
-      }
-
-      if let newSolution = s {
-        if newSolution.score < best {
-          best = newSolution.score
-          viable = [(choice, newSolution)]
-        } else {
-          viable.append((choice, newSolution))
-        }
+        return fork.solution(betterThanOrEqualTo: best, using: &typer)
       }
     }
 
     // No result if all choices led to solutions more expensive than the best found so far.
-    if viable.isEmpty {
+    if explorations.isEmpty {
       return nil
     }
 
     // Otherwise, identify the right choice.
     let scopeOfUse = program.parent(containing: k.subject.identity)
-    let least = viable.leastElement { (a, b) in
+    let least = explorations.leastElement { (a, b) in
       program.isPreferred(a.choice, over: b.choice, in: scopeOfUse)
     }
 
     if let (_, s) = least {
       return s
     } else {
-      var s = viable[0].solution
+      var s = explorations[0].solution
       switch k.subject {
       case .name(let n):
         s.add(.init(.error, "ambiguous use of '\(program[n].name.value)'", at: k.site))
@@ -660,6 +650,33 @@ internal struct Solver {
         s.add(.init(.error, "ambiguous use of '\(Name(program[n].style))'", at: k.site))
       }
       return s
+    }
+  }
+
+  /// The result of exploring a particular choice while discharging a disjunction.
+  private typealias ExplorationResult<Choice> = (choice: Choice, solution: Solution)
+
+  /// Discharges the remaining constraints in a fork of `self`, updating `solutions` with the
+  /// result of this exploration.
+  ///
+  /// The current state of `self` is copied into a new solver that is passed to `solve` along with
+  /// `choice` and a projection of the typer being used by `self`. `solve` is meant to configure
+  /// the fork with constraints and penalties associated with `choice`. Once configured, the fork
+  /// is used to solve all remaining constraint. If a solution is produced, it is compared with the
+  /// contents of `solutions` to either replace this contents if a better solution or extend it if
+  /// the new solution is equivalent/incomparable to the others.
+  private mutating func explore<Choice>(
+    choice: Choice, updating solutions: inout [ExplorationResult<Choice>],
+    _ solve: (inout Self, inout Typer, Choice) -> Solution?
+  ) {
+    var fork = Self(forking: self)
+    if let s = fork.indenting({ (s) in solve(&s, &typer, choice) }) {
+      if s.score < best {
+        best = s.score
+        solutions = [(choice, s)]
+      } else {
+        solutions.append((choice, s))
+      }
     }
   }
 
