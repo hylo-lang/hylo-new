@@ -629,11 +629,8 @@ internal struct Solver {
       }
 
       if let newSolution = s {
-        let newScore = SolutionScore(
-          errors: newSolution.diagnostics.elements.count, penalties: current.penalties)
-
-        if newScore < best {
-          best = newScore
+        if newSolution.score < best {
+          best = newSolution.score
           viable = [(choice, newSolution)]
         } else {
           viable.append((choice, newSolution))
@@ -684,7 +681,8 @@ internal struct Solver {
       bindings: bindings,
       elaborations: elaborations,
       argumentElaborations: argumentElaborations,
-      diagnostics: ds)
+      diagnostics: ds,
+      penalties: current.penalties)
   }
 
   /// Assumes that `t` is assigned to `u`.
@@ -901,51 +899,6 @@ extension [GoalOutcome] {
         f(substitutions, self, &typer, &ds)
       }
     }
-  }
-
-}
-
-/// A value measuring the correctness of a solution.
-private struct SolutionScore {
-
-  /// The raw value of the score.
-  private var rawValue: UInt64
-
-  /// Creates an instance with the given raw value.
-  private init(rawValue: UInt64) {
-    self.rawValue = rawValue
-  }
-
-  /// Creates an instance with the given properties.
-  fileprivate init(errors: Int, penalties: Int) {
-    assert(errors < UInt32.max && penalties < UInt32.max)
-    self.rawValue = UInt64(errors) << 32 | UInt64(penalties)
-  }
-
-  /// The number of unsatisfiable root goals.
-  fileprivate var errors: Int {
-    get { Int(truncatingIfNeeded: rawValue >> 32) }
-    set { self.rawValue = UInt64(newValue) << 32 | UInt64(penalties) }
-  }
-
-  /// The number of penalties associated with the solution.
-  fileprivate var penalties: Int {
-    get { Int(truncatingIfNeeded: rawValue & ((1 << 32) - 1)) }
-    set { self.rawValue = UInt64(errors) << 32 | UInt64(newValue) }
-  }
-
-  /// The best possible score.
-  fileprivate static var zero: SolutionScore { .init(rawValue: 0) }
-
-  /// The worst possible score.
-  fileprivate static var worst: SolutionScore { .init(rawValue: .max) }
-
-}
-
-extension SolutionScore: Comparable {
-
-  internal static func < (l: Self, r: Self) -> Bool {
-    l.rawValue < r.rawValue
   }
 
 }
