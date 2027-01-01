@@ -1,0 +1,15 @@
+//! stage:lowering no-std
+
+fun f() {}
+
+public trait P {
+  // Error: `g` is exposed because `P` is public, but `f` is not.
+  @inline(always)
+  fun g() { f() }
+}
+
+trait Q {
+  // OK: `h` is not exposed because `Q` is not public.
+  @inline(always)
+  fun h() { f() }
+}
