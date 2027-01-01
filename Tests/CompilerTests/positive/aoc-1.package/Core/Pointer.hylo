@@ -1,0 +1,25 @@
+extension <T> Pointer<T> {
+
+  /// Returns the address of uninitialized storage suitably sized and aligned for `capacity`
+  /// contiguous instances of `T`, terminating the program if allocation fails.
+  ///
+  /// - Requires: `capacity > 0`.
+  /// - Ensures: the result is non-null and addresses uninitialized storage suitably sized and
+  ///   aligned for `capacity` instances of `T`.
+  /// - Note: the caller owns the storage and must release it with `deallocate()` exactly once.
+  static fun allocate(capacity: Int) -> Pointer<T> {
+    precondition(capacity > 0)
+    let p = aligned_malloc(capacity * Metatype<T>.stride(), alignment: Metatype<T>.alignment())
+    return .new(type_punning: p)
+  }
+
+  /// Deallocates the storage at `self`; does nothing if `self` is null.
+  ///
+  /// - Requires: `self` is null or was returned by `allocate(_:)` and has not been deallocated
+  ///   yet, and every instance stored there has been deinitialized or moved out.
+  fun deallocate() {
+    aligned_free(Pointer<UInt8>(type_punning: self))
+  }
+
+
+}

@@ -1,0 +1,44 @@
+/// A predicate accumulating the sum of the elements it visits.
+struct Sum<E> {
+
+  /// The running sum of the visited elements.
+  var total: E
+
+  /// Creates an instance with the given initial total.
+  memberwise init
+
+}
+
+/// `Sum<E>` is deinitializable when its element type is.
+given <E is Deinitializable> => Sum<E> is Deinitializable {}
+
+/// `Sum<E>` is a `Callable` from `E` to `Bool` when `E` is `AdditiveArithmetic`.
+given <E is AdditiveArithmetic> => Sum<E> is Callable<E, Bool> {
+
+  /// Adds `x` to `total` and returns `true` to continue traversal.
+  fun run(x: E) inout -> Bool {
+    &self.total += x
+    return true
+  }
+
+}
+
+/// Summation algorithm for `IterationContext`s of `AdditiveArithmetic` elements.
+extension <E is AdditiveArithmetic & Deinitializable & Movable, C is IterationContext<E>> C {
+
+  /// Consumes the remaining elements, returning their sum.
+  fun sum() inout -> E {
+    var s = Sum<E>(total: E.zero())
+    _ = self.run_while(&s)
+    return s.total
+  }
+
+}
+
+/// Returns the sum of all elements in `s`.
+fun sum<
+  E is AdditiveArithmetic & Deinitializable & Movable, C is IterationContext<E>, S is Iterable<C>
+>(of s: S) -> E {
+  inout c = &S.iterate[of: s]
+  return c.sum()
+}

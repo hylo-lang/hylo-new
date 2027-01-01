@@ -23,14 +23,14 @@ fun w0<U>() let <: Deinitializable<S0<U>> {
 
 fun $implementation[Deinitializable.deinit for Self: S0<U>]<U>(let %p0: Deinitializable<Self>, sink %p1: Self, set %p2: Void) {
 %b0:
-  %r0 = place_cast %p1 as sink S0<T>
-  %r1 = type_apply S0.deinit<U>
-  %r2 = access [sink] %r0
+  %r0 = type_apply S0.deinit<U>
+  %r1 = place_cast %p1 as sink S0<U>
+  %r2 = access [sink] %r1
   %r3 = access [set] %p2
-  %r4 = apply %r1(%r2) => %r3
+  %r4 = apply %r0(%r2) => %r3
   %r8 = end %r3
   %r7 = end %r2
-  %r6 = end %r0
+  %r6 = end %r1
   %r5 = return
 }
 
@@ -72,14 +72,14 @@ fun w1<U>() let <: Deinitializable<S1<U>> {
 
 fun $implementation[Deinitializable.deinit for Self: S1<U>]<U>(let %p0: Deinitializable<Self>, sink %p1: Self, set %p2: Void) {
 %b0:
-  %r0 = place_cast %p1 as sink S1<U>
-  %r1 = type_apply w1.deinit<U>
-  %r2 = access [sink] %r0
+  %r0 = type_apply w1.deinit<U>
+  %r1 = place_cast %p1 as sink S1<U>
+  %r2 = access [sink] %r1
   %r3 = access [set] %p2
-  %r4 = apply %r1(%r2) => %r3
+  %r4 = apply %r0(%r2) => %r3
   %r8 = end %r3
   %r7 = end %r2
-  %r6 = end %r0
+  %r6 = end %r1
   %r5 = return
 }
 

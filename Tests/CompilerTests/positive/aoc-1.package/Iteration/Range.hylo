@@ -1,0 +1,17 @@
+/// The integers in `[next, end)`.
+struct Range is Deinitializable & Movable & Copyable {
+  var next: Int
+  var end: Int
+  memberwise init
+}
+
+given Range is IterationContext<Int> {
+  fun run_while<P is Callable<Int, Bool>>(pred: inout P) inout -> IterationResult {
+    while self.next < self.end {
+      let e = self.next.copy()
+      &self.next += 1
+      if !pred.run(e) { return .incomplete() }
+    }
+    return .complete()
+  }
+}

@@ -1,0 +1,6 @@
+// This test checks that a conformance synthesized in the standard library can be redeclared in
+// another module without causing linkage issues with duplicate symbols.
+
+given Int is Movable {}
+
+public fun main() {}
