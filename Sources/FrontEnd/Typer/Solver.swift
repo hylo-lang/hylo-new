@@ -277,6 +277,17 @@ internal struct Solver {
     }
   }
 
+  /// Returns the simplification of `k` as an equality between its operands.
+  private mutating func simplify(_ k: WideningConstraint) -> GoalOutcome {
+    let e = EqualityConstraint(lhs: k.lhs, rhs: k.rhs, site: k.site)
+    let s = schedule(e)
+    return .forward([s]) { (ss, _, tp, ds) in
+      let t = tp.program.types.reify(e.lhs, applying: ss)
+      let u = tp.program.types.reify(e.rhs, applying: ss)
+      ds.insert(tp.program.noConversion(from: t, to: u, at: e.site))
+    }
+  }
+
   /// Discharges `g`, which is a constructor conversion constraint.
   private mutating func solve(constructorConversion g: GoalIdentity) -> GoalOutcome {
     let k = goals[g] as! ConstructorConversionConstraint
@@ -299,17 +310,6 @@ internal struct Solver {
         let m = tp.program.format("cannot use value of type '%T' as a constructor", [t])
         ds.insert(.init(.error, m, at: k.site))
       }
-    }
-  }
-
-  /// Returns the simplification of `k` as an equality between its operands.
-  private mutating func simplify(_ k: WideningConstraint) -> GoalOutcome {
-    let e = EqualityConstraint(lhs: k.lhs, rhs: k.rhs, site: k.site)
-    let s = schedule(e)
-    return .forward([s]) { (ss, _, tp, ds) in
-      let t = tp.program.types.reify(e.lhs, applying: ss)
-      let u = tp.program.types.reify(e.rhs, applying: ss)
-      ds.insert(tp.program.noConversion(from: t, to: u, at: e.site))
     }
   }
 
