@@ -413,10 +413,7 @@ internal struct Solver {
     }
 
     var o = Obligations()
-    let r = SyntaxUsage.Role.callee(
-      program[k.origin].style,
-      labels: program[k.origin].labels,
-      output: k.output)
+    let r = SyntaxUsage.Role.callee(program[k.origin].style, labels: program[k.origin].labels)
     let u = SyntaxUsage(r, expecting: k.output)
     let m = OverloadConstraint.Subject.elidedCallOperator(call: k.origin)
 

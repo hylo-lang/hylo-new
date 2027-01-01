@@ -2183,9 +2183,7 @@ public struct Typer {
       }
     }
 
-    // We can't guess the expected type of the callee but we can specify its result.
-    let u = SyntaxUsage(
-      .callee(program[e].style, labels: program[e].labels, output: expectedOutput))
+    let u = SyntaxUsage(.callee(program[e].style, labels: program[e].labels))
     var f = context.withUsage(u, { (ctx) in inferredType(of: callee, in: &ctx) })
 
     // Is the callee referring to a sugared constructor?
@@ -2523,8 +2521,8 @@ public struct Typer {
 
     // If the expression is used as a callee, account for the label of the elided `self` parameter
     // of the underlying initializer.
-    let usage = if case .callee(.parenthesized, let l, let t) = context.usage.role {
-      SyntaxUsage(.callee(.parenthesized, labels: Array("self", prependedTo: l), output: t))
+    let usage = if case .callee(.parenthesized, let l) = context.usage.role {
+      SyntaxUsage(.callee(.parenthesized, labels: Array("self", prependedTo: l)))
     } else {
       context.usage
     }
@@ -2945,7 +2943,7 @@ public struct Typer {
       return nil
     case .unspecified, .ascription, .argument:
       return nil
-    case .callee(let style, let labels, _):
+    case .callee(let style, let labels):
       return filterInPlace(&cs, callable: style, withLabels: labels, at: site)
     }
   }

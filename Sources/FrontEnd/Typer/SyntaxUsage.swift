@@ -17,7 +17,7 @@ internal struct SyntaxUsage: Equatable {
     case argument
 
     /// The expression denotes a callee.
-    case callee(Call.Style, labels: [String?], output: AnyTypeIdentity?)
+    case callee(Call.Style, labels: [String?])
 
   }
 
