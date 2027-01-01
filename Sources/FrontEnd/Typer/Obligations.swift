@@ -39,7 +39,7 @@ internal struct Obligations {
   }
 
   /// Assumes that `k` holds.
-  internal mutating func assume(_ k: any Constraint) {
+  internal mutating func assume<T: Constraint>(_ k: T) {
     if !k.isTrivial { constraints.append(k) }
   }
 
