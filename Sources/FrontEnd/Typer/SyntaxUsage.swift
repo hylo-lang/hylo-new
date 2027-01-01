@@ -16,6 +16,9 @@ internal struct SyntaxUsage: Equatable {
     /// The expression denotes an argument.
     case argument
 
+    /// The expression denotes the qualification of an identifier.
+    case qualification
+
     /// The expression denotes a callee.
     case callee(Call.Style, labels: [String?])
 

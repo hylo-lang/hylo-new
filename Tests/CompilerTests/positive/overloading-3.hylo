@@ -1,3 +1,33 @@
+fun check<T>(x: T) {}
+
 public fun main() {
-  _ = (1 as Int16) * 2 + 3
+  // Integer literal that defaults to `Int`.
+  let integer = 0
+  check<Int>(integer)
+
+  // Integer literal as an argument.
+  check<Int16>(1)
+
+  let i16: Int16 = 1
+
+  // Literal on the right side of an infix operator.
+  _ = i16 * 2
+  // Literal on the left side of an infix operator.
+  _ = 2 * i16
+  // Propagation of the expected type.
+  _ = i16 + ~2
+
+  // Floating-point literal that defaults to `Float64`.
+  let floating_point = 0.0
+  check<Float64>(floating_point)
+
+  // Floating-point as an argument.
+  check<Float32>(1.0)
+
+  let f32: Float32 = 1.0
+
+  // Literal on the right side of an infix operator.
+  _ = f32 * 2.0
+  // Literal on the left side of an infix operator.
+  _ = 2.0 * f32
 }

@@ -2107,8 +2107,11 @@ public struct Typer {
   private mutating func inferredType(
     of e: Call.ID, in context: inout InferenceContext
   ) -> AnyTypeIdentity {
+    let literalAndOperator = asLiteralAndOperator(program[e].callee)
+    let site = program.spanForDiagnostic(about: e)
+
     guard let f = inferredType(calleeOf: e, in: &context).unlessError else {
-      return context.obligations.assume(e, hasType: .error, at: program[e].site)
+      return context.obligations.assume(e, hasType: .error, at: site)
     }
 
     if (program[e].style == .bracketed), let t = cast(type: f, to: Metatype.self) {
@@ -2124,10 +2127,30 @@ public struct Typer {
     // We cannot use the expected type to constrain the result of the callee. It would cause the
     // solver to commit prematurely in the presence of overloads.
     let output = fresh().erased
-    let k = CallConstraint(
-      callee: f, arguments: inputs, output: output, origin: e, site: program[e].site)
-
+    let k = CallConstraint(callee: f, arguments: inputs, output: output, origin: e, site: site)
     context.obligations.assume(k)
+
+    // If the callee is an operator applied to a literal, we add additional constraints to let the
+    // solver resolve the type of the literal in case it's not default. Those are based on the
+    // observation that "most" prefix/postfix operators have a type `T -> T` and that most infix
+    // operators have a type `(T, T) -> U` when they are applied to a literal.
+    if let (literal, member) = literalAndOperator {
+      let q = context.obligations.typeAssignments[literal.erased]!
+      switch member.value.notation {
+      case .prefix, .postfix:
+        let u = context.usage.expectedType ?? output
+        context.obligations.assume(
+          DisjunctionConstraint(subject: q, candidates: [q, u], site: member.site))
+
+      case .infix where !program[e.module].isStandardLibrary:
+        context.obligations.assume(
+          DisjunctionConstraint(subject: q, candidates: [q, inputs[0].type], site: site))
+
+      default:
+        break
+      }
+    }
+
     return context.obligations.assume(e, hasType: output, at: program[e].site)
   }
 
@@ -2379,7 +2402,7 @@ public struct Typer {
     if let t = context.usage.expectedType {
       expected = t
       addDisjunction = false
-    } else if context.usage.role != .argument {
+    } else if (context.usage.role != .argument) && (context.usage.role != .qualification) {
       expected = preferred
       addDisjunction = false
     } else {
@@ -2528,7 +2551,7 @@ public struct Typer {
     }
 
     let q = program[e].qualification
-    let s = context.withUsage(.unspecified, { (ctx) in inferredType(of: q, in: &ctx) })
+    let s = context.withUsage(.init(.qualification), { (ctx) in inferredType(of: q, in: &ctx) })
 
     // Is the qualification ill-typed? The error has already been diagnosed.
     if s == .error {
@@ -2854,7 +2877,7 @@ public struct Typer {
       }
     }
 
-    return context.withUsage(.unspecified, expecting: expected) { (ctx) in
+    return context.withUsage(.qualification, expecting: expected) { (ctx) in
       inferredType(of: q, in: &ctx)
     }
   }
@@ -2941,7 +2964,7 @@ public struct Typer {
     switch role.role {
     case _ where cs.count <= 1:
       return nil
-    case .unspecified, .ascription, .argument:
+    case .unspecified, .ascription, .argument, .qualification:
       return nil
     case .callee(let style, let labels):
       return filterInPlace(&cs, callable: style, withLabels: labels, at: site)
@@ -4939,6 +4962,26 @@ public struct Typer {
     if case .termApplication(let a, let b) = w.value, program.types[a.type] is EqualityWitness {
       return (a, b)
     } else {
+      return nil
+    }
+  }
+
+  /// Returns `(q, n)` if `e` is a name expression identifying an operator `n` qualified by a
+  /// literal expression `q`.
+  private func asLiteralAndOperator(
+    _ e: ExpressionIdentity
+  ) -> (ExpressionIdentity, Parsed<Name>)? {
+    guard
+      let n = program.cast(e, to: NameExpression.self),
+      let q = program[n].qualification
+    else { return nil }
+
+    switch program.tag(of: q) {
+    case IntegerLiteral.self:
+      return (q, program[n].name)
+    case FloatingPointLiteral.self:
+      return (q, program[n].name)
+    default:
       return nil
     }
   }
